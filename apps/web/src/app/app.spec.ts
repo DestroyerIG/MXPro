@@ -65,7 +65,7 @@ describe('Rotas do app', () => {
   });
 
   it.each([
-    ['/cronometragem', 'BATERIA 1 • MX2', 'TIMEKEEPER'],
+    ['/cronometragem', 'Cronometrista: Ana Souza', 'TIMEKEEPER'],
     ['/ao-vivo', 'MX2 - Bateria 1', null],
   ] as const)('carrega a área %s sob demanda', async (url, heading, role) => {
     if (role) await signInAs(role);

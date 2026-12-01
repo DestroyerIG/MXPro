@@ -3,50 +3,64 @@
  *
  * Princípio: o que o cronometrista faz vira EVENTO IMUTÁVEL (append-only). Voltas, último tempo,
  * penalidades e classificação são DERIVADOS da lista de eventos. Corrigir = novo evento (UNDO),
- * nunca editar/apagar. Quando existir a API, estes tipos migram para `packages/shared`.
+ * nunca editar/apagar. Os tipos vêm de `@mxpro/shared`: tablet e API falam o mesmo contrato.
  */
+import type { FinishRule } from '@mxpro/rules-engine';
+import type { HeatPackDto, TimingEventDto } from '@mxpro/shared';
+import type { LocalTimingEvent } from './storage/timing-db';
 
-export type TimingEventType = 'LAP_PASS' | 'PENALTY' | 'DSQ' | 'UNDO' | 'FINISH_FLAG';
+export type TimingEventType = TimingEventDto['type'];
+/** Evento como a tela o enxerga: contrato da API + estado de envio e origem (este aparelho ou outro). */
+export type TimingEvent = LocalTimingEvent;
 
-export interface TimingEvent {
-  /** UUID gerado NO APARELHO: permite reenviar sem duplicar (o servidor ignora id repetido). */
-  id: string;
-  heatId: string;
-  /** Inscrição (piloto na categoria). Nulo em eventos da bateria toda (ex.: bandeirada). */
-  registrationId: string | null;
-  type: TimingEventType;
-  /** Momento do toque, em ms desde 1970 (relógio do aparelho; será ancorado ao servidor). */
-  deviceTimestamp: number;
-  source: 'MANUAL' | 'TRANSPONDER';
-  deviceId: string;
-  createdBy: string;
-  payload: {
-    penaltyMs?: number;
-    /** Em UNDO: o evento que está sendo desfeito. */
-    undoneEventId?: string;
-    reason?: string;
-  };
-}
-
-/** Piloto inscrito na bateria (o que a tela precisa; sem dados pessoais além do nome). */
+/**
+ * Cartão de piloto na tela. `key` identifica o cartão: é o `registrationId` ou, no piloto
+ * "fora da lista" ainda não identificado, `#<nº>` (sem inscrição, só o número digitado).
+ */
 export interface HeatEntry {
-  registrationId: string;
+  key: string;
+  registrationId: string | null;
   raceNumber: string;
   pilotName: string;
+  /** Categoria na qual o piloto corre; nulo no cartão provisório. */
+  eventCategoryId: string | null;
+  provisional: boolean;
 }
 
+/** Chave do cartão a que um evento pertence. */
+export function entryKeyOf(e: Pick<TimingEventDto, 'registrationId' | 'payload'>): string {
+  return e.registrationId ?? `#${e.payload.raceNumber ?? ''}`;
+}
+
+/** Cabeçalho da bateria, derivado do pacote offline. */
 export interface HeatInfo {
   id: string;
   label: string;
+  eventName: string;
   categoryName: string;
-  timekeeperName: string;
-  /** Largada, ms desde 1970. */
-  startedAt: number;
-  /** Duração por tempo; depois dela vêm `extraLaps` voltas ("tempo + 2 voltas"). */
-  durationMs: number;
-  extraLaps: number;
-  /** Penalidade padrão por infração, da configuração da prova. */
-  defaultPenaltyMs: number;
-  /** Volta mínima válida (config da prova). Abaixo disso a tela avisa possível toque repetido. */
-  minLapMs: number;
+  /** Regra de término da 1ª categoria (relógio da tela); nulo antes de abrir o pacote. */
+  finish: FinishRule | null;
+}
+
+export const EMPTY_HEAT: HeatInfo = { id: '', label: '', eventName: '', categoryName: '', finish: null };
+
+export function toHeatInfo(pack: HeatPackDto): HeatInfo {
+  return {
+    id: pack.heat.id,
+    label: pack.heat.name,
+    eventName: pack.heat.eventName,
+    categoryName: pack.heat.categoryNames.join(' / '),
+    finish: pack.categories[0]?.config.finish ?? null,
+  };
+}
+
+export function toHeatEntries(pack: HeatPackDto): HeatEntry[] {
+  return pack.entries.map((e) => ({
+    key: e.registrationId,
+    registrationId: e.registrationId,
+    raceNumber: e.raceNumber,
+    pilotName: e.pilotName,
+    eventCategoryId: e.eventCategoryId,
+    provisional: false,
+  }));
 }

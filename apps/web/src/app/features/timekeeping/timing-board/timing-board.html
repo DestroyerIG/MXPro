@@ -3,7 +3,7 @@
   <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
     <div class="min-w-0">
       <h1 class="text-xl font-bold">{{ heatTitle() }}</h1>
-      <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.heat().timekeeperName }}</p>
+      <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.timekeeperName() }}</p>
       <button uiButton type="button" variant="secondary" size="sm" class="mt-2" (click)="requestLogout()">Sair</button>
     </div>
 
@@ -50,12 +50,12 @@
 
   <main class="grid flex-1 content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
-      @for (pilot of session.pilots(); track pilot.entry.registrationId) {
+      @for (pilot of session.pilots(); track pilot.entry.key) {
         <app-pilot-card
           [pilot]="pilot"
           [mode]="mode()"
-          [suspect]="pilot.entry.registrationId === suspectRegistrationId()"
-          [highlighted]="mode() === 'lap' && pilot.entry.registrationId === session.lastPassRegistrationId()"
+          [suspect]="pilot.entry.key === suspectRegistrationId()"
+          [highlighted]="mode() === 'lap' && pilot.entry.key === session.lastPassKey()"
           (tapped)="onCardTap($event)"
         />
       }

@@ -1,103 +1,271 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { type FinishRule, heatStart } from '@mxpro/rules-engine';
+import type { HeatPackDto } from '@mxpro/shared';
 import { SessionService } from '../../core/auth/session.service';
-import { type HeatInfo, type TimingEvent, type TimingEventType } from './timing.model';
-import { MOCK_DEVICE_ID, MOCK_ENTRIES, buildSeedEvents, createMockHeat } from './timing.mock';
+import { ClockSync } from './storage/clock-sync.service';
+import { TimingStore } from './storage/timing-store.service';
+import {
+  EMPTY_HEAT,
+  type HeatEntry,
+  type TimingEvent,
+  type TimingEventType,
+  entryKeyOf,
+  toHeatEntries,
+  toHeatInfo,
+} from './timing.model';
 import { isFinished, lastUndoable, recentPasses, summarizePilots } from './timing-log';
 
 const RECENT_PASSES = 7;
+
+/** Ordem de exibição: horário do toque; em empate, o id (nunca a ordem em que as gravações terminaram). */
+const byTime = (a: TimingEvent, b: TimingEvent) => a.deviceTimestamp - b.deviceTimestamp || (a.id < b.id ? -1 : 1);
+
+function sameFinish(a: FinishRule, b: FinishRule): boolean {
+  if (a.type === 'FIXED_LAPS' && b.type === 'FIXED_LAPS') return a.laps === b.laps;
+  if (a.type === 'TIME_PLUS_LAPS' && b.type === 'TIME_PLUS_LAPS') {
+    return a.durationMs === b.durationMs && a.extraLaps === b.extraLaps;
+  }
+  return false;
+}
 
 /**
  * Estado de UMA bateria sendo cronometrada neste aparelho.
  *
  * - `events` é o log append-only: a única coisa que se escreve. Tudo o mais é `computed`.
- * - Registrar algo = acrescentar evento com UUID do aparelho e horário do toque.
+ * - Registrar algo = gravar o evento no IndexedDB (`TimingStore`) e SÓ ENTÃO atualizar o signal.
+ *   Assim a tela nunca mostra um toque que não está guardado no aparelho (docs/arquitetura.md §2.1).
  *
  * Sem `providedIn: 'root'` de propósito: é fornecido pelo componente da tela (`providers: [...]`),
  * então nasce e morre com ela. Em outra bateria, outra instância.
- *
- * Hoje os dados vêm do mock e ficam só em memória. Na fase 5 o log é gravado no IndexedDB
- * ANTES de atualizar a tela (docs/arquitetura.md §2.1) e carregado de lá ao reabrir.
  */
 @Injectable()
 export class TimingSession {
-  private readonly createdBy = inject(SessionService).user()?.name ?? 'Cronometrista';
+  private readonly store = inject(TimingStore);
+  private readonly clock = inject(ClockSync);
+  private readonly auth = inject(SessionService);
 
-  readonly heat = signal<HeatInfo>(createMockHeat(Date.now()));
-  readonly entries = signal(MOCK_ENTRIES);
-  private readonly _events = signal<readonly TimingEvent[]>(buildSeedEvents(this.heat()));
+  private readonly pack = signal<HeatPackDto | null>(null);
+  private deviceId = '';
+
+  private readonly _events = signal<readonly TimingEvent[]>([]);
   readonly events = this._events.asReadonly();
+  private readonly _storageError = signal(false);
+  /** Verdadeiro se o aparelho recusou uma gravação (cota cheia, navegação privada): a tela deve avisar. */
+  readonly storageError = this._storageError.asReadonly();
+  /** O relógio já foi alinhado com o servidor nesta sessão? (offset restaurado do disco NÃO conta.) */
+  readonly clockSynced = this.clock.synced;
 
-  /** Relógio da tela, atualizado a cada segundo. */
-  readonly now = signal(Date.now());
+  readonly heat = computed(() => {
+    const pack = this.pack();
+    return pack ? toHeatInfo(pack) : EMPTY_HEAT;
+  });
+  readonly timekeeperName = computed(() => this.auth.user()?.name ?? '');
 
-  readonly pilots = computed(() => summarizePilots(this.entries(), this._events(), this.heat().startedAt));
+  /**
+   * Cartões da tela: os do pacote + um cartão provisório para cada nº "fora da lista" lançado
+   * (derivado dos eventos, então sobrevive à recarga da página).
+   */
+  readonly entries = computed<HeatEntry[]>(() => {
+    const pack = this.pack();
+    const base = pack ? toHeatEntries(pack) : [];
+    const provisional = new Map<string, HeatEntry>();
+    for (const e of this._events()) {
+      const raceNumber = e.payload.raceNumber;
+      if (e.registrationId !== null || !raceNumber) continue;
+      const key = entryKeyOf(e);
+      if (!provisional.has(key)) {
+        provisional.set(key, { key, registrationId: null, raceNumber, pilotName: 'Fora da lista', eventCategoryId: null, provisional: true });
+      }
+    }
+    return [...base, ...provisional.values()];
+  });
+
+  /** Largada que vale (a mais cedo entre as não desfeitas) — função do motor de regras. */
+  private readonly startInfo = computed(() => heatStart(this._events()));
+  readonly started = computed(() => this.startInfo() !== null);
+  readonly startedAt = computed(() => this.startInfo()?.startedAt ?? null);
+  /** Outra largada lançada (ex.: segundo aparelho): sinalizada com a diferença, nunca apagada. */
+  readonly extraStartWarning = computed<{ diffMs: number } | null>(() => {
+    const info = this.startInfo();
+    const extraId = info?.extraStartEventIds[0];
+    if (!info || !extraId) return null;
+    const extra = this._events().find((e) => e.id === extraId);
+    return extra ? { diffMs: extra.deviceTimestamp - info.startedAt } : null;
+  });
+
+  /** Término da prova (da 1ª categoria). `finishRulesDiffer` avisa se as categorias da bateria divergem. */
+  readonly finish = computed(() => this.heat().finish);
+  readonly finishRulesDiffer = computed(() => {
+    const [first, ...rest] = this.pack()?.categories ?? [];
+    return !!first && rest.some((c) => !sameFinish(c.config.finish, first.config.finish));
+  });
+  readonly defaultPenaltyMs = computed(() => this.pack()?.categories[0]?.config.defaultPenaltyMs ?? 0);
+
+  /** Relógio da tela, atualizado a cada segundo (hora corrigida pelo offset do servidor). */
+  readonly now = signal(this.clock.now());
+
+  readonly pilots = computed(() => summarizePilots(this.entries(), this._events(), this.startedAt() ?? 0));
   readonly passes = computed(() =>
-    recentPasses(this.entries(), this._events(), this.heat().startedAt, RECENT_PASSES),
+    recentPasses(this.entries(), this._events(), this.startedAt() ?? 0, RECENT_PASSES),
   );
   readonly finished = computed(() => isFinished(this._events()));
   readonly canUndo = computed(() => lastUndoable(this._events()) !== undefined);
-  /** Piloto da última passagem válida (cartão destacado em laranja). */
-  readonly lastPassRegistrationId = computed(() => {
+  /** Cartão da última passagem válida (destacado em laranja). */
+  readonly lastPassKey = computed(() => {
     const id = this.passes()[0]?.eventId;
-    return this._events().find((e) => e.id === id)?.registrationId ?? null;
+    const event = this._events().find((e) => e.id === id);
+    return event ? entryKeyOf(event) : null;
   });
-  readonly remainingMs = computed(() => this.heat().startedAt + this.heat().durationMs - this.now());
+  /** Tempo restante; antes da largada, a duração inteira; sem duração (nº fixo de voltas), nulo. */
+  readonly remainingMs = computed(() => {
+    const finish = this.finish();
+    if (finish?.type !== 'TIME_PLUS_LAPS') return null;
+    const startedAt = this.startedAt();
+    return startedAt === null ? finish.durationMs : startedAt + finish.durationMs - this.now();
+  });
 
   constructor() {
-    const timer = setInterval(() => this.now.set(Date.now()), 1000);
+    const timer = setInterval(() => this.now.set(this.clock.now()), 1000);
     // DestroyRef: avisa quando a tela (dona deste service) é destruída, para parar o relógio.
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
-  recordLap(registrationId: string): TimingEvent {
-    return this.append('LAP_PASS', registrationId);
+  /** Carrega pacote e eventos do aparelho. Sem pacote baixado, a bateria não abre offline. */
+  async open(heatId: string): Promise<'OK' | 'NO_PACK'> {
+    const pack = await this.store.getPack(heatId);
+    if (!pack) return 'NO_PACK';
+    this.deviceId = await this.store.deviceId();
+    await this.clock.load();
+    this._events.set((await this.store.eventsOf(heatId)).sort(byTime));
+    this.pack.set(pack);
+    return 'OK';
   }
 
-  applyPenalty(registrationId: string): TimingEvent {
-    return this.append('PENALTY', registrationId, { penaltyMs: this.heat().defaultPenaltyMs });
+  start(): Promise<TimingEvent | undefined> {
+    if (this.started()) return Promise.resolve(undefined);
+    const configVersionIds = this.pack()?.categories.map((c) => c.configVersionId) ?? [];
+    return this.append('HEAT_START', null, { configVersionIds });
   }
 
-  disqualify(registrationId: string): TimingEvent {
-    return this.append('DSQ', registrationId, { reason: 'Desclassificação registrada na pista' });
+  recordLap(key: string): Promise<TimingEvent | undefined> {
+    return this.appendFor('LAP_PASS', key);
   }
 
-  finishFlag(): TimingEvent {
+  /**
+   * Piloto que passou mas não está na lista. Se o nº existe na bateria, a passagem vai para ele;
+   * senão nasce um cartão provisório (evento sem inscrição, com o nº), que o servidor tenta identificar.
+   */
+  recordOffListLap(raceNumber: string): Promise<TimingEvent | undefined> {
+    const known = this.entries().find((e) => e.raceNumber === raceNumber);
+    if (known) return this.recordLap(known.key);
+    return this.append('LAP_PASS', null, { raceNumber });
+  }
+
+  applyPenalty(key: string): Promise<TimingEvent | undefined> {
+    return this.appendFor('PENALTY', key, { penaltyMs: this.defaultPenaltyMsOf(key) });
+  }
+
+  disqualify(key: string): Promise<TimingEvent | undefined> {
+    return this.appendFor('DSQ', key, { reason: 'Desclassificação registrada na pista' });
+  }
+
+  finishFlag(): Promise<TimingEvent | undefined> {
     return this.append('FINISH_FLAG', null);
   }
 
-  /** Desfaz a última ação válida. Devolve o evento desfeito, ou undefined se não havia nada. */
-  undoLast(): TimingEvent | undefined {
+  /** Desfaz a última ação deste aparelho. Devolve o evento desfeito, ou undefined se não havia nada (ou a gravação falhou). */
+  async undoLast(): Promise<TimingEvent | undefined> {
     const target = lastUndoable(this._events());
-    if (target) this.undo(target.id);
-    return target;
+    if (!target) return undefined;
+    return (await this.undo(target.id)) ? target : undefined;
   }
 
-  /** Desfaz um evento específico (ex.: pelo "Desfazer" do aviso). Gera UNDO; nada é apagado. */
-  undo(eventId: string): void {
+  /** Desfaz um evento específico. Gera um UNDO (devolvido); nada é apagado. */
+  undo(eventId: string): Promise<TimingEvent | undefined> {
     const target = this._events().find((e) => e.id === eventId);
     const alreadyUndone = this._events().some((e) => e.type === 'UNDO' && e.payload.undoneEventId === eventId);
-    if (!target || target.type === 'UNDO' || alreadyUndone) return;
-    this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
+    if (!target || target.type === 'UNDO' || alreadyUndone) return Promise.resolve(undefined);
+    return this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
   }
 
-  raceNumberOf(registrationId: string | null): string {
-    return this.entries().find((e) => e.registrationId === registrationId)?.raceNumber ?? '';
+  raceNumberOf(key: string | null): string {
+    return this.entries().find((e) => e.key === key)?.raceNumber ?? '';
   }
 
-  private append(type: TimingEventType, registrationId: string | null, payload: TimingEvent['payload'] = {}): TimingEvent {
+  /** Volta mínima da categoria do piloto; cartão provisório usa a 1ª categoria da bateria. */
+  minLapMsOf(key: string): number {
+    return this.configOf(key)?.minLapMs ?? 0;
+  }
+
+  defaultPenaltyMsOf(key: string): number {
+    return this.configOf(key)?.defaultPenaltyMs ?? 0;
+  }
+
+  /** Eventos de outros aparelhos (e o eco dos nossos) vindos do servidor; o outbox chama depois de gravá-los no store. */
+  mergeRemote(incoming: readonly TimingEvent[]): void {
+    this._events.update((list) => {
+      const byId = new Map(list.map((e) => [e.id, e]));
+      for (const e of incoming) {
+        const current = byId.get(e.id);
+        byId.set(
+          e.id,
+          current
+            ? { ...current, syncState: 'SYNCED', rejectCode: undefined, registrationId: current.registrationId ?? e.registrationId }
+            : { ...e, origin: 'REMOTE', syncState: 'SYNCED' },
+        );
+      }
+      return [...byId.values()].sort(byTime);
+    });
+  }
+
+  private configOf(key: string) {
+    const categories = this.pack()?.categories ?? [];
+    const eventCategoryId = this.entries().find((e) => e.key === key)?.eventCategoryId;
+    return (categories.find((c) => c.eventCategoryId === eventCategoryId) ?? categories[0])?.config;
+  }
+
+  /** Lançamento de um piloto (cartão): no provisório não há inscrição, vai o nº. */
+  private appendFor(type: TimingEventType, key: string, payload: TimingEvent['payload'] = {}) {
+    const entry = this.entries().find((e) => e.key === key);
+    if (!entry) return Promise.resolve(undefined);
+    return this.append(type, entry.registrationId, entry.registrationId ? payload : { ...payload, raceNumber: entry.raceNumber });
+  }
+
+  /**
+   * Grava o evento no aparelho e só depois o mostra. Conceito: o signal muda DEPOIS do `await`, então
+   * "apareceu na tela" significa "está no IndexedDB". Se a gravação falhar, nada aparece e o erro fixo
+   * liga. Id e horário são tirados na hora do toque (antes do await): dois toques seguidos têm horários
+   * certos mesmo que as gravações terminem fora de ordem, e a lista é ordenada por horário, não por término.
+   */
+  private async append(
+    type: TimingEventType,
+    registrationId: string | null,
+    payload: TimingEvent['payload'] = {},
+  ): Promise<TimingEvent | undefined> {
+    const pack = this.pack();
+    const user = this.auth.user();
+    if (!pack || !user) return undefined;
     const event: TimingEvent = {
       id: crypto.randomUUID(),
-      heatId: this.heat().id,
+      heatId: pack.heat.id,
       registrationId,
       type,
-      deviceTimestamp: Date.now(),
+      deviceTimestamp: this.clock.now(),
       source: 'MANUAL',
-      deviceId: MOCK_DEVICE_ID,
-      createdBy: this.createdBy,
+      deviceId: this.deviceId,
+      createdById: user.id,
       payload,
+      syncState: 'PENDING',
+      origin: 'LOCAL',
     };
+    try {
+      await this.store.add(event);
+    } catch {
+      this._storageError.set(true);
+      return undefined;
+    }
     // update() devolve uma lista NOVA (imutável): o signal percebe a mudança e os computed recalculam.
-    this._events.update((list) => [...list, event]);
+    this._events.update((list) => [...list, event].sort(byTime));
     return event;
   }
 }

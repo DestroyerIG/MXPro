@@ -2,8 +2,6 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { TimingSession } from './timing-session.service';
 
-/** Quantos eventos "subiram" antes de abrir a tela; os últimos ficam pendentes (PDF: 14). */
-const PENDING_AT_START = 14;
 const BATCH_SIZE = 5;
 const FAKE_SEND_MS = 700;
 
@@ -19,11 +17,11 @@ export class TimingOutbox {
   private readonly session = inject(TimingSession);
   private readonly connectivity = inject(ConnectivityService);
 
-  private readonly syncedIds = signal<ReadonlySet<string>>(
-    new Set(this.session.events().slice(0, -PENDING_AT_START).map((e) => e.id)),
-  );
+  private readonly syncedIds = signal<ReadonlySet<string>>(new Set());
 
-  readonly pending = computed(() => this.session.events().filter((e) => !this.syncedIds().has(e.id)));
+  readonly pending = computed(() =>
+    this.session.events().filter((e) => e.syncState === 'PENDING' && !this.syncedIds().has(e.id)),
+  );
   readonly pendingCount = computed(() => this.pending().length);
   readonly online = this.connectivity.online;
 

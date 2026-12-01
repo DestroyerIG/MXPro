@@ -3,15 +3,21 @@ import { isFinished, lastUndoable, recentPasses, summarizePilots } from './timin
 
 const START = 1_000_000;
 const entries: HeatEntry[] = [
-  { registrationId: 'r27', raceNumber: '27', pilotName: 'Rafael Menezes' },
-  { registrationId: 'r14', raceNumber: '14', pilotName: 'Bruno Tavares' },
+  { key: 'r27', registrationId: 'r27', raceNumber: '27', pilotName: 'Rafael Menezes', eventCategoryId: 'c1', provisional: false },
+  { key: 'r14', registrationId: 'r14', raceNumber: '14', pilotName: 'Bruno Tavares', eventCategoryId: 'c1', provisional: false },
 ];
 
 let seq = 0;
-function ev(type: TimingEventType, registrationId: string | null, at: number, payload: TimingEvent['payload'] = {}): TimingEvent {
+function ev(
+  type: TimingEventType,
+  registrationId: string | null,
+  at: number,
+  payload: TimingEvent['payload'] = {},
+  origin: TimingEvent['origin'] = 'LOCAL',
+): TimingEvent {
   return {
     id: `e${++seq}`, heatId: 'h1', registrationId, type, deviceTimestamp: START + at,
-    source: 'MANUAL', deviceId: 'd1', createdBy: 'Ana', payload,
+    source: 'MANUAL', deviceId: 'd1', createdById: 'u1', payload, syncState: 'PENDING', origin,
   };
 }
 const undo = (target: TimingEvent, at: number) => ev('UNDO', target.registrationId, at, { undoneEventId: target.id });
@@ -58,6 +64,16 @@ describe('summarizePilots', () => {
   });
 });
 
+describe('piloto fora da lista (cartão provisório)', () => {
+  const offList: HeatEntry = { key: '#77', registrationId: null, raceNumber: '77', pilotName: 'Fora da lista', eventCategoryId: null, provisional: true };
+
+  it('as passagens sem inscrição contam no cartão do número digitado', () => {
+    const events = [ev('LAP_PASS', null, 75_000, { raceNumber: '77' }), ev('LAP_PASS', null, 150_000, { raceNumber: '77' })];
+    const [p] = summarizePilots([offList], events, START);
+    expect(p).toMatchObject({ laps: 2, lastLapMs: 75_000 });
+  });
+});
+
 describe('recentPasses', () => {
   it('lista as passagens mais recentes primeiro, com nº da volta e tempo', () => {
     const events = [ev('LAP_PASS', 'r27', 75_000), ev('LAP_PASS', 'r14', 76_000), ev('LAP_PASS', 'r27', 147_431)];
@@ -80,6 +96,20 @@ describe('lastUndoable', () => {
     const b = ev('PENALTY', 'r14', 76_000, { penaltyMs: 10_000 });
     expect(lastUndoable([a, b])?.id).toBe(b.id);
     expect(lastUndoable([a, b, undo(b, 77_000)])?.id).toBe(a.id);
+  });
+
+  it('ignora eventos de outro aparelho (REMOTE)', () => {
+    const mine = ev('LAP_PASS', 'r27', 75_000);
+    const theirs = ev('LAP_PASS', 'r14', 76_000, {}, 'REMOTE');
+    expect(lastUndoable([mine, theirs])?.id).toBe(mine.id);
+  });
+
+  it('a largada só é desfazível sem passagem válida', () => {
+    const start = ev('HEAT_START', null, 0, { configVersionIds: [] });
+    const lap = ev('LAP_PASS', 'r27', 75_000);
+    expect(lastUndoable([start])?.id).toBe(start.id);
+    expect(lastUndoable([start, lap, undo(lap, 76_000)])?.id).toBe(start.id);
+    expect(lastUndoable([start, ev('LAP_PASS', 'r14', 75_000, {}, 'REMOTE')])).toBeUndefined();
   });
 
   it('não há o que desfazer em log vazio ou só com desfeitos', () => {

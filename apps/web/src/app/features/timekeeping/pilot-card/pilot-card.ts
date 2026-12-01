@@ -19,7 +19,7 @@ const TAP_HINT: Record<TapMode, string> = { lap: 'TOQUE', penalty: 'PENALIZAR', 
       type="button"
       [class]="buttonClass()"
       [attr.aria-label]="ariaLabel()"
-      (click)="tapped.emit(pilot().entry.registrationId)"
+      (click)="tapped.emit(pilot().entry.key)"
     >
       <span class="flex items-start justify-between gap-2">
         <span class="text-5xl leading-none font-bold">{{ pilot().entry.raceNumber }}</span>
@@ -44,7 +44,7 @@ export class PilotCard {
   readonly mode = input<TapMode>('lap');
   /** Última passagem abaixo da volta mínima: possível toque repetido (aviso, não bloqueio). */
   readonly suspect = input(false);
-  // output(): evento para o pai. Uso: (tapped)="onTap($event)". Leva o id da inscrição.
+  // output(): evento para o pai. Uso: (tapped)="onTap($event)". Leva a chave do cartão (inscrição, ou `#nº` no piloto fora da lista).
   readonly tapped = output<string>();
 
   protected readonly shortName = computed(() => {

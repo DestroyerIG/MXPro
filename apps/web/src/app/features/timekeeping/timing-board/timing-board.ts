@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, isDevMode, signal, viewChild } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { formatCountdown, formatPenalty, msToDisplay } from '../../../shared/format/race-time';
@@ -7,7 +8,7 @@ import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog'
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { PilotCard, type TapMode } from '../pilot-card/pilot-card';
-import { type TimingEvent } from '../timing.model';
+import { type TimingEvent, entryKeyOf } from '../timing.model';
 import { TimingOutbox } from '../timing-outbox.service';
 import { TimingSession } from '../timing-session.service';
 
@@ -54,12 +55,17 @@ export class TimingBoard {
     const h = this.session.heat();
     return `${h.label.toUpperCase()} • ${h.categoryName}`;
   });
-  protected readonly clock = computed(() => formatCountdown(this.session.remainingMs()));
-  protected readonly clockHint = computed(() => {
-    const extra = this.session.heat().extraLaps;
-    return this.session.remainingMs() > 0 ? `restantes + ${extra} voltas` : `tempo esgotado: + ${extra} voltas`;
+  protected readonly clock = computed(() => {
+    const remaining = this.session.remainingMs();
+    return remaining === null ? '--:--' : formatCountdown(remaining);
   });
-  protected readonly penaltyLabel = computed(() => formatPenalty(this.session.heat().defaultPenaltyMs));
+  protected readonly clockHint = computed(() => {
+    const finish = this.session.finish();
+    if (!finish) return '';
+    if (finish.type === 'FIXED_LAPS') return `${finish.laps} voltas`;
+    return (this.session.remainingMs() ?? 0) > 0 ? `restantes + ${finish.extraLaps} voltas` : `tempo esgotado: + ${finish.extraLaps} voltas`;
+  });
+  protected readonly penaltyLabel = computed(() => formatPenalty(this.session.defaultPenaltyMs()));
   protected readonly armedMessage = computed(() =>
     this.mode() === 'penalty' ? `Toque no piloto que recebe a penalidade (${this.penaltyLabel()}).`
     : this.mode() === 'dsq' ? 'Toque no piloto que será desclassificado.'
@@ -71,6 +77,9 @@ export class TimingBoard {
 
   constructor() {
     if (DEMO_START_OFFLINE) this.connectivity.simulateOffline.set(true);
+    // Abre a bateria do endereço (/cronometragem/:heatId): pacote e eventos vêm do IndexedDB, não da rede.
+    const heatId = inject(ActivatedRoute).snapshot.paramMap.get('heatId');
+    if (heatId) void this.session.open(heatId);
     // Avisos aparecem acima da barra de ações (ver styles.css), para não cobrir os botões.
     const body = inject(DOCUMENT).body;
     body.classList.add('has-action-bar');
@@ -82,17 +91,18 @@ export class TimingBoard {
     });
   }
 
-  protected onCardTap(registrationId: string): void {
+  /** `key` identifica o cartão (inscrição do piloto, ou `#nº` no "fora da lista"). A gravação é assíncrona: o toque só aparece depois de salvo. */
+  protected async onCardTap(key: string): Promise<void> {
     const mode = this.mode();
     if (mode === 'lap') {
-      const event = this.session.recordLap(registrationId);
-      this.checkRepeatedTap(registrationId, event);
+      const event = await this.session.recordLap(key);
+      if (event) this.checkRepeatedTap(key, event);
       return;
     }
-    const number = this.session.raceNumberOf(registrationId);
-    const event =
-      mode === 'penalty' ? this.session.applyPenalty(registrationId) : this.session.disqualify(registrationId);
+    const number = this.session.raceNumberOf(key);
     this.mode.set('lap');
+    const event = mode === 'penalty' ? await this.session.applyPenalty(key) : await this.session.disqualify(key);
+    if (!event) return;
     this.notifyWithUndo(
       mode === 'penalty' ? `Penalidade de ${this.penaltyLabel()} aplicada ao #${number}` : `#${number} desclassificado`,
       event,
@@ -103,16 +113,17 @@ export class TimingBoard {
     this.mode.update((current) => (current === mode ? 'lap' : mode));
   }
 
-  protected undoLast(): void {
+  protected async undoLast(): Promise<void> {
     this.mode.set('lap');
     this.suspectRegistrationId.set(null);
-    const undone = this.session.undoLast();
+    const undone = await this.session.undoLast();
     if (undone) this.toasts.show(`Desfeito: ${this.describe(undone)}`, { tone: 'ok', durationMs: 3000 });
   }
 
-  protected finishFlag(): void {
+  protected async finishFlag(): Promise<void> {
     this.mode.set('lap');
-    this.notifyWithUndo('Bandeirada registrada', this.session.finishFlag());
+    const event = await this.session.finishFlag();
+    if (event) this.notifyWithUndo('Bandeirada registrada', event);
   }
 
   /**
@@ -120,16 +131,16 @@ export class TimingBoard {
    * (nunca perder lançamento). A tela só avisa, com Desfazer, e marca o cartão. Quem invalida a
    * volta oficialmente é o motor de regras.
    */
-  private checkRepeatedTap(registrationId: string, event: TimingEvent): void {
+  private checkRepeatedTap(key: string, event: TimingEvent): void {
     clearTimeout(this.suspectTimer);
-    const lapMs = this.session.pilots().find((p) => p.entry.registrationId === registrationId)?.lastLapMs;
-    const minLapMs = this.session.heat().minLapMs;
+    const lapMs = this.session.pilots().find((p) => p.entry.key === key)?.lastLapMs;
+    const minLapMs = this.session.minLapMsOf(key);
     if (lapMs === null || lapMs === undefined || lapMs >= minLapMs) {
       this.suspectRegistrationId.set(null);
       return;
     }
-    const n = this.session.raceNumberOf(registrationId);
-    this.suspectRegistrationId.set(registrationId);
+    const n = this.session.raceNumberOf(key);
+    this.suspectRegistrationId.set(key);
     this.suspectTimer = setTimeout(() => this.suspectRegistrationId.set(null), SUSPECT_HIGHLIGHT_MS);
     this.toasts.show(`Volta de ${msToDisplay(lapMs, 1)} no #${n}, abaixo da mínima (${msToDisplay(minLapMs)}). Toque repetido?`, {
       tone: 'warn',
@@ -137,7 +148,7 @@ export class TimingBoard {
       action: {
         label: 'Desfazer',
         run: () => {
-          this.session.undo(event.id);
+          void this.session.undo(event.id);
           this.suspectRegistrationId.set(null);
         },
       },
@@ -146,12 +157,12 @@ export class TimingBoard {
 
   private notifyWithUndo(message: string, event: TimingEvent): void {
     this.toasts.show(message, {
-      action: { label: 'Desfazer', run: () => this.session.undo(event.id) },
+      action: { label: 'Desfazer', run: () => void this.session.undo(event.id) },
     });
   }
 
   private describe(e: TimingEvent): string {
-    const n = this.session.raceNumberOf(e.registrationId);
+    const n = this.session.raceNumberOf(entryKeyOf(e));
     switch (e.type) {
       case 'LAP_PASS':
         return `passagem do #${n}`;
