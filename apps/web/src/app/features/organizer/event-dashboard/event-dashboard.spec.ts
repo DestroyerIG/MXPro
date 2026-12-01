@@ -52,7 +52,7 @@ describe('EventDashboard (painel do evento com dados da API)', () => {
       '13/03/2027 • Pista Terra Vermelha, Campo Largo/PR • Motocross + Cross Country',
     );
     expect(text(page().querySelector('header ui-status-badge'))).toBe('Inscrições abertas');
-    expect(page().textContent).toContain('As inscrições ainda não estão disponíveis no sistema');
+    expect(page().textContent).not.toContain('aparecem zerados'); // inscrições já existem: sem o aviso provisório
     const tiles = Array.from(page().querySelectorAll('ui-stat-tile')).map((t) => text(t));
     expect(tiles).toEqual(['Inscritos 0', 'Pagos 0', 'Pendentes 0', 'Baterias 6']);
   });

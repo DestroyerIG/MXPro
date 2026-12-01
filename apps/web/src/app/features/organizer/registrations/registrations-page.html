@@ -1,0 +1,189 @@
+<header>
+  <h1 class="text-2xl font-bold">Inscritos - Check-in e vistoria</h1>
+  @if (selectedEvent(); as e) {
+    <p class="mt-1 text-sm text-ink-2">{{ e.name }} • {{ e.city }}/{{ e.state }}</p>
+  }
+</header>
+
+@if (eventList().length > 1) {
+  <!-- Mesmo seletor do painel: o evento vai para a URL (?evento=). -->
+  <div class="mt-3 flex max-w-xl items-center gap-2">
+    <label for="registrations-event" class="shrink-0 text-xs font-bold text-ink-2">Ver evento</label>
+    <select
+      id="registrations-event"
+      class="h-9 min-w-0 flex-1 rounded-md border border-control bg-surface px-2 text-sm text-ink"
+      (change)="selectEvent($any($event.target).value)"
+    >
+      @for (e of eventList(); track e.id) {
+        <option [value]="e.id" [selected]="e.id === selectedId()">{{ eventLabel(e) }}</option>
+      }
+    </select>
+  </div>
+}
+
+@if (list.hasValue()) {
+  <!-- Filtros do PDF: categoria, atalhos (Pagos, Pendentes, Sem vistoria) e busca. -->
+  <div class="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filtros da lista">
+    <label class="sr-only" for="registrations-category">Categoria</label>
+    <select
+      id="registrations-category"
+      class="h-9 rounded-full border border-control bg-surface px-3 text-sm font-bold text-ink"
+      [value]="categoryId()"
+      (change)="categoryId.set($any($event.target).value)"
+    >
+      <option value="">Todas as categorias</option>
+      @for (c of categories(); track c.id) {
+        <option [value]="c.id">{{ c.name }}</option>
+      }
+    </select>
+    @for (q of quickFilters(); track q.id) {
+      <button
+        type="button"
+        class="h-9 rounded-full border px-4 text-sm font-bold"
+        [class.bg-brand]="quick() === q.id"
+        [class.text-on-brand]="quick() === q.id"
+        [class.border-brand]="quick() === q.id"
+        [class.border-line-strong]="quick() !== q.id"
+        [class.bg-surface]="quick() !== q.id"
+        [attr.aria-pressed]="quick() === q.id"
+        (click)="quick.set(q.id)"
+      >
+        {{ q.label }}{{ q.id === 'paid-no-slot' ? ' (' + totals().paidNoSlot + ')' : '' }}
+      </button>
+    }
+    <label class="sr-only" for="registrations-search">Buscar piloto ou número</label>
+    <input
+      id="registrations-search"
+      type="search"
+      placeholder="Buscar piloto ou número…"
+      class="h-9 min-w-48 flex-1 rounded-full border border-control bg-surface px-4 text-sm text-ink sm:max-w-72"
+      [value]="search()"
+      (input)="search.set($any($event.target).value)"
+    />
+  </div>
+
+  @if (totals().paidNoSlot > 0) {
+    <p class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm">
+      <strong>{{ totals().paidNoSlot === 1 ? '1 piloto pagou' : totals().paidNoSlot + ' pilotos pagaram' }} depois do prazo da reserva</strong>
+      e a vaga ou o número já tinham sido ocupados. Fale com o piloto para confirmar como exceção ou devolver o valor
+      (a baixa e o estorno pelo sistema chegam com o Financeiro).
+    </p>
+  }
+
+  @if (error(); as message) {
+    <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+  }
+
+  @if (rows().length) {
+    <div class="mt-4 overflow-x-auto rounded-md">
+      <table uiTable>
+        <thead>
+          <tr>
+            <th scope="col">Nº</th>
+            <th scope="col">Piloto</th>
+            <th scope="col">Categoria</th>
+            <th scope="col">Moto</th>
+            <th scope="col">Pagamento</th>
+            <th scope="col">Vistoria</th>
+            @if (editable()) {
+              <th scope="col"><span class="sr-only">Ações</span></th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.id) {
+            <tr>
+              <td class="text-lg font-bold text-brand-text">{{ r.raceNumber }}</td>
+              <td>
+                <span class="block font-bold">{{ r.pilot.name }}</span>
+                <span class="block text-xs text-ink-2">{{ r.team ?? r.pilot.email }}</span>
+              </td>
+              <td>{{ r.category.name }}</td>
+              <td>{{ r.bike }}</td>
+              <td><ui-status-badge [tone]="r.payment.tone">{{ r.payment.label }}</ui-status-badge></td>
+              <td>
+                @if (r.inspection; as i) {
+                  <ui-status-badge [tone]="i.tone">{{ i.label }}</ui-status-badge>
+                } @else {
+                  <span class="text-ink-2">-</span>
+                }
+              </td>
+              @if (editable()) {
+                <td>
+                  <span class="flex justify-end gap-2">
+                    @if (r.status === 'CONFIRMED') {
+                      @if (r.inspectionStatus === 'PENDING') {
+                        <button uiButton type="button" size="sm" [disabled]="busyId() === r.id" [attr.aria-label]="'Aprovar vistoria do nº ' + r.raceNumber" (click)="setInspection(r, 'APPROVED')">
+                          Aprovar
+                        </button>
+                        <button uiButton type="button" size="sm" variant="danger" [disabled]="busyId() === r.id" [attr.aria-label]="'Reprovar vistoria do nº ' + r.raceNumber" (click)="setInspection(r, 'REJECTED')">
+                          Reprovar
+                        </button>
+                      } @else {
+                        <button uiButton type="button" size="sm" variant="secondary" [disabled]="busyId() === r.id" [attr.aria-label]="'Desfazer vistoria do nº ' + r.raceNumber" (click)="setInspection(r, 'PENDING')">
+                          Desfazer vistoria
+                        </button>
+                      }
+                    }
+                    @if (r.status === 'CONFIRMED' || r.status === 'PENDING_PAYMENT') {
+                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="busyId() === r.id" [attr.aria-label]="'Trocar o número ' + r.raceNumber" (click)="openNumberDialog(r)">
+                        Trocar nº
+                      </button>
+                    }
+                  </span>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      @if (totals().registered === 0 && quick() === 'all' && !search() && !categoryId()) {
+        Nenhuma inscrição neste evento ainda. Os pilotos se inscrevem pelo link público do evento.
+      } @else {
+        Nenhum inscrito com estes filtros.
+      }
+    </p>
+  }
+
+  <p class="mt-3 text-sm text-ink-2">{{ footer() }}</p>
+} @else if (list.error() || events.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar os inscritos.</p>
+    <button uiButton class="mt-4" (click)="list.reload(); events.reload()">Tentar de novo</button>
+  </div>
+} @else if (events.hasValue() && !selectedId()) {
+  <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhum evento cadastrado ainda.</p>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando os inscritos…</span></div>
+}
+
+<!-- Troca do nº de largada: diálogo nativo (<dialog> com showModal prende o foco e fecha com Esc). -->
+<dialog
+  #numberDialog
+  aria-labelledby="number-dialog-title"
+  class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
+  (close)="editing.set(null)"
+>
+  @if (editing(); as r) {
+    <form novalidate class="grid gap-4 p-5" (submit)="saveNumber($event)">
+      <h2 id="number-dialog-title" class="text-lg font-bold">Trocar o nº de {{ r.pilot.name }}</h2>
+      <p class="-mt-2 text-sm text-ink-2">{{ r.category.name }} • número atual {{ r.raceNumber }}</p>
+      <ui-form-field label="Novo número" required [error]="numberFieldError('raceNumber')">
+        <input uiControl type="text" inputmode="numeric" [formField]="numberForm.raceNumber" />
+      </ui-form-field>
+      <ui-form-field label="Motivo" required hint="Fica registrado com seu nome e a data." [error]="numberFieldError('reason')">
+        <input uiControl type="text" [formField]="numberForm.reason" />
+      </ui-form-field>
+      @if (numberError(); as message) {
+        <p role="alert" class="text-sm font-bold text-danger-text">{{ message }}</p>
+      }
+      <div class="flex flex-wrap justify-end gap-2">
+        <button uiButton type="button" variant="secondary" (click)="closeNumberDialog()">Cancelar</button>
+        <button uiButton type="submit" [disabled]="busyId() === r.id">Trocar número</button>
+      </div>
+    </form>
+  }
+</dialog>

@@ -81,14 +81,14 @@ describe('LoginPage (/entrar)', () => {
   });
 
   it('volta para a página que a pessoa tentou abrir (?voltar=)', async () => {
-    const { harness, email, password, type, send } = await open('/entrar?voltar=%2Fpainel%2Finscricoes');
+    const { harness, email, password, type, send } = await open('/entrar?voltar=%2Fpainel%2Fresultados');
     await type(email, 'organizador@mxpro.test');
     await type(password, 'senha-de-teste');
     await send();
     http.expectOne(LOGIN_URL).flush(sessionResponse('ORGANIZER'));
     await settle();
     await harness.fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe('/painel/inscricoes');
+    expect(TestBed.inject(Router).url).toBe('/painel/resultados');
   });
 
   it('?voltar= apontando para outro site é ignorado (vai para a área do perfil)', async () => {

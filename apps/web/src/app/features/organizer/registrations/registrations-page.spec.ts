@@ -1,0 +1,192 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import type { EventDto, Role, StaffRegistrationDto } from '@mxpro/shared';
+import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
+import { EVENTS_URL } from '../events/events-api';
+import { eventDto, settle } from '../events/events.testing';
+import { RegistrationsPage } from './registrations-page';
+import { eventRegistrationsUrl } from './staff-registrations-api';
+
+const EVENT = eventDto({ endDate: '2099-03-13', startDate: '2099-03-13' });
+const URL = eventRegistrationsUrl(EVENT.id);
+
+const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
+  id: `r${patch.raceNumber}`,
+  raceNumber: '1',
+  pilot: { id: 'p', name: 'Piloto', email: 'p@mxpro.test' },
+  category: { id: 'mx2', name: 'MX2' },
+  bike: 'Honda CRF 250F',
+  team: null,
+  status: 'CONFIRMED',
+  paymentReceived: true,
+  holdExpiresAt: null,
+  inspectionStatus: 'PENDING',
+  inspectedAt: null,
+  inspectedBy: null,
+  createdAt: '2027-01-01T00:00:00.000Z',
+  ...patch,
+});
+
+const ROWS: StaffRegistrationDto[] = [
+  row({ raceNumber: '05', pilot: { id: '2', name: 'Gabriela Nunes', email: 'g@mxpro.test' }, category: { id: 'fem', name: 'Feminino' }, bike: 'Husqvarna FC 250' }),
+  row({ raceNumber: '27', pilot: { id: '1', name: 'Rafael Menezes', email: 'r@mxpro.test' }, team: 'Equipe Exemplo', inspectionStatus: 'APPROVED' }),
+  row({ raceNumber: '72', pilot: { id: '4', name: 'Marcos Veloso', email: 'm@mxpro.test' }, category: { id: 'mx1', name: 'MX1' }, status: 'EXPIRED' }),
+  row({ raceNumber: '88', pilot: { id: '3', name: 'Lucas Andrade', email: 'l@mxpro.test' }, status: 'PENDING_PAYMENT', paymentReceived: false }),
+];
+
+describe('RegistrationsPage (/painel/inscricoes)', () => {
+  let http: HttpTestingController;
+  let el: HTMLElement;
+
+  beforeAll(() => {
+    // jsdom não implementa o <dialog> modal.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+  });
+
+  async function setup({ role = 'SECRETARY' as Role, event = EVENT as EventDto, rows = ROWS } = {}) {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
+    http = TestBed.inject(HttpTestingController);
+    await signInAs(role);
+    const fixture = TestBed.createComponent(RegistrationsPage);
+    // Evento cancelado nunca é o padrão do seletor: chega pela URL (?evento=).
+    if (event.status === 'CANCELED') fixture.componentRef.setInput('evento', event.id);
+    fixture.detectChanges();
+    await settle();
+    http.expectOne(EVENTS_URL).flush({ events: [event] });
+    await settle();
+    TestBed.tick();
+    http.expectOne(eventRegistrationsUrl(event.id)).flush({ registrations: rows });
+    await settle();
+    await fixture.whenStable();
+    el = fixture.nativeElement as HTMLElement;
+    return fixture;
+  }
+
+  /** Texto de cada célula; linhas em blocos separados (nome / e-mail) viram "nome e-mail". */
+  const cellText = (td: Element) => {
+    const blocks = [...td.querySelectorAll('span.block')];
+    const text = blocks.length ? blocks.map((b) => b.textContent).join(' ') : td.textContent;
+    return text?.replace(/\s+/g, ' ').trim();
+  };
+  const bodyRows = () => [...el.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map(cellText));
+  const numbers = () => bodyRows().map((r) => r[0]);
+  const button = (text: string, root: ParentNode = el) => [...root.querySelectorAll('button')].find((b) => b.textContent?.replace(/\s+/g, ' ').trim().startsWith(text));
+
+  it('colunas do PDF com selos de pagamento e vistoria, e o rodapé de totais', async () => {
+    await setup();
+    expect(el.querySelector('h1')?.textContent).toContain('Inscritos - Check-in e vistoria');
+    const rows = bodyRows();
+    expect(rows[0]!.slice(0, 6)).toEqual(['05', 'Gabriela Nunes g@mxpro.test', 'Feminino', 'Husqvarna FC 250', 'Pago', 'Pendente']);
+    expect(rows[1]!.slice(1, 2)).toEqual(['Rafael Menezes Equipe Exemplo']); // equipe no lugar do e-mail quando há
+    expect(rows[2]!.slice(4, 6)).toEqual(['Pago sem vaga', '-']);
+    expect(rows[3]!.slice(4, 6)).toEqual(['Pendente', 'Pendente']);
+    expect(el.textContent).toContain('3 inscritos • 2 pagos • 1 vistoria aprovada');
+    expect(el.textContent).toContain('1 piloto pagou depois do prazo da reserva');
+  });
+
+  it('atalhos, categoria e busca filtram a lista', async () => {
+    const fixture = await setup();
+    button('Sem vistoria')!.click();
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['05']);
+    button('Pendentes')!.click();
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['88']);
+    button('Pago sem vaga')!.click();
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['72']);
+    button('Todos')!.click();
+    const search = el.querySelector<HTMLInputElement>('input[type=search]')!;
+    search.value = 'rafael';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['27']);
+    search.value = '5';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['05']);
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    const category = el.querySelector<HTMLSelectElement>('#registrations-category')!;
+    category.value = 'mx2';
+    category.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(numbers()).toEqual(['27', '88']);
+  });
+
+  it('aprovar vistoria: chama a API e atualiza só aquela linha', async () => {
+    const fixture = await setup();
+    button('Aprovar')!.click();
+    await settle();
+    const req = http.expectOne(`${URL}/r05/inspection`);
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ status: 'APPROVED' });
+    req.flush({ ...ROWS[0]!, inspectionStatus: 'APPROVED', inspectedAt: '2027-03-13T10:00:00.000Z' });
+    await settle();
+    await fixture.whenStable();
+    expect(bodyRows()[0]![5]).toBe('Aprovada');
+    expect(el.textContent).toContain('2 vistorias aprovadas');
+    http.expectNone(URL); // sem recarregar a lista inteira
+  });
+
+  it('trocar nº: diálogo com motivo; recusa local e erro da API no campo; sucesso atualiza a linha', async () => {
+    const fixture = await setup();
+    const dialog = el.querySelector('dialog')!;
+    [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Trocar o número 27')!.click();
+    await fixture.whenStable();
+    expect(dialog.open).toBe(true);
+    const inputs = dialog.querySelectorAll<HTMLInputElement>('input');
+    expect(inputs[0]!.value).toBe('27');
+
+    button('Trocar número', dialog)!.click(); // mesmo número e sem motivo
+    await fixture.whenStable();
+    expect(dialog.textContent).toContain('Este já é o número da inscrição.');
+    expect(dialog.textContent).toContain('Informe o motivo da troca');
+    http.expectNone(`${URL}/r27/race-number`);
+
+    inputs[0]!.value = '88';
+    inputs[0]!.dispatchEvent(new Event('input'));
+    inputs[1]!.value = 'Placa nova da moto';
+    inputs[1]!.dispatchEvent(new Event('input'));
+    button('Trocar número', dialog)!.click();
+    await settle();
+    http.expectOne(`${URL}/r27/race-number`).flush(
+      { code: 'VALIDATION_ERROR', message: 'Dados inválidos.', details: [{ field: 'raceNumber', message: 'O número 88 já está em uso nesta categoria. Escolha outro.' }] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await settle();
+    await fixture.whenStable();
+    expect(dialog.textContent).toContain('O número 88 já está em uso');
+
+    inputs[0]!.value = '127';
+    inputs[0]!.dispatchEvent(new Event('input'));
+    button('Trocar número', dialog)!.click();
+    await settle();
+    const req = http.expectOne(`${URL}/r27/race-number`);
+    expect(req.request.body).toEqual({ raceNumber: '127', reason: 'Placa nova da moto' });
+    req.flush({ ...ROWS[1]!, raceNumber: '127' });
+    await settle();
+    await fixture.whenStable();
+    expect(dialog.open).toBe(false);
+    expect(numbers()).toContain('127');
+  });
+
+  it('evento cancelado: só consulta (sem ações)', async () => {
+    await setup({ event: { ...EVENT, status: 'CANCELED' } });
+    expect(button('Aprovar')).toBeUndefined();
+    expect(el.querySelectorAll('thead th')).toHaveLength(6);
+  });
+
+  it('evento sem inscrições: orienta sobre o link público', async () => {
+    await setup({ rows: [] });
+    expect(el.textContent).toContain('Nenhuma inscrição neste evento ainda.');
+    expect(el.textContent).toContain('0 inscritos • 0 pagos • 0 vistorias aprovadas');
+  });
+});

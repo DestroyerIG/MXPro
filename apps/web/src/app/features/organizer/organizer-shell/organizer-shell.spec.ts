@@ -41,10 +41,10 @@ describe('OrganizerShell (layout do painel)', () => {
   });
 
   it('área sem tela mostra a página provisória com o texto do item, e o menu acompanha', async () => {
-    const { root, links } = await open('/painel/inscricoes');
-    expect(root.querySelector('h1')?.textContent).toContain('Inscrições');
+    const { root, links } = await open('/painel/resultados');
+    expect(root.querySelector('h1')?.textContent).toContain('Resultados');
     expect(root.textContent).toContain('Esta área ainda não foi construída');
-    expect(links.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Inscrições');
+    expect(links.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Resultados');
   });
 
   it('links apontam para /painel/<área>', async () => {

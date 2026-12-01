@@ -44,11 +44,16 @@ export default [
         title: 'Regras da prova | MXPro',
       },
       {
+        path: 'inscricoes',
+        loadComponent: () => import('./registrations/registrations-page').then((m) => m.RegistrationsPage),
+        title: 'Inscritos | MXPro',
+      },
+      {
         path: 'financeiro',
         loadComponent: () => import('./finance/finance-page').then((m) => m.FinancePage),
         title: 'Financeiro | MXPro',
       },
-      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro'].includes(item.path)).map((item) => ({
+      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,
         title: `${item.label} | MXPro`,
