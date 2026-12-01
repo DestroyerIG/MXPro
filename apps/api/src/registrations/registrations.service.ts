@@ -33,7 +33,7 @@ export interface RequestMeta {
 }
 
 /** Reservas ativas + confirmadas ocupam vaga e número. */
-const activeWhere = (now: Date): Prisma.RegistrationWhereInput => ({
+export const activeWhere = (now: Date): Prisma.RegistrationWhereInput => ({
   OR: [{ status: 'CONFIRMED' }, { status: 'PENDING_PAYMENT', holdExpiresAt: { gt: now } }],
 });
 
@@ -116,7 +116,7 @@ async function loadDto(db: PrismaClient, id: string, now: Date): Promise<Registr
 }
 
 /** Trava por categoria do evento (dura até o fim da transação). */
-function lockCategory(tx: Prisma.TransactionClient, eventCategoryId: string) {
+export function lockCategory(tx: Prisma.TransactionClient, eventCategoryId: string) {
   return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${eventCategoryId}))`;
 }
 
@@ -124,14 +124,14 @@ function lockCategory(tx: Prisma.TransactionClient, eventCategoryId: string) {
  * Reservas vencidas viram EXPIRED (liberam vaga e número). O índice único não pode depender do
  * relógio, então isso é feito aqui, antes de conferir vaga e número (ADR 0004).
  */
-function expireStaleHolds(tx: Prisma.TransactionClient, where: Prisma.RegistrationWhereInput, now: Date) {
+export function expireStaleHolds(tx: Prisma.TransactionClient, where: Prisma.RegistrationWhereInput, now: Date) {
   return tx.registration.updateMany({
     where: { ...where, status: 'PENDING_PAYMENT', holdExpiresAt: { lte: now } },
     data: { status: 'EXPIRED', holdExpiresAt: null },
   });
 }
 
-const numberTaken = (n: string) => fieldError('raceNumber', `O número ${n} já está em uso nesta categoria. Escolha outro.`);
+export const numberTaken = (n: string) => fieldError('raceNumber', `O número ${n} já está em uso nesta categoria. Escolha outro.`);
 const alreadyRegistered = () =>
   new AppError(409, 'ALREADY_REGISTERED', 'Você já tem uma inscrição nesta categoria. Veja em "Minhas inscrições".');
 
@@ -155,7 +155,7 @@ async function checkAvailability(
 }
 
 /** Erro de índice único do banco (corrida que passou pelas checagens) → mensagem certa. */
-function mapUniqueError(err: unknown, raceNumber: string): never {
+export function mapUniqueError(err: unknown, raceNumber: string): never {
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
     const target = JSON.stringify(err.meta ?? {});
     if (target.includes('email')) throw fieldError('account.email', 'Já existe uma conta com este e-mail. Entre com ela para se inscrever.');

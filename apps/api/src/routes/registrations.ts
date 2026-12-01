@@ -6,11 +6,14 @@ import {
   listMyRegistrations,
   renewPix,
 } from '../registrations/registrations.service.ts';
+import { changeRaceNumber, listEventRegistrations, setInspection } from '../registrations/staff-registrations.service.ts';
 import { idParam } from './params.ts';
 import { pixDeps } from './payments.ts';
 
 const eventId = (p: unknown) => idParam(p, 'EVENT_NOT_FOUND', 'Evento não encontrado ou ainda não publicado.');
 const registrationId = (p: unknown) => idParam(p, 'REGISTRATION_NOT_FOUND', 'Inscrição não encontrada.');
+const staffRegistrationId = (p: unknown) =>
+  idParam(p, 'REGISTRATION_NOT_FOUND', 'Inscrição não encontrada neste evento.', 'registrationId');
 
 /**
  * Inscrições (ADR 0004).
@@ -55,6 +58,22 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
   app.post('/registrations/:id/pix', { preHandler: app.requireRole('PILOT') }, async (request) =>
     renewPix(pixDeps(app), registrationId(request.params), request.user!, app.now()),
   );
+
+  // ─── Equipe: lista de inscritos, vistoria e troca de número (secretaria e organizador) ───
+  const staff = app.requireRole('ORGANIZER', 'SECRETARY');
+  app.get('/events/:id/registrations', { preHandler: staff }, async (request) => ({
+    registrations: await listEventRegistrations(app.db, eventId(request.params), app.now()),
+  }));
+  app.patch('/events/:id/registrations/:registrationId/inspection', { preHandler: staff }, async (request) => {
+    const row = await setInspection(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id, inspection: row.inspectionStatus }, 'vistoria registrada');
+    return row;
+  });
+  app.patch('/events/:id/registrations/:registrationId/race-number', { preHandler: staff }, async (request) => {
+    const row = await changeRaceNumber(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id, raceNumber: row.raceNumber }, 'nº de largada trocado');
+    return row;
+  });
 
   app.get('/me/registrations', { preHandler: app.requireRole('PILOT') }, async (request) => ({
     registrations: await listMyRegistrations(app.db, request.user!.id, app.now()),

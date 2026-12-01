@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RACE_NUMBER_PATTERN } from './registrations-defaults.js';
+import { INSPECTION_STATUSES, RACE_NUMBER_PATTERN } from './registrations-defaults.js';
 
 export * from './registrations-defaults.js';
 
@@ -49,3 +49,23 @@ export const createRegistrationSchema = z.object({
   account: pilotAccountSchema.optional(),
 });
 export type CreateRegistrationRequest = z.input<typeof createRegistrationSchema>;
+
+/** Vistoria (check-in): aprovar, reprovar ou voltar para pendente. */
+export const updateInspectionSchema = z.object({
+  status: z.enum(INSPECTION_STATUSES, 'Escolha a situação da vistoria.'),
+});
+export type UpdateInspectionRequest = z.input<typeof updateInspectionSchema>;
+
+/** Troca do nº de largada pela equipe: motivo obrigatório (fica na auditoria). */
+export const changeRaceNumberSchema = z.object({
+  raceNumber: z
+    .string('Informe o número de largada.')
+    .trim()
+    .regex(RACE_NUMBER_PATTERN, 'Use de 1 a 3 dígitos (ex.: 27 ou 05).'),
+  reason: z
+    .string('Informe o motivo da troca.')
+    .trim()
+    .min(5, 'Informe o motivo da troca (ao menos 5 caracteres).')
+    .max(300, 'Use no máximo 300 caracteres.'),
+});
+export type ChangeRaceNumberRequest = z.input<typeof changeRaceNumberSchema>;

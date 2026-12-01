@@ -82,3 +82,32 @@ export interface CreateRegistrationResponse {
   registration: RegistrationDto;
   pixError: string | null;
 }
+
+// ─── Lista de inscritos (secretaria/organizador) ───────────────────────────────────────────
+
+export const INSPECTION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type InspectionStatus = (typeof INSPECTION_STATUSES)[number];
+export const INSPECTION_STATUS_LABELS: Record<InspectionStatus, string> = {
+  PENDING: 'Pendente',
+  APPROVED: 'Aprovada',
+  REJECTED: 'Reprovada',
+};
+
+/** Linha da lista de inscritos do evento (só a equipe vê: tem o e-mail do piloto). */
+export interface StaffRegistrationDto {
+  id: string;
+  raceNumber: string;
+  pilot: { id: string; name: string; email: string };
+  category: { id: string; name: string };
+  bike: string;
+  team: string | null;
+  status: RegistrationStatus;
+  /** Algum Pix foi pago. Com status EXPIRED = "pago sem vaga" (a organização resolve). */
+  paymentReceived: boolean;
+  /** Reserva aguardando Pix: até quando. */
+  holdExpiresAt: string | null;
+  inspectionStatus: InspectionStatus;
+  inspectedAt: string | null;
+  inspectedBy: { id: string; name: string } | null;
+  createdAt: string;
+}

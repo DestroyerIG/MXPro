@@ -43,6 +43,7 @@ model User {
   sessions           Session[]
   raceConfigVersions RaceConfigVersion[]
   mercadoPagoAccount MercadoPagoAccount[]
+  auditLogs          AuditLog[]
   oauthStates        OAuthState[]
   /// Inscrições do usuário como PILOTO.
   registrations      Registration[]       @relation("RegistrationPilot")
@@ -440,4 +441,27 @@ model OAuthState {
 
   @@index([expiresAt])
   @@map("oauth_states")
+}
+
+// ─── Auditoria ─────────────────────────────────────────────────────────────────────────────
+
+/// Registro de alterações sensíveis (docs/arquitetura.md §2.3 e §5.2): quem, quando, por quê,
+/// antes e depois. Só cresce: nunca é alterado nem apagado pelo sistema.
+/// Primeiro uso: troca do nº de largada pela secretaria (ADR 0004).
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  /// O que foi alterado (ex.: "registration").
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id") @db.Uuid
+  /// Ação (ex.: "race_number.change").
+  action     String
+  before     Json?
+  after      Json?
+  reason     String?
+  userId     String?  @map("user_id") @db.Uuid
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entityType, entityId, createdAt])
+  @@map("audit_logs")
 }

@@ -15,7 +15,7 @@ export function testDb(): PrismaClient {
 /** Apaga os dados entre testes (o nome do banco contém "test": garantido no global-setup). */
 export async function resetDb(db: PrismaClient): Promise<void> {
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "oauth_states", "mercado_pago_accounts", "consents", "payment_webhook_events", "payments", "registrations", "race_config_versions", ' +
+    'TRUNCATE TABLE "audit_logs", "oauth_states", "mercado_pago_accounts", "consents", "payment_webhook_events", "payments", "registrations", "race_config_versions", ' +
       '"heat_categories", "heats", "event_categories", "events", "categories", "championships", ' +
       '"sessions", "users", "settings" RESTART IDENTITY CASCADE',
   );
