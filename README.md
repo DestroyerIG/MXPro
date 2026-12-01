@@ -91,7 +91,7 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   tema claro e escuro.
 - **Painel do organizador:** menu lateral responsivo (vira gaveta no celular) e painel do evento com **dados reais**:
   seletor de evento (abre o próximo publicado), totais, próximas baterias no fuso do evento e inscritos por categoria.
-  Inscritos aparecem zerados, com aviso, até existir a fase de inscrições.
+  Inscritos, pagos e pendentes vêm das inscrições reais.
 - **Eventos, categorias e baterias:** campeonatos e etapas (de um ou mais dias), publicar, encerrar inscrições,
   cancelar; categorias do evento com modalidade, valor em reais e vagas; programação de baterias com uma ou mais
   categorias. Catálogo único de categorias. Secretaria consulta; só o organizador altera.
@@ -107,6 +107,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   reservados por 30 minutos; a tela de pagamento mostra o QR Code e o "copia e cola" e muda sozinha para
   "Inscrição confirmada!". Textos do termo e da política de privacidade são **provisórios** até o contratante enviar
   os oficiais.
+- **Inscritos, check-in e vistoria:** lista da secretaria com filtros e busca, vistoria com quem e quando, troca do
+  nº de largada com motivo registrado na auditoria, e destaque para quem pagou depois do prazo e ficou sem vaga. O
+  painel do evento conta inscritos, pagos e pendentes de verdade.
 - **Login por perfil:** cada perfil cai na sua área; sessão em cookie httpOnly; a cronometragem abre offline.
 - **Cronometragem para tablet** (dados fictícios até a fase 5):
   - um toque no cartão registra uma passagem;
@@ -241,8 +244,9 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/eventos/:id?aba=categorias` · `?aba=baterias` | Categorias do evento (modalidade, valor em reais, vagas) e programação de baterias (uma ou mais categorias, horário no fuso do evento) | Organizador (secretaria vê sem editar) |
 | `/painel/eventos/:id/categorias/:eventCategoryId/regras` | Regras da prova da categoria: modelo pronto, largada, término, duração, baterias, volta mínima, penalidade, % mínimo para classificar, tabela de pontos e desempate. Depois da largada, mudar exige motivo e cria nova versão | Organizador (secretaria vê sem editar) |
 | `/painel/categorias` | Catálogo de categorias: criar, renomear, desativar e excluir as nunca usadas | Organizador (secretaria vê sem editar) |
+| `/painel/inscricoes` | Inscritos - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
-| `/painel/<área>` | Inscrições, Cronometragem, Resultados, Campeonato, Equipe | Organizador / secretaria |
+| `/painel/<área>` | Cronometragem, Resultados, Campeonato, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
 | `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" | Piloto |
 | `/cronometragem` | Tela de pista para tablet/celular | Cronometrista / organizador |
@@ -282,6 +286,9 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `POST /api/public/events/:id/registrations` | Inscrição (sem login): na primeira vez cria a conta do piloto e já entra; reserva vaga e nº por 30 min e gera o Pix. Conta, inscrição e aceite do termo são gravados juntos (tudo ou nada); limite de tentativas por IP |
 | `GET /api/registrations/:id` · `POST …/pix` | Situação da inscrição para a tela "Aguardando pagamento" (consulta o Mercado Pago a cada ~10 s) e novo Pix depois de vencido — **o próprio piloto** (a equipe também consulta) |
 | `GET /api/me/registrations` | Inscrições do piloto logado |
+| `GET /api/events/:id/registrations` | Lista de inscritos do evento (sem as reservas vencidas não pagas) — organizador e secretaria |
+| `PATCH …/registrations/:registrationId/inspection` | Vistoria (aprovar, reprovar ou voltar a pendente) de inscrição paga, com quem e quando — organizador e secretaria |
+| `PATCH …/registrations/:registrationId/race-number` | Troca do nº de largada com motivo obrigatório; vai para a auditoria (antes, depois, quem, quando) — organizador e secretaria |
 | `POST /api/payments/mercadopago/webhook` | Aviso do Mercado Pago (tópico `order`), sem login: confere a assinatura `x-signature`, grava o aviso uma vez e aplica o estado **consultado** no Mercado Pago (Pix pago confirma a inscrição; vencido libera a vaga) |
 | `GET /api/payments/mercadopago/callback` | Retorno do Mercado Pago (navegação do navegador): confere o `state`, troca o código pelos tokens e volta para `/painel/financeiro?mercadopago=<resultado>` |
 
@@ -364,7 +371,7 @@ pnpm build
       volta mínima, penalidades, DSQ)~~ ✓ • ~~pontos e desempate~~ ✓ • ~~configuração por categoria (API), congelada na largada~~ ✓ • ~~tela de regras~~ ✓.
       Regras decididas no [ADR 0003](docs/decisions/0003-regras-do-motocross.md)
 - [ ] **Inscrição + Pix (Mercado Pago):** ~~modelo de dados~~ ✓ • ~~conexão da conta (OAuth)~~ ✓ • ~~cobrança Pix e
-      webhook~~ ✓ • ~~API de inscrição~~ ✓ • ~~formulário público e pagamento~~ ✓ • lista de inscritos, check-in e vistoria • grid.
+      webhook~~ ✓ • ~~API de inscrição~~ ✓ • ~~formulário público e pagamento~~ ✓ • ~~lista de inscritos, check-in e vistoria~~ ✓ • grid.
       Regras decididas nos ADRs [0004](docs/decisions/0004-inscricoes-e-pix.md) e [0005](docs/decisions/0005-mercado-pago-oauth.md)
 - [ ] **Cronometragem offline real:** fila no IndexedDB, service worker, sincronização idempotente, auditoria
 - [ ] **Resultados ao vivo:** WebSocket, página pública para celular, resultado oficial em PDF e planilha

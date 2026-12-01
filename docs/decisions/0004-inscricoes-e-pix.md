@@ -82,6 +82,24 @@ a regra funcionar.
 - **Quem vê uma inscrição:** o próprio piloto e a equipe (organizador e secretaria). Para outro piloto, a resposta é
   404, sem revelar que a inscrição existe.
 
+## Lista de inscritos, vistoria e troca de número (passo 6.6)
+
+- **A lista da equipe:**
+  - não mostra reservas vencidas sem pagamento, porque são só tentativas;
+  - mostra **"pago sem vaga"**, com destaque, e as inscrições canceladas.
+- **Vistoria:** só em inscrição **confirmada** (paga). Registra quem e quando, e pode voltar para pendente.
+- **Troca do nº de largada pela equipe:**
+  - motivo obrigatório;
+  - mesma trava e mesmas checagens da inscrição;
+  - cada troca vai para a tabela **`audit_logs`** (antes, depois, motivo, quem e quando). A tabela só cresce: o
+    sistema nunca altera nem apaga um registro.
+- **Painel do evento:**
+  - inscritos = confirmadas + reservas no prazo;
+  - pagos = confirmadas;
+  - bateria com pilotos aparece como "grid pendente" até o grid existir.
+- **Resolver um "pago sem vaga"** (confirmar como exceção ou estornar) pelo sistema chega com o Financeiro. Até lá,
+  a secretaria fala com o piloto.
+
 ## Fica para os próximos passos
 
 - **Gateway:** definido depois deste ADR: **Mercado Pago**, na conta do contratante conectada por OAuth (ver
