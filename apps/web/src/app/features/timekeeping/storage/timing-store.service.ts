@@ -41,6 +41,11 @@ export class TimingStore {
     return rows.sort((a, b) => a.deviceTimestamp - b.deviceTimestamp).slice(0, limit);
   }
 
+  /** Todos os pendentes do aparelho, de qualquer bateria (o envio separa por bateria). */
+  allPending(): Promise<LocalTimingEvent[]> {
+    return this.db.events.filter((e) => e.syncState === 'PENDING').toArray();
+  }
+
   pendingCount(): Promise<number> {
     // Varredura simples: a fila é pequena e o índice composto só serve quando se conhece a bateria.
     return this.db.events.filter((e) => e.syncState === 'PENDING').count();

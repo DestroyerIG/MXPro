@@ -62,6 +62,9 @@ export class TimingSession {
   /** O relógio já foi alinhado com o servidor nesta sessão? (offset restaurado do disco NÃO conta.) */
   readonly clockSynced = this.clock.synced;
 
+  /** `open()` terminou (pacote e eventos carregados). Antes disso o outbox não mexe na sessão. */
+  readonly opened = computed(() => this.pack() !== null);
+
   readonly heat = computed(() => {
     const pack = this.pack();
     return pack ? toHeatInfo(pack) : EMPTY_HEAT;
@@ -242,6 +245,20 @@ export class TimingSession {
       }
       return [...byId.values()].sort(byTime);
     });
+  }
+
+  /** O servidor aceitou: só muda o estado de envio dos eventos que já estão na tela. */
+  markSynced(ids: readonly string[]): void {
+    const set = new Set(ids);
+    this._events.update((list) => list.map((e) => (set.has(e.id) ? { ...e, syncState: 'SYNCED', rejectCode: undefined } : e)));
+  }
+
+  /** O servidor recusou (ex.: piloto fora da bateria): o evento continua visível, marcado como recusado. */
+  markRejected(list: readonly { id: string; code: NonNullable<TimingEvent['rejectCode']> }[]): void {
+    const codes = new Map(list.map((r) => [r.id, r.code]));
+    this._events.update((events) =>
+      events.map((e) => (codes.has(e.id) ? { ...e, syncState: 'REJECTED', rejectCode: codes.get(e.id) } : e)),
+    );
   }
 
   private configOf(key: string) {

@@ -105,3 +105,36 @@ export function lastUndoable(events: readonly TimingEvent[], beingUndone: Readon
 export function isFinished(events: readonly TimingEventDto[]): boolean {
   return effective(events).some((e) => e.type === 'FINISH_FLAG');
 }
+
+/**
+ * Duplicata provável entre aparelhos: o mesmo piloto passou duas vezes, lançado por aparelhos
+ * DIFERENTES, com intervalo menor que a volta mínima da categoria (dois cronometristas tocaram a
+ * mesma passagem). Devolve o id da passagem MAIS NOVA de cada par, que é a candidata a "Desfazer".
+ * Nada é apagado: a tela só sinaliza. Do mesmo aparelho não entra aqui (o aviso de volta mínima já cobre).
+ * `minLapMsOf` recebe a chave do cartão (a inscrição, ou `#nº` no fora da lista).
+ */
+export function probableDuplicates(
+  entries: readonly HeatEntry[],
+  events: readonly TimingEvent[],
+  minLapMsOf: (key: string) => number,
+): Set<string> {
+  const known = new Set(entries.map((e) => e.key));
+  const deviceOf = new Map(events.map((e) => [e.id, e.deviceId]));
+  const previous = new Map<string, { id: string; deviceTimestamp: number }>(); // passagem anterior de cada piloto
+  const flagged = new Set<string>();
+  for (const e of effective(events)) {
+    if (e.type !== 'LAP_PASS') continue;
+    const key = entryKeyOf({ registrationId: e.registrationId, payload: e.payload ?? {} });
+    if (!known.has(key)) continue;
+    const before = previous.get(key);
+    if (
+      before &&
+      deviceOf.get(before.id) !== deviceOf.get(e.id) &&
+      e.deviceTimestamp - before.deviceTimestamp < minLapMsOf(key)
+    ) {
+      flagged.add(e.id);
+    }
+    previous.set(key, e);
+  }
+  return flagged;
+}

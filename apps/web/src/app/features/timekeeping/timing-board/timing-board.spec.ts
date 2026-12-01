@@ -97,8 +97,19 @@ describe('TimingBoard (tela de pista)', () => {
       Array.from(el.querySelectorAll<HTMLButtonElement>('footer button')).find((b) => b.textContent?.includes(label))!;
     const statusText = () => el.querySelector('header [role="status"]')?.textContent?.replace(/\s+/g, ' ').trim();
     const firstPass = () => el.querySelector('aside li')?.textContent?.replace(/\s+/g, ' ').trim();
+    /** API falsa da sincronização: aceita todo lote enviado e responde que não há eventos de outros aparelhos. */
+    const answerSync = () => {
+      for (const req of TestBed.inject(HttpTestingController).match((r) => r.url.startsWith('/api/timekeeping/'))) {
+        if (req.request.method === 'POST') {
+          const ids = (req.request.body as { events: { id: string }[] }).events.map((e) => e.id);
+          req.flush({ accepted: ids, rejected: [], warnings: [], serverNow: Date.now() });
+        } else {
+          req.flush({ events: [], nextCursor: null, serverNow: Date.now() });
+        }
+      }
+    };
     await until(() => expect(el.querySelectorAll('app-pilot-card')).toHaveLength(8));
-    return { fixture, el, stable, until, card, action, statusText, firstPass };
+    return { fixture, el, stable, until, card, action, statusText, firstPass, answerSync };
   }
 
   it('abre como no PDF: 8 pilotos, relógio da bateria e OFFLINE com 14 pendentes', async () => {
@@ -195,11 +206,14 @@ describe('TimingBoard (tela de pista)', () => {
   });
 
   it('ao reconectar, a fila é enviada e o aviso vira ONLINE', async () => {
-    const { stable, statusText, until } = await setup();
+    const { stable, statusText, until, answerSync } = await setup();
     TestBed.inject(ConnectivityService).simulateOffline.set(false);
     await stable();
     expect(statusText()).toContain('SINCRONIZANDO');
-    await until(() => expect(statusText()).toContain('ONLINE - tudo enviado'));
+    await until(() => {
+      answerSync();
+      expect(statusText()).toContain('ONLINE - tudo enviado');
+    });
   });
 
   describe('Sair', () => {
@@ -222,9 +236,12 @@ describe('TimingBoard (tela de pista)', () => {
     });
 
     it('com tudo enviado, sai direto e volta para o login', async () => {
-      const { el, stable, statusText, until } = await setup();
+      const { el, stable, statusText, until, answerSync } = await setup();
       TestBed.inject(ConnectivityService).simulateOffline.set(false);
-      await until(() => expect(statusText()).toContain('ONLINE - tudo enviado'));
+      await until(() => {
+        answerSync();
+        expect(statusText()).toContain('ONLINE - tudo enviado');
+      });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
       sair(el).click();
       await stable();

@@ -1,5 +1,5 @@
 import { type HeatEntry, type TimingEvent, type TimingEventType } from './timing.model';
-import { isFinished, lastUndoable, recentPasses, summarizePilots } from './timing-log';
+import { isFinished, lastUndoable, probableDuplicates, recentPasses, summarizePilots } from './timing-log';
 
 const START = 1_000_000;
 const entries: HeatEntry[] = [
@@ -124,5 +124,37 @@ describe('isFinished', () => {
     const flag = ev('FINISH_FLAG', null, 600_000);
     expect(isFinished([flag])).toBe(true);
     expect(isFinished([flag, undo(flag, 601_000)])).toBe(false);
+  });
+});
+
+describe('probableDuplicates (dois aparelhos na mesma bateria)', () => {
+  const MIN_LAP = 45_000;
+  const minLapMsOf = () => MIN_LAP;
+  const onDevice = (e: TimingEvent, deviceId: string, origin: TimingEvent['origin'] = 'LOCAL') => ({ ...e, deviceId, origin });
+
+  it('sinaliza a 2ª passagem do mesmo piloto vinda de OUTRO aparelho a 2 s da 1ª', () => {
+    const first = onDevice(ev('LAP_PASS', 'r27', 60_000), 'tablet-a');
+    const second = onDevice(ev('LAP_PASS', 'r27', 62_000), 'tablet-b', 'REMOTE');
+    expect(probableDuplicates(entries, [first, second], minLapMsOf)).toEqual(new Set([second.id]));
+  });
+
+  it('não sinaliza duas passagens do MESMO aparelho (o aviso de volta mínima da tela já cobre)', () => {
+    const first = onDevice(ev('LAP_PASS', 'r27', 60_000), 'tablet-a');
+    const second = onDevice(ev('LAP_PASS', 'r27', 62_000), 'tablet-a');
+    expect(probableDuplicates(entries, [first, second], minLapMsOf).size).toBe(0);
+  });
+
+  it('não sinaliza aparelhos diferentes com intervalo de volta normal, nem pilotos diferentes', () => {
+    const a = onDevice(ev('LAP_PASS', 'r27', 60_000), 'tablet-a');
+    const b = onDevice(ev('LAP_PASS', 'r27', 60_000 + MIN_LAP), 'tablet-b');
+    const c = onDevice(ev('LAP_PASS', 'r14', 61_000), 'tablet-b');
+    expect(probableDuplicates(entries, [a, b, c], minLapMsOf).size).toBe(0);
+  });
+
+  it('passagem desfeita não conta', () => {
+    const first = onDevice(ev('LAP_PASS', 'r27', 60_000), 'tablet-a');
+    const second = onDevice(ev('LAP_PASS', 'r27', 62_000), 'tablet-b', 'REMOTE');
+    const undone = onDevice(undo(second, 63_000), 'tablet-b', 'REMOTE');
+    expect(probableDuplicates(entries, [first, second, undone], minLapMsOf).size).toBe(0);
   });
 });
