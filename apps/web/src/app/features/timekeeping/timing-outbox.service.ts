@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import type { TimingEventDto, TimingSyncResponse } from '@mxpro/shared';
+import type { TimingEventDto, TimingEventsPage, TimingSyncResponse } from '@mxpro/shared';
 import { SessionService } from '../../core/auth/session.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import type { LocalTimingEvent } from './storage/timing-db';
@@ -64,6 +64,13 @@ export class TimingOutbox {
   /** A API respondeu 401: a sessão venceu. A fila continua intacta até entrar de novo. */
   readonly needsLogin = this._needsLogin.asReadonly();
 
+  private readonly _syncErrors = signal<readonly HeatSyncError[]>([]);
+  /**
+   * Baterias cujo envio o servidor recusou por inteiro na última passada (ex.: 404 `HEAT_NOT_FOUND`,
+   * 400 no lote). Os eventos dela continuam PENDENTES; as outras baterias seguem normalmente. Para a Task 12 exibir.
+   */
+  readonly syncErrors = this._syncErrors.asReadonly();
+
   private running: Promise<void> | null = null;
   private again = false;
   private failures = 0;
@@ -71,6 +78,7 @@ export class TimingOutbox {
   private destroyed = false;
   /** Recusados como `WRONG_USER` nesta tela: não reenviar a cada ciclo (continuam pendentes no aparelho). */
   private readonly wrongUser = new Set<string>();
+  private lastUserId: string | null = null;
 
   constructor() {
     // effect() roda de novo quando um signal lido muda. `untracked` evita que os signals lidos DENTRO
@@ -95,9 +103,12 @@ export class TimingOutbox {
       hadNetwork = network;
     });
     // DestroyRef: este service é fornecido pela tela de pista e morre com ela; para o ciclo de 5 s junto.
+    // Ao sair, devolve o "servidor alcançável": ninguém mais vai checar, e o resto do app (ex.: telão)
+    // não pode ficar preso em offline por causa de uma falha antiga da cronometragem.
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       clearTimeout(this.timer);
+      this.connectivity.reportServer(true);
     });
   }
 
@@ -110,17 +121,30 @@ export class TimingOutbox {
       this.again = true;
       return this.running;
     }
-    this.running = this.loop().finally(() => {
-      this.running = null;
+    const run = (async () => {
+      try {
+        await this.loop();
+      } finally {
+        this.running = null;
+      }
+      // Chamada que chegou depois da última checagem do laço, mas antes de liberar `running`: não se perde.
+      if (this.again && !this.destroyed) {
+        this.again = false;
+        return this.syncNow();
+      }
       this.scheduleNext();
-    });
-    return this.running;
+    })();
+    this.running = run;
+    return run;
   }
 
   private async loop(): Promise<void> {
     do {
       this.again = false;
-      if (!(await this.runOnce())) break; // depois de falha, quem decide a próxima tentativa é a espera
+      if (!(await this.runOnce())) {
+        this.again = false; // depois de falha, quem decide a próxima tentativa é a espera crescente
+        return;
+      }
     } while (this.again && !this.destroyed);
   }
 
@@ -130,26 +154,58 @@ export class TimingOutbox {
     this.timer = setTimeout(() => void this.syncNow(), retryDelayMs(this.failures));
   }
 
-  /** Uma passada: envia o que é deste usuário, por bateria, e lê os eventos novos da bateria aberta. */
+  /**
+   * Uma passada: envia o que é deste usuário, bateria por bateria (a aberta primeiro), e lê os eventos
+   * novos da bateria aberta. Erro de UMA bateria (4xx) não trava as outras; rede/5xx/429/timeout encerram
+   * a passada inteira (o servidor está inacessível para todas).
+   */
   private async runOnce(): Promise<boolean> {
     const user = this.auth.user();
-    if (!this.session.opened() || !user || !this.connectivity.networkAvailable()) return true;
+    if (!this.session.opened() || !user) return true;
+    if (user.id !== this.lastUserId) {
+      this.wrongUser.clear(); // outra pessoa entrou: o que o servidor recusou antes pode valer agora
+      this.lastUserId = user.id;
+    }
     let ok = true;
     try {
       // Guarda o nome de quem usa o aparelho: se outra pessoa entrar, o aviso diz de quem são os pendentes.
       await this.store.setMeta(userNameKey(user.id), user.name);
+      await this.refreshWaiting(user.id).catch(() => undefined); // antes da rede: o aviso aparece também offline
+      if (!this.connectivity.networkAvailable()) return true;
+      const afterLogin = this._needsLogin();
+      const openHeatId = this.session.heat().id;
       const own = (await this.store.allPending())
         .filter((e) => e.createdById === user.id && !this.wrongUser.has(e.id))
         .sort(byTime);
-      for (const [heatId, events] of groupByHeat(own)) {
-        for (let i = 0; i < events.length; i += BATCH_SIZE) {
-          await this.apply(heatId, await this.api.sendBatch(heatId, events.slice(i, i + BATCH_SIZE)));
+      const groups = [...groupByHeat(own)].sort(([a], [b]) => Number(b === openHeatId) - Number(a === openHeatId));
+      const errors: HeatSyncError[] = [];
+      for (const [heatId, events] of groups) {
+        try {
+          for (let i = 0; i < events.length; i += BATCH_SIZE) {
+            await this.apply(heatId, await this.api.sendBatch(heatId, events.slice(i, i + BATCH_SIZE)));
+          }
+        } catch (err) {
+          const heatError = asHeatError(heatId, err);
+          if (!heatError) throw err;
+          errors.push(heatError);
         }
       }
-      await this.pull(this.session.heat().id);
+      try {
+        await this.pull(openHeatId);
+      } catch (err) {
+        const heatError = asHeatError(openHeatId, err);
+        if (!heatError) throw err;
+        errors.push(heatError);
+      }
+      this._syncErrors.set(errors);
       this.failures = 0;
       this._needsLogin.set(false);
       this.connectivity.reportServer(true);
+      if (afterLogin && this.wrongUser.size) {
+        // Entrou de novo depois do 401: a sessão pode ser de quem lançou; reenvia os recusados por autor.
+        this.wrongUser.clear();
+        this.again = true;
+      }
     } catch (err) {
       ok = false;
       this.failed(err);
@@ -174,7 +230,16 @@ export class TimingOutbox {
     if (!heatId) return;
     let cursor = (await this.store.getMeta<string>(cursorKey(heatId))) ?? null;
     for (;;) {
-      const page = await this.api.eventsSince(heatId, cursor);
+      let page: TimingEventsPage;
+      try {
+        page = await this.api.eventsSince(heatId, cursor);
+      } catch (err) {
+        // Cursor que o servidor não reconhece: recomeça do início (putRemote ignora o que já temos).
+        if (cursor === null || errorCode(err) !== 'INVALID_CURSOR') throw err;
+        cursor = null;
+        await this.store.setMeta(cursorKey(heatId), null);
+        continue;
+      }
       if (page.events.length) {
         const incoming = page.events.map(toRemote);
         await this.store.putRemote(incoming); // nunca sobrescreve o que este aparelho lançou
@@ -190,7 +255,8 @@ export class TimingOutbox {
   }
 
   private failed(err: unknown): void {
-    const status = err instanceof HttpErrorResponse ? err.status : null;
+    // Timeout (TimeoutError do rxjs) ou qualquer erro que não é resposta HTTP conta como "sem resposta".
+    const status = err instanceof HttpErrorResponse ? err.status : 0;
     if (status === 401) {
       // O servidor respondeu: está online, só a sessão venceu. Não conta como falha de rede.
       this._needsLogin.set(true);
@@ -198,10 +264,9 @@ export class TimingOutbox {
       return;
     }
     this.failures += 1;
-    // Sem resposta (status 0) ou erro do servidor = offline. 429 e outros 4xx: o servidor respondeu,
-    // mas o envio não passou; os eventos continuam pendentes e a próxima tentativa espera mais.
-    if (status === 0 || (status !== null && status >= 500)) this.connectivity.reportServer(false);
-    else if (status !== null) this.connectivity.reportServer(true);
+    // Sem resposta (status 0) ou erro do servidor = offline. 429: o servidor respondeu, mas pediu calma;
+    // os eventos continuam pendentes e a próxima tentativa espera mais.
+    this.connectivity.reportServer(status !== 0 && status < 500);
   }
 
   /**
@@ -221,6 +286,26 @@ export class TimingOutbox {
     const name = (await this.store.getMeta<string>(userNameKey(authorId))) ?? UNKNOWN_AUTHOR;
     this._waitingForUser.set({ name, count });
   }
+}
+
+export interface HeatSyncError {
+  heatId: string;
+  /** Código do erro da API (`{ code }`), ou `HTTP_<status>` se a resposta não trouxe um. */
+  code: string;
+}
+
+function errorCode(err: unknown): string | null {
+  if (!(err instanceof HttpErrorResponse)) return null;
+  const body = err.error as { code?: unknown } | null;
+  return typeof body?.code === 'string' ? body.code : `HTTP_${err.status}`;
+}
+
+/** 4xx que é problema daquela bateria (não de rede nem de sessão): vira erro da bateria, não falha geral. */
+function asHeatError(heatId: string, err: unknown): HeatSyncError | null {
+  if (!(err instanceof HttpErrorResponse)) return null;
+  const { status } = err;
+  if (status < 400 || status >= 500 || status === 401 || status === 429) return null;
+  return { heatId, code: errorCode(err)! };
 }
 
 function groupByHeat(events: readonly LocalTimingEvent[]): Map<string, LocalTimingEvent[]> {

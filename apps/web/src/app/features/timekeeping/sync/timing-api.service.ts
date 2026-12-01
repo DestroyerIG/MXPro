@@ -1,11 +1,16 @@
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { HeatPackDto, TimekeepingHeatDto, TimingEventDto, TimingEventsPage, TimingSyncResponse } from '@mxpro/shared';
-import { firstValueFrom, type Observable } from 'rxjs';
+import { firstValueFrom, timeout, type Observable } from 'rxjs';
 import { SKIP_SESSION_EXPIRE } from '../../../core/auth/auth.interceptor';
 import { ClockSync } from '../storage/clock-sync.service';
 
 const BASE = '/api/timekeeping/heats';
+/**
+ * Sem resposta nesse tempo, desiste (TimeoutError). Sem isso, uma conexão pendurada (Wi-Fi do
+ * autódromo que "aceita" e não responde) deixaria o envio preso para sempre e a tela mostrando ONLINE.
+ */
+export const TIMING_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * Chamadas da cronometragem à API (§5.3 do design).
@@ -22,7 +27,7 @@ export class TimingApi {
 
   /** Lista das baterias (sem `serverNow`: não mede o relógio). */
   listHeats(): Promise<TimekeepingHeatDto[]> {
-    return firstValueFrom(this.http.get<TimekeepingHeatDto[]>(BASE, { context: this.context() }));
+    return firstValueFrom(this.http.get<TimekeepingHeatDto[]>(BASE, { context: this.context() }).pipe(timeout(TIMING_REQUEST_TIMEOUT_MS)));
   }
 
   getPack(heatId: string): Promise<HeatPackDto> {
@@ -43,7 +48,7 @@ export class TimingApi {
 
   private async timed<T extends { serverNow: number }>(request: Observable<T>): Promise<T> {
     const sentAt = this.clock.localNow();
-    const response = await firstValueFrom(request);
+    const response = await firstValueFrom(request.pipe(timeout(TIMING_REQUEST_TIMEOUT_MS)));
     this.clock.record(sentAt, this.clock.localNow(), response.serverNow);
     return response;
   }

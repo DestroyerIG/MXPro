@@ -23,11 +23,18 @@ export class ConnectivityService {
 
   constructor() {
     // Service de root vive o app inteiro, então não há o que remover depois.
-    this.window?.addEventListener('online', () => this.browserOnline.set(true));
+    this.window?.addEventListener('online', () => {
+      this.browserOnline.set(true);
+      this.serverReachable.set(true); // rede nova: a falha antiga do servidor não vale mais
+    });
     this.window?.addEventListener('offline', () => this.browserOnline.set(false));
   }
 
-  /** Resultado da última chamada ao servidor: `false` = sem resposta (rede caiu, timeout, 5xx). */
+  /**
+   * Resultado da última chamada ao servidor: `false` = sem resposta (rede caiu, timeout, 5xx).
+   * Quem informa `false` deve devolver `true` quando parar de checar (ex.: saiu da tela de pista),
+   * senão o resto do app ficaria "offline" sem ninguém para conferir.
+   */
   reportServer(ok: boolean): void {
     this.serverReachable.set(ok);
   }

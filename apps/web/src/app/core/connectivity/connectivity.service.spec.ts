@@ -27,3 +27,13 @@ describe('ConnectivityService', () => {
     expect(connectivity.online()).toBe(true);
   });
 });
+
+describe('ConnectivityService: falha do servidor não fica presa', () => {
+  it('evento online do navegador esquece a falha antiga do servidor', () => {
+    const connectivity = TestBed.inject(ConnectivityService);
+    connectivity.reportServer(false);
+    expect(connectivity.online()).toBe(false);
+    window.dispatchEvent(new Event('online'));
+    expect(connectivity.online()).toBe(true);
+  });
+});

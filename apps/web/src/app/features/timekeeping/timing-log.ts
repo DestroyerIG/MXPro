@@ -107,16 +107,23 @@ export function isFinished(events: readonly TimingEventDto[]): boolean {
 }
 
 /**
+ * Janela de duplicata quando a categoria não tem volta mínima (`minLapMs` 0 ou ausente): duas
+ * passagens do mesmo piloto em aparelhos diferentes a menos de 10 s são, na prática, o mesmo toque.
+ */
+export const DEFAULT_DUPLICATE_WINDOW_MS = 10_000;
+
+/**
  * Duplicata provável entre aparelhos: o mesmo piloto passou duas vezes, lançado por aparelhos
  * DIFERENTES, com intervalo menor que a volta mínima da categoria (dois cronometristas tocaram a
  * mesma passagem). Devolve o id da passagem MAIS NOVA de cada par, que é a candidata a "Desfazer".
  * Nada é apagado: a tela só sinaliza. Do mesmo aparelho não entra aqui (o aviso de volta mínima já cobre).
- * `minLapMsOf` recebe a chave do cartão (a inscrição, ou `#nº` no fora da lista).
+ * `minLapMsOf` recebe a chave do cartão (a inscrição, ou `#nº` no fora da lista); sem volta mínima
+ * (0 ou ausente), usa `DEFAULT_DUPLICATE_WINDOW_MS`.
  */
 export function probableDuplicates(
   entries: readonly HeatEntry[],
   events: readonly TimingEvent[],
-  minLapMsOf: (key: string) => number,
+  minLapMsOf: (key: string) => number | undefined,
 ): Set<string> {
   const known = new Set(entries.map((e) => e.key));
   const deviceOf = new Map(events.map((e) => [e.id, e.deviceId]));
@@ -130,7 +137,7 @@ export function probableDuplicates(
     if (
       before &&
       deviceOf.get(before.id) !== deviceOf.get(e.id) &&
-      e.deviceTimestamp - before.deviceTimestamp < minLapMsOf(key)
+      e.deviceTimestamp - before.deviceTimestamp < (minLapMsOf(key) || DEFAULT_DUPLICATE_WINDOW_MS)
     ) {
       flagged.add(e.id);
     }

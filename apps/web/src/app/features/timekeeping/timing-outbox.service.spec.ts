@@ -1,4 +1,5 @@
 import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import type { TimingEventDto, TimingEventsPage, TimingRejectCode, TimingSyncResponse } from '@mxpro/shared';
@@ -10,10 +11,12 @@ import { ClockSync } from './storage/clock-sync.service';
 import { TIMING_DB_NAME } from './storage/timing-db';
 import { TimingStore } from './storage/timing-store.service';
 import { TEST_HEAT_ID, buildTestPack, localEvent, regId } from './timing.testing';
+import { TIMING_REQUEST_TIMEOUT_MS } from './sync/timing-api.service';
 import { TimingOutbox, retryDelayMs } from './timing-outbox.service';
 import { TimingSession } from './timing-session.service';
 
 const OTHER_HEAT_ID = '019a1000-0000-7000-8000-000000000002';
+const THIRD_HEAT_ID = '019a1000-0000-7000-8000-000000000003';
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 type Mode = 'ok' | 'offline' | '401' | '500' | '429';
@@ -27,6 +30,8 @@ class FakeServer {
   mode: Mode = 'ok';
   readonly batches: { heatId: string; events: TimingEventDto[] }[] = [];
   readonly reject = new Map<string, TimingRejectCode>();
+  /** Baterias cujo POST o servidor recusa por inteiro (ex.: 404 bateria apagada). */
+  readonly failHeat = new Map<string, { status: number; code: string }>();
   /** Eventos que o servidor tem (de outros aparelhos); o cursor é a posição na lista. */
   remote: (TimingEventDto & { serverReceivedAt: number })[] = [];
   readonly sinceAsked: (string | null)[] = [];
@@ -55,6 +60,10 @@ class FakeServer {
     if (this.mode === '500') return req.flush({ code: 'INTERNAL', message: 'Erro.' }, { status: 500, statusText: 'Server Error' });
     if (this.mode === '429') return req.flush({ code: 'RATE_LIMIT', message: 'Calma.' }, { status: 429, statusText: 'Too Many Requests' });
     const heatId = req.request.url.split('/')[4];
+    const heatFailure = this.failHeat.get(heatId);
+    if (req.request.method === 'POST' && heatFailure) {
+      return req.flush({ code: heatFailure.code, message: 'Erro.' }, { status: heatFailure.status, statusText: 'Error' });
+    }
     if (req.request.method === 'POST') {
       const events = (req.request.body as { events: TimingEventDto[] }).events;
       this.batches.push({ heatId, events });
@@ -69,6 +78,9 @@ class FakeServer {
     }
     const since = req.request.params.get('since');
     this.sinceAsked.push(since);
+    if (since !== null && Number.isNaN(Number(since))) {
+      return req.flush({ code: 'INVALID_CURSOR', message: 'Cursor inválido.' }, { status: 400, statusText: 'Bad Request' });
+    }
     const from = since ? Number(since) : 0;
     const events = this.remote.slice(from, from + 500);
     const page: TimingEventsPage = { events, nextCursor: events.length ? String(from + events.length) : null, serverNow: Date.now() };
@@ -86,10 +98,11 @@ describe('TimingOutbox (sincronização com a API)', () => {
     await Dexie.delete(TIMING_DB_NAME);
   });
 
-  async function setup(seed: Parameters<typeof localEvent>[0][] = []) {
+  async function setup(seed: Parameters<typeof localEvent>[0][] = [], opts: { offline?: boolean } = {}) {
     TestBed.configureTestingModule({
       providers: [TimingSession, TimingOutbox, provideRouter([{ path: '**', children: [] }]), provideTestHttp()],
     });
+    if (opts.offline) TestBed.inject(ConnectivityService).simulateOffline.set(true);
     await signInAs('TIMEKEEPER');
     const http = TestBed.inject(HttpTestingController);
     const store = TestBed.inject(TimingStore);
@@ -295,5 +308,130 @@ describe('TimingOutbox (sincronização com a API)', () => {
     await server.drive(outbox.syncNow());
     expect(server.batches).toHaveLength(1);
     expect(session.events().every((e) => e.syncState === 'SYNCED')).toBe(true);
+  });
+  describe('rodada de correções', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('404 numa bateria não trava as outras nem a leitura da bateria aberta; os eventos dela ficam pendentes', async () => {
+      const { store, server, outbox, sync } = await setup([
+        { heatId: OTHER_HEAT_ID, registrationId: regId('14'), deviceTimestamp: 1_000 }, // mais antigo: vem antes de THIRD
+        { heatId: THIRD_HEAT_ID, registrationId: regId('31'), deviceTimestamp: 2_000 },
+        { registrationId: regId('27'), deviceTimestamp: 3_000 },
+      ]);
+      server.failHeat.set(OTHER_HEAT_ID, { status: 404, code: 'HEAT_NOT_FOUND' });
+      await sync();
+
+      expect(server.batches[0].heatId).toBe(TEST_HEAT_ID); // a bateria aberta vai primeiro
+      expect(server.batches.map((b) => b.heatId)).toContain(THIRD_HEAT_ID);
+      expect(server.sinceAsked.length).toBeGreaterThan(0); // a leitura da aberta aconteceu
+      const pending = await store.allPending();
+      expect(pending.map((e) => e.heatId)).toEqual([OTHER_HEAT_ID]);
+      expect(outbox.syncErrors()).toEqual([{ heatId: OTHER_HEAT_ID, code: 'HEAT_NOT_FOUND' }]);
+      expect(outbox.online()).toBe(true); // o servidor respondeu: não é falha de rede
+    });
+
+    it('conexão pendurada: desiste no timeout, conta como offline e os eventos ficam pendentes', async () => {
+      // O rxjs `timeout` usa setInterval; só ele é falso (o IndexedDB falso continua com timers reais).
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const { store, outbox, http } = await setup(laps(2));
+      await vi.waitFor(() => expect(http.match((r) => r.method === 'POST')).toHaveLength(1)); // nunca respondido
+      const running = outbox.syncNow();
+      vi.advanceTimersByTime(TIMING_REQUEST_TIMEOUT_MS);
+      await running;
+      expect(outbox.online()).toBe(false);
+      expect(await store.pendingCount()).toBe(2);
+      expect(outbox.pendingCount()).toBe(2);
+    });
+
+    it('ao sair da tela de pista, a falha do servidor não deixa o resto do app offline', async () => {
+      TestBed.configureTestingModule({
+        providers: [provideRouter([{ path: '**', children: [] }]), provideTestHttp()],
+      });
+      await signInAs('TIMEKEEPER');
+      const store = TestBed.inject(TimingStore);
+      await store.savePack(buildTestPack());
+      // Injector filho = a tela: os services nascem e morrem com ele.
+      const screen = createEnvironmentInjector([TimingSession, TimingOutbox], TestBed.inject(EnvironmentInjector));
+      const server = new FakeServer(TestBed.inject(HttpTestingController));
+      server.mode = 'offline';
+      await screen.get(TimingSession).open(TEST_HEAT_ID);
+      await server.drive(screen.get(TimingOutbox).syncNow());
+      const connectivity = TestBed.inject(ConnectivityService);
+      expect(connectivity.online()).toBe(false);
+
+      screen.destroy();
+      expect(connectivity.online()).toBe(true);
+    });
+
+    it('400 INVALID_CURSOR: esquece o cursor salvo e relê do começo', async () => {
+      const { store, session, server, sync } = await setup();
+      await store.setMeta(`cursor:${TEST_HEAT_ID}`, 'cursor-velho');
+      const { syncState: _s, origin: _o, ...dto } = localEvent({ registrationId: regId('14'), deviceId: 'tablet-b' });
+      server.remote = [{ ...dto, serverReceivedAt: Date.now() }];
+      await sync();
+      expect(server.sinceAsked.slice(0, 2)).toEqual(['cursor-velho', null]);
+      expect(session.events().some((e) => e.id === dto.id)).toBe(true);
+      expect(await store.getMeta(`cursor:${TEST_HEAT_ID}`)).toBe('1');
+    });
+
+    it('recusados por WRONG_USER são reenviados depois de entrar de novo (401 → sucesso)', async () => {
+      const { store, outbox, server, sync } = await setup(laps(1));
+      const [first] = await store.pending(TEST_HEAT_ID, 1);
+      server.reject.set(first.id, 'WRONG_USER');
+      await sync();
+      expect(outbox.waitingForUser()?.count).toBe(1);
+
+      server.mode = '401';
+      await sync();
+      expect(outbox.needsLogin()).toBe(true);
+
+      server.mode = 'ok';
+      server.reject.clear(); // agora a sessão é de quem lançou
+      await sync();
+      expect(outbox.pendingCount()).toBe(0);
+      expect(outbox.waitingForUser()).toBeNull();
+    });
+
+    it('recusados por WRONG_USER voltam a ser tentados quando outro usuário entra', async () => {
+      const { store, outbox, server, sync } = await setup(laps(1));
+      const [first] = await store.pending(TEST_HEAT_ID, 1);
+      server.reject.set(first.id, 'WRONG_USER');
+      await sync();
+      const auth = TestBed.inject(SessionService);
+      // Outra pessoa entra e depois quem lançou volta: o conjunto de recusados é esquecido na troca.
+      const relog = auth.login({ email: TEST_USERS.ORGANIZER.email, password: 'x' });
+      TestBed.inject(HttpTestingController).expectOne(LOGIN_URL).flush(sessionResponse('ORGANIZER'));
+      await relog;
+      await sync();
+      const back = auth.login({ email: TEST_USERS.TIMEKEEPER.email, password: 'x' });
+      TestBed.inject(HttpTestingController).expectOne(LOGIN_URL).flush(sessionResponse('TIMEKEEPER'));
+      await back;
+      server.reject.clear();
+      await sync();
+      expect(server.batches.flatMap((b) => b.events).filter((e) => e.id === first.id).length).toBe(2);
+      expect(outbox.pendingCount()).toBe(0);
+    });
+
+    it('o aviso de pendentes de outra pessoa aparece também offline', async () => {
+      const { outbox } = await setup([{ registrationId: regId('27'), createdById: TEST_USERS.ORGANIZER.id }], { offline: true });
+      await outbox.syncNow();
+      expect(outbox.waitingForUser()).toEqual({ name: 'outro cronometrista', count: 1 });
+    });
+
+    it('chamada que chega logo depois do fim do laço (antes de liberar) não se perde', async () => {
+      TestBed.configureTestingModule({
+        providers: [TimingSession, TimingOutbox, provideRouter([{ path: '**', children: [] }]), provideTestHttp()],
+      });
+      await signInAs('TIMEKEEPER');
+      const outbox = TestBed.inject(TimingOutbox);
+      let calls = 0;
+      // Simula o laço terminando com uma chamada nova enfileirada para o instante entre o fim e o finally.
+      vi.spyOn(outbox as unknown as { loop: () => Promise<void> }, 'loop').mockImplementation(async () => {
+        calls += 1;
+        if (calls === 1) void Promise.resolve().then(() => outbox.syncNow());
+      });
+      await outbox.syncNow();
+      expect(calls).toBe(2);
+    });
   });
 });

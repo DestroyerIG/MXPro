@@ -1,5 +1,5 @@
 import { type HeatEntry, type TimingEvent, type TimingEventType } from './timing.model';
-import { isFinished, lastUndoable, probableDuplicates, recentPasses, summarizePilots } from './timing-log';
+import { DEFAULT_DUPLICATE_WINDOW_MS, isFinished, lastUndoable, probableDuplicates, recentPasses, summarizePilots } from './timing-log';
 
 const START = 1_000_000;
 const entries: HeatEntry[] = [
@@ -149,6 +149,17 @@ describe('probableDuplicates (dois aparelhos na mesma bateria)', () => {
     const b = onDevice(ev('LAP_PASS', 'r27', 60_000 + MIN_LAP), 'tablet-b');
     const c = onDevice(ev('LAP_PASS', 'r14', 61_000), 'tablet-b');
     expect(probableDuplicates(entries, [a, b, c], minLapMsOf).size).toBe(0);
+  });
+
+  it('categoria sem volta mínima (0 ou ausente): janela padrão de 10 s', () => {
+    expect(DEFAULT_DUPLICATE_WINDOW_MS).toBe(10_000);
+    const first = onDevice(ev('LAP_PASS', 'r27', 60_000), 'tablet-a');
+    const near = onDevice(ev('LAP_PASS', 'r27', 65_000), 'tablet-b', 'REMOTE');
+    expect(probableDuplicates(entries, [first, near], () => 0)).toEqual(new Set([near.id]));
+    expect(probableDuplicates(entries, [first, near], () => undefined)).toEqual(new Set([near.id]));
+
+    const far = onDevice(ev('LAP_PASS', 'r27', 72_000), 'tablet-b', 'REMOTE');
+    expect(probableDuplicates(entries, [first, far], () => 0).size).toBe(0);
   });
 
   it('passagem desfeita não conta', () => {
