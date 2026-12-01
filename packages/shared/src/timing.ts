@@ -23,8 +23,8 @@ export const timingEventSchema = z
     heatId: z.uuid('Bateria inválida.'),
     registrationId: z.uuid('Inscrição inválida.').nullable(),
     type: z.enum(TIMING_EVENT_TYPES),
-    /** Momento do toque em ms desde 1970 (inteiro). */
-    deviceTimestamp: z.number().int('O tempo deve ser inteiro (ms).').min(0),
+    /** Momento do toque em ms desde 1970 (inteiro). O teto é o maior valor que `new Date()` aceita. */
+    deviceTimestamp: z.number().int('O tempo deve ser inteiro (ms).').min(0).max(8_640_000_000_000_000, 'Tempo fora do intervalo válido.'),
     source: z.enum(TIMING_EVENT_SOURCES),
     deviceId: z.string().min(1).max(64),
     createdById: z.uuid(),

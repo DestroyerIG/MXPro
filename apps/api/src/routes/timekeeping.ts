@@ -1,4 +1,5 @@
 import type { HeatPackDto, TimekeepingHeatDto, TimingSyncResponse } from '@mxpro/shared';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { getHeatPack, listTimekeepingHeats } from '../timing/timekeeping-heats.service.ts';
 import { ingestTimingBatch } from '../timing/timing-events.service.ts';
@@ -15,11 +16,16 @@ export async function timekeepingRoutes(app: FastifyInstance): Promise<void> {
     return getHeatPack(app.db, heatId, app.now());
   });
 
-  // Lançamentos da pista: lote de até 200 eventos (cabe folgado em 512 KiB). O limite por minuto usa o IP:
-  // o rate limit roda no onRequest, antes da autenticação, então ainda não há `request.user` para a chave.
+  // Lançamentos da pista: lote de até 200 eventos (cabe folgado em 512 KiB). O limite é por sessão, não por
+  // IP: no autódromo todos os tablets saem pelo mesmo IP. O plugin de cookies roda antes do rate limit, então
+  // `request.cookies` já está lido aqui; guardamos só um hash curto do token, nunca o token.
+  const sessionKey = (request: { cookies: Record<string, string | undefined>; ip: string }): string => {
+    const token = request.cookies[app.sessionCookie];
+    return token ? `sess:${createHash('sha256').update(token).digest('hex').slice(0, 16)}` : request.ip;
+  };
   app.post(
     '/timekeeping/heats/:heatId/events',
-    { preHandler: timekeeping, bodyLimit: 512 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    { preHandler: timekeeping, bodyLimit: 512 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: sessionKey } } },
     async (request): Promise<TimingSyncResponse> => {
       const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
       return ingestTimingBatch(app.db, heatId, request.user!.id, request.body, app.now());

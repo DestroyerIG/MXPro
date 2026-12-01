@@ -151,6 +151,37 @@ describe('POST /api/timekeeping/heats/:heatId/events', () => {
     expect(res.json().rejected).toEqual([{ id: bad.id, code: 'INVALID' }]);
   });
 
+  it('deviceTimestamp absurdo vira INVALID individual (lote não cai em 500) e os demais entram', async () => {
+    const s = await setup();
+    const good = lap(s, s.r1.id, T0 + 1000);
+    const huge = lap(s, s.r1.id, 9_000_000_000_000_000);
+    const res = await tk('POST', s.url, { events: [huge, good] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().accepted).toEqual([good.id]);
+    expect(res.json().rejected).toEqual([{ id: huge.id, code: 'INVALID' }]);
+  });
+
+  it('duas requisições simultâneas com o mesmo lote: ambas 200, tudo accepted e uma linha por id', async () => {
+    const s = await setup();
+    const events = Array.from({ length: 50 }, (_, i) => lap(s, i % 2 ? s.r1.id : s.r2.id, T0 + i * 100));
+    const [a, b] = await Promise.all([tk('POST', s.url, { events }), tk('POST', s.url, { events })]);
+    for (const res of [a, b]) {
+      expect(res.statusCode).toBe(200);
+      expect([...res.json().accepted].sort()).toEqual(events.map((e) => e.id).sort());
+      expect(res.json().rejected).toEqual([]);
+    }
+    expect(await db.timingEvent.count()).toBe(50);
+  });
+
+  it('limite de 120/min é por sessão: esgotar uma não trava outra sessão do mesmo IP', async () => {
+    const s = await setup();
+    const other = await actingAs(app, db, 'TIMEKEEPER');
+    // Corpo vazio responde 400 rápido, mas conta na cota.
+    for (let i = 0; i < 120; i++) await tk('POST', s.url, {});
+    expect((await tk('POST', s.url, {})).statusCode).toBe(429);
+    expect((await other('POST', s.url, {})).statusCode).toBe(400);
+  });
+
   it('lote inválido: 400 (envelope, 0 ou 201 eventos, item sem id uuid)', async () => {
     const s = await setup();
     expect((await tk('POST', s.url, {})).statusCode).toBe(400);
