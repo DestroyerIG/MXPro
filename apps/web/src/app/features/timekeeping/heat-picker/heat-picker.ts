@@ -20,6 +20,8 @@ interface HeatRow {
   downloadedAt: number | null;
   /** Tem pacote salvo, mas a atualização desta vez falhou (a tela segue usando o salvo). */
   refreshFailed: boolean;
+  /** Lançamentos desta bateria ainda não enviados (0 = nenhum). */
+  pending: number;
 }
 
 const STATE_VIEW: Record<RowState, { label: string; tone: StatusTone }> = {
@@ -82,26 +84,50 @@ export class HeatPicker {
 
     let heats: TimekeepingHeatDto[];
     if (!this.connectivity.networkAvailable()) {
-      return this.showOffline(saved);
+      return this.showOffline(saved, await this.pendingByHeat());
     }
     try {
       heats = await this.api.listHeats();
     } catch (err) {
       // 401 não é "sem internet": a fila e os pacotes seguem intactos, mas é preciso entrar de novo.
       if (err instanceof HttpErrorResponse && err.status === 401) this.notice.set('SESSION_EXPIRED');
-      return this.showOffline(saved, this.notice() ?? 'OFFLINE');
+      return this.showOffline(saved, await this.pendingByHeat(), this.notice() ?? 'OFFLINE');
     }
 
-    this.rows.set(heats.map((heat) => this.initialRow(heat, saved.get(heat.id))));
+    const pending = await this.pendingByHeat();
+    const listed = new Set(heats.map((h) => h.id));
+    // A API só lista eventos que não acabaram. Um pacote salvo que sumiu da lista (tablet ficou
+    // offline e voltou no dia seguinte) segue na tela: é por ele que se abre a pista e se envia a fila.
+    const orphans = [...saved.values()].filter((p) => !listed.has(p.heatId)).map((p) => this.savedRow(p, pending));
+    this.rows.set([...heats.map((heat) => this.initialRow(heat, saved.get(heat.id), pending)), ...this.sorted(orphans)]);
     // Em paralelo: uma bateria lenta ou com erro não segura as outras.
     await Promise.all(heats.map((heat) => this.download(heat, saved.get(heat.id))));
     this.loading.set(false);
   }
 
-  private initialRow(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined): HeatRow {
-    const downloadedAt = saved?.downloadedAt ?? null;
-    if (!heat.gridReady) return { heat, state: saved ? 'READY' : 'GRID_PENDING', downloadedAt, refreshFailed: false };
-    return { heat, state: saved ? 'READY' : 'LOADING', downloadedAt, refreshFailed: false };
+  private initialRow(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined, pending: Map<string, number>): HeatRow {
+    const base = { heat, downloadedAt: saved?.downloadedAt ?? null, refreshFailed: false, pending: pending.get(heat.id) ?? 0 };
+    if (!heat.gridReady) return { ...base, state: saved ? 'READY' : 'GRID_PENDING' };
+    return { ...base, state: saved ? 'READY' : 'LOADING' };
+  }
+
+  private savedRow(p: StoredHeatPack, pending: Map<string, number>): HeatRow {
+    return { heat: p.heat, state: 'READY', downloadedAt: p.downloadedAt, refreshFailed: false, pending: pending.get(p.heatId) ?? 0 };
+  }
+
+  private sorted(rows: HeatRow[]): HeatRow[] {
+    return rows.sort((a, b) => (a.heat.scheduledAt ?? '').localeCompare(b.heat.scheduledAt ?? '') || a.heat.name.localeCompare(b.heat.name));
+  }
+
+  /** Quantos lançamentos pendentes há por bateria (IndexedDB indisponível = nenhum). */
+  private async pendingByHeat(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    try {
+      for (const e of await this.store.allPending()) counts.set(e.heatId, (counts.get(e.heatId) ?? 0) + 1);
+    } catch {
+      /* sem leitura local: só não mostra a contagem */
+    }
+    return counts;
   }
 
   private async download(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined): Promise<void> {
@@ -129,12 +155,9 @@ export class HeatPicker {
     this.rows.update((rows) => rows.map((r) => (r.heat.id === heatId ? { ...r, ...change } : r)));
   }
 
-  private showOffline(saved: Map<string, StoredHeatPack>, notice: 'OFFLINE' | 'SESSION_EXPIRED' = 'OFFLINE'): void {
+  private showOffline(saved: Map<string, StoredHeatPack>, pending: Map<string, number>, notice: 'OFFLINE' | 'SESSION_EXPIRED' = 'OFFLINE'): void {
     this.notice.set(notice);
-    const rows = [...saved.values()]
-      .map((p) => ({ heat: p.heat, state: 'READY' as const, downloadedAt: p.downloadedAt, refreshFailed: false }))
-      .sort((a, b) => (a.heat.scheduledAt ?? '').localeCompare(b.heat.scheduledAt ?? '') || a.heat.name.localeCompare(b.heat.name));
-    this.rows.set(rows);
+    this.rows.set(this.sorted([...saved.values()].map((p) => this.savedRow(p, pending))));
     this.loading.set(false);
   }
 

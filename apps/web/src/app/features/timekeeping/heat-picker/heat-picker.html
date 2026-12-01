@@ -72,6 +72,9 @@
   @if (row.downloadedAt) {
     <p class="mt-2 text-sm text-ink-2">Baixada em {{ row.downloadedAt | date: 'dd/MM HH:mm' }}</p>
   }
+  @if (row.pending > 0) {
+    <p class="mt-1 text-sm font-bold text-ink">{{ row.pending }} pendente{{ row.pending === 1 ? '' : 's' }}: abra a bateria para enviar.</p>
+  }
   @if (row.refreshFailed) {
     <p class="mt-1 text-sm font-bold text-ink">Não foi possível atualizar: usando os dados salvos.</p>
   }

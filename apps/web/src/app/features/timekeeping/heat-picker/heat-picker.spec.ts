@@ -7,7 +7,7 @@ import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { TIMING_DB_NAME } from '../storage/timing-db';
 import { TimingStore } from '../storage/timing-store.service';
-import { buildTestPack } from '../timing.testing';
+import { buildTestPack, localEvent } from '../timing.testing';
 import { HeatPicker } from './heat-picker';
 
 const LIST_URL = '/api/timekeeping/heats';
@@ -127,6 +127,19 @@ describe('HeatPicker (escolha da bateria)', () => {
     expect(row(ID_A).tagName).not.toBe('A');
   });
 
+  it('online: bateria salva que sumiu da lista da API (evento encerrado) continua clicavel, com "N pendentes"', async () => {
+    const { store, request, until, text, row } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+    await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING' }));
+    await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING' }));
+    await store.add(localEvent({ heatId: ID_A, syncState: 'SYNCED' }));
+    (await request(LIST_URL)).flush([heatDto(ID_B, 'Bateria 2', false)]);
+    await until(() => expect(text(ID_A)).toContain('2 pendentes'));
+    expect(text(ID_A)).toContain('Pronta para offline');
+    expect(row(ID_A).tagName).toBe('A');
+    expect(row(ID_A).getAttribute('href')).toBe(`/cronometragem/${ID_A}`);
+    expect(text(ID_B)).toContain('Grid pendente');
+  });
+
   it('sem conexão (simulada): lista só os pacotes salvos, sem chamar a API', async () => {
     const { http, until, rows, text, el } = await setup({ saved: [packOf(ID_A, 'Bateria 1')], networkAvailable: false });
     await until(() => expect(rows()).toHaveLength(1));
@@ -143,7 +156,7 @@ describe('HeatPicker (escolha da bateria)', () => {
     expect(el.textContent).toContain('Sem conexão');
   });
 
-  it('pede armazenamento persistente uma vez, ao abrir (e não quebra se o navegador não suporta)', async () => {
+  it('pede armazenamento persistente a cada abertura da lista (e não quebra se o navegador não suporta)', async () => {
     const persist = vi.fn().mockResolvedValue(true);
     stubStorage({ persist });
     const { request, until, rows } = await setup();
