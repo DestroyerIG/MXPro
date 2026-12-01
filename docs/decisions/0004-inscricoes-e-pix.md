@@ -100,6 +100,24 @@ a regra funcionar.
 - **Resolver um "pago sem vaga"** (confirmar como exceção ou estornar) pelo sistema chega com o Financeiro. Até lá,
   a secretaria fala com o piloto.
 
+## Grid de largada (passo 6.7)
+
+- **Quem entra:** **todos os inscritos pagos** (confirmados) das categorias da bateria. Decisão do responsável pelo
+  projeto: a vistoria é conferida na largada. No grid, quem não tem vistoria aprovada aparece sinalizado e continua
+  na lista.
+- **Ordem:** segue a **regra de largada** das regras da prova da categoria, calculada pelo motor de regras
+  (`buildGrid`, função pura):
+  - **Sorteio:** embaralhamento Fisher-Yates com gerador pseudoaleatório semeado. A **semente** (31 bits, gerada
+    com `crypto.randomInt`) fica gravada na bateria. Com ela e os mesmos inscritos, o motor refaz **exatamente** o
+    mesmo grid (auditoria). A ordem em que o banco devolve os inscritos não influencia o resultado.
+  - **Ordem de inscrição:** quem fez a inscrição primeiro larga na frente.
+- **Bateria com categorias de regras diferentes** (uma por sorteio, outra por ordem de inscrição): o sistema
+  **recusa** e pede para alinhar as regras, em vez de adivinhar.
+- **Gerar de novo:** substitui o grid enquanto a bateria não largou. Cada geração vai para a auditoria (antes e
+  depois: método, semente e números).
+- **Grid desatualizado:** quando os pagos de agora não batem com o grid (alguém pagou depois ou uma inscrição saiu).
+  A tela lista quem ficou de fora; o painel só mostra a bateria como **"Pronta"** com o grid em dia.
+
 ## Fica para os próximos passos
 
 - **Gateway:** definido depois deste ADR: **Mercado Pago**, na conta do contratante conectada por OAuth (ver

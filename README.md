@@ -58,7 +58,7 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 
 > **Estado atual:** fundação (API, banco, login por perfil, CI) e cadastro de **eventos, categorias e baterias**
 > prontos, com o painel do evento mostrando dados reais. Cronometragem e telão ainda usam dados fictícios.
-> Inscrições com Pix e cronometragem offline real são as próximas fases (veja o [roadmap](#roadmap)).
+> Cronometragem offline real e resultados ao vivo são as próximas fases (veja o [roadmap](#roadmap)).
 
 ## Telas
 
@@ -110,6 +110,10 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 - **Inscritos, check-in e vistoria:** lista da secretaria com filtros e busca, vistoria com quem e quando, troca do
   nº de largada com motivo registrado na auditoria, e destaque para quem pagou depois do prazo e ficou sem vaga. O
   painel do evento conta inscritos, pagos e pendentes de verdade.
+- **Grid de largada:** por bateria, com todos os inscritos pagos, pela regra de largada da categoria: sorteio (a
+  semente fica registrada, então o resultado pode ser refeito e conferido) ou ordem de inscrição. Avisa quando
+  alguém pagou depois de gerado e sinaliza quem está sem vistoria; bateria com grid em dia aparece como "Pronta"
+  no painel.
 - **Login por perfil:** cada perfil cai na sua área; sessão em cookie httpOnly; a cronometragem abre offline.
 - **Cronometragem para tablet** (dados fictícios até a fase 5):
   - um toque no cartão registra uma passagem;
@@ -245,6 +249,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/eventos/:id/categorias/:eventCategoryId/regras` | Regras da prova da categoria: modelo pronto, largada, término, duração, baterias, volta mínima, penalidade, % mínimo para classificar, tabela de pontos e desempate. Depois da largada, mudar exige motivo e cria nova versão | Organizador (secretaria vê sem editar) |
 | `/painel/categorias` | Catálogo de categorias: criar, renomear, desativar e excluir as nunca usadas | Organizador (secretaria vê sem editar) |
 | `/painel/inscricoes` | Inscritos - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
+| `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
 | `/painel/<área>` | Cronometragem, Resultados, Campeonato, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
@@ -288,6 +293,7 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/me/registrations` | Inscrições do piloto logado |
 | `GET /api/events/:id/registrations` | Lista de inscritos do evento (sem as reservas vencidas não pagas) — organizador e secretaria |
 | `PATCH …/registrations/:registrationId/inspection` | Vistoria (aprovar, reprovar ou voltar a pendente) de inscrição paga, com quem e quando — organizador e secretaria |
+| `GET`/`POST /api/events/:id/heats/:heatId/grid` | Grid de largada: ver (com "desatualizado" e quem ficou de fora) e gerar de novo antes da largada; cada geração vai para a auditoria — organizador e secretaria |
 | `PATCH …/registrations/:registrationId/race-number` | Troca do nº de largada com motivo obrigatório; vai para a auditoria (antes, depois, quem, quando) — organizador e secretaria |
 | `POST /api/payments/mercadopago/webhook` | Aviso do Mercado Pago (tópico `order`), sem login: confere a assinatura `x-signature`, grava o aviso uma vez e aplica o estado **consultado** no Mercado Pago (Pix pago confirma a inscrição; vencido libera a vaga) |
 | `GET /api/payments/mercadopago/callback` | Retorno do Mercado Pago (navegação do navegador): confere o `state`, troca o código pelos tokens e volta para `/painel/financeiro?mercadopago=<resultado>` |
@@ -370,8 +376,8 @@ pnpm build
 - [x] **Motor de regras (Motocross):** ~~configuração versionada e modelo pronto~~ ✓ • ~~resultado da bateria (tempo + voltas,
       volta mínima, penalidades, DSQ)~~ ✓ • ~~pontos e desempate~~ ✓ • ~~configuração por categoria (API), congelada na largada~~ ✓ • ~~tela de regras~~ ✓.
       Regras decididas no [ADR 0003](docs/decisions/0003-regras-do-motocross.md)
-- [ ] **Inscrição + Pix (Mercado Pago):** ~~modelo de dados~~ ✓ • ~~conexão da conta (OAuth)~~ ✓ • ~~cobrança Pix e
-      webhook~~ ✓ • ~~API de inscrição~~ ✓ • ~~formulário público e pagamento~~ ✓ • ~~lista de inscritos, check-in e vistoria~~ ✓ • grid.
+- [x] **Inscrição + Pix (Mercado Pago):** ~~modelo de dados~~ ✓ • ~~conexão da conta (OAuth)~~ ✓ • ~~cobrança Pix e
+      webhook~~ ✓ • ~~API de inscrição~~ ✓ • ~~formulário público e pagamento~~ ✓ • ~~lista de inscritos, check-in e vistoria~~ ✓ • ~~grid de largada~~ ✓.
       Regras decididas nos ADRs [0004](docs/decisions/0004-inscricoes-e-pix.md) e [0005](docs/decisions/0005-mercado-pago-oauth.md)
 - [ ] **Cronometragem offline real:** fila no IndexedDB, service worker, sincronização idempotente, auditoria
 - [ ] **Resultados ao vivo:** WebSocket, página pública para celular, resultado oficial em PDF e planilha
