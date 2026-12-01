@@ -110,5 +110,7 @@ describe('timing_events append-only', () => {
     await expect(timingEvent(s, { registrationId: null, payload: { raceNumber: '99' } })).resolves.toBeTruthy();
     await expect(timingEvent(s, { registrationId: null, type: 'HEAT_START' })).resolves.toBeTruthy();
     await expect(timingEvent(s, { registrationId: null, type: 'FINISH_FLAG' })).resolves.toBeTruthy();
+    // UNDO de HEAT_START/FINISH_FLAG não tem piloto.
+    await expect(timingEvent(s, { registrationId: null, type: 'UNDO', payload: { undoneEventId: '019a8f00-0000-7000-8000-0000000000aa' } })).resolves.toBeTruthy();
   });
 });

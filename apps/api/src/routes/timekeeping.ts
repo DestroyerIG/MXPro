@@ -1,6 +1,7 @@
-import type { HeatPackDto, TimekeepingHeatDto } from '@mxpro/shared';
+import type { HeatPackDto, TimekeepingHeatDto, TimingSyncResponse } from '@mxpro/shared';
 import type { FastifyInstance } from 'fastify';
 import { getHeatPack, listTimekeepingHeats } from '../timing/timekeeping-heats.service.ts';
+import { ingestTimingBatch } from '../timing/timing-events.service.ts';
 import { idParam } from './params.ts';
 
 /** Telas da cronometragem: escolher a bateria e baixar o pacote offline. Só cronometrista e organizador. */
@@ -13,4 +14,15 @@ export async function timekeepingRoutes(app: FastifyInstance): Promise<void> {
     const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
     return getHeatPack(app.db, heatId, app.now());
   });
+
+  // Lançamentos da pista: lote de até 200 eventos (cabe folgado em 512 KiB). O limite por minuto usa o IP:
+  // o rate limit roda no onRequest, antes da autenticação, então ainda não há `request.user` para a chave.
+  app.post(
+    '/timekeeping/heats/:heatId/events',
+    { preHandler: timekeeping, bodyLimit: 512 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request): Promise<TimingSyncResponse> => {
+      const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
+      return ingestTimingBatch(app.db, heatId, request.user!.id, request.body, app.now());
+    },
+  );
 }

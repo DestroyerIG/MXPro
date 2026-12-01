@@ -47,6 +47,10 @@ describe('timingEventSchema', () => {
     expect(timingEventSchema.safeParse({ ...LAP, type: 'FINISH_FLAG', registrationId: null }).success).toBe(true);
   });
 
+  it('aceita UNDO sem inscrição (desfazer HEAT_START ou FINISH_FLAG)', () => {
+    expect(timingEventSchema.safeParse({ ...LAP, type: 'UNDO', registrationId: null, payload: { undoneEventId: UUID(9) } }).success).toBe(true);
+  });
+
   it('recusa raceNumber não numérico', () => {
     expect(timingEventSchema.safeParse({ ...LAP, registrationId: null, payload: { raceNumber: '7a' } }).success).toBe(false);
   });

@@ -43,8 +43,9 @@ export const timingEventSchema = z
     if (e.type === 'UNDO' && e.payload.undoneEventId === undefined) {
       ctx.addIssue({ code: 'custom', path: ['payload', 'undoneEventId'], message: 'Informe o evento desfeito.' });
     }
-    // Sem inscrição só vale para eventos da bateria toda ou piloto "fora da lista" (traz o nº).
-    const batchWide = e.type === 'HEAT_START' || e.type === 'FINISH_FLAG';
+    // Sem inscrição só vale para eventos da bateria toda, para desfazer um deles (UNDO de HEAT_START/
+    // FINISH_FLAG não tem piloto) ou piloto "fora da lista" (traz o nº).
+    const batchWide = e.type === 'HEAT_START' || e.type === 'FINISH_FLAG' || e.type === 'UNDO';
     if (e.registrationId === null && !batchWide && e.payload.raceNumber === undefined) {
       ctx.addIssue({ code: 'custom', path: ['registrationId'], message: 'Informe a inscrição ou o número de largada.' });
     }

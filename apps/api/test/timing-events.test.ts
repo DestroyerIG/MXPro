@@ -1,0 +1,242 @@
+import type { PrismaClient } from '@mxpro/db';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
+
+/** Recebimento idempotente dos lançamentos da pista (fase 5, spec §5.1 e §5.3). */
+
+let db: PrismaClient;
+let app: Awaited<ReturnType<typeof integrationApp>>;
+let org: Awaited<ReturnType<typeof actingAs>>;
+let tk: Awaited<ReturnType<typeof actingAs>>;
+let tkId: string;
+let now: Date;
+let pilots = 0;
+let seq = 0;
+
+beforeAll(() => {
+  db = testDb();
+});
+afterAll(async () => {
+  await db.$disconnect();
+});
+beforeEach(async () => {
+  await app?.close();
+  await resetDb(db);
+  now = new Date('2027-03-13T15:00:00Z');
+  app = await integrationApp(db, {}, { now: () => now });
+  org = await actingAs(app, db, 'ORGANIZER');
+  tk = await actingAs(app, db, 'TIMEKEEPER');
+  tkId = (await db.user.findFirstOrThrow({ where: { role: 'TIMEKEEPER' } })).id;
+});
+
+const uuid = () => `019a8f00-0000-7000-8000-${String(++seq).padStart(12, '0')}`;
+
+async function category(eventId: string, name: string) {
+  const cat = (await org('POST', '/api/categories', { name })).json();
+  return (await org('POST', `/api/events/${eventId}/categories`, { categoryId: cat.id, modality: 'MOTOCROSS', entryFeeCents: 15000 })).json();
+}
+
+async function register(eventId: string, ecId: string, raceNumber: string, status: 'CONFIRMED' | 'CANCELED' = 'CONFIRMED') {
+  const pilot = await createUser(db, { email: `p${++pilots}@mxpro.test`, role: 'PILOT', name: `Piloto ${raceNumber}` });
+  return db.registration.create({
+    data: { eventId, eventCategoryId: ecId, pilotId: pilot.id, raceNumber, bike: 'Honda', entryFeeCents: 15000, status, confirmedAt: now },
+  });
+}
+
+async function setup() {
+  const ev = (await org('POST', '/api/events', { name: 'Etapa 2', startDate: '2027-03-13', endDate: '2027-03-13', venue: 'Pista', city: 'Lages', state: 'SC' })).json();
+  await db.event.update({ where: { id: ev.id }, data: { status: 'PUBLISHED' } });
+  const mx2 = await category(ev.id, 'MX2');
+  const mx1 = await category(ev.id, 'MX1');
+  const heat = (await org('POST', `/api/events/${ev.id}/heats`, { name: 'Bateria 1', eventCategoryIds: [mx2.id] })).json();
+  const r1 = await register(ev.id, mx2.id, '14');
+  const r2 = await register(ev.id, mx2.id, '27');
+  const other = await register(ev.id, mx1.id, '99');
+  return { ev, mx2, mx1, heat, r1, r2, other, url: `/api/timekeeping/heats/${heat.id}/events` };
+}
+
+function lap(s: { heat: { id: string } }, registrationId: string | null, at: number, extra: Record<string, unknown> = {}) {
+  return {
+    id: uuid(),
+    heatId: s.heat.id,
+    registrationId,
+    type: 'LAP_PASS',
+    deviceTimestamp: at,
+    source: 'MANUAL',
+    deviceId: 'tablet-1',
+    createdById: tkId,
+    payload: {},
+    ...extra,
+  };
+}
+
+const T0 = Date.parse('2027-03-13T15:00:00Z');
+
+describe('POST /api/timekeeping/heats/:heatId/events', () => {
+  it('lote válido: tudo accepted, serverReceivedAt = agora do servidor e serverNow', async () => {
+    const s = await setup();
+    const events = [lap(s, s.r1.id, T0 + 1000), lap(s, s.r2.id, T0 + 2000)];
+    const res = await tk('POST', s.url, { events });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ accepted: events.map((e) => e.id), rejected: [], warnings: [], serverNow: now.getTime() });
+    const rows = await db.timingEvent.findMany({ where: { heatId: s.heat.id }, orderBy: { deviceTimestamp: 'asc' } });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.serverReceivedAt.getTime()).toBe(now.getTime());
+    expect(rows[0]!.deviceTimestamp.getTime()).toBe(T0 + 1000);
+    expect(rows[0]!.createdById).toBe(tkId);
+  });
+
+  it('o mesmo lote duas vezes: 2ª resposta com tudo accepted e o banco com 1 linha cada', async () => {
+    const s = await setup();
+    const events = [lap(s, s.r1.id, T0 + 1000), lap(s, s.r2.id, T0 + 2000)];
+    await tk('POST', s.url, { events });
+    const firstArrival = now.getTime();
+    now = new Date(now.getTime() + 60_000);
+    const again = await tk('POST', s.url, { events });
+    expect(again.json().accepted).toEqual(events.map((e) => e.id));
+    expect(again.json().rejected).toEqual([]);
+    expect(await db.timingEvent.count()).toBe(2);
+    // Não regrava: o serverReceivedAt continua o da 1ª chegada.
+    const rows = await db.timingEvent.findMany();
+    expect(rows.every((r) => r.serverReceivedAt.getTime() === firstArrival)).toBe(true);
+  });
+
+  it('id repetido dentro do mesmo lote grava uma vez', async () => {
+    const s = await setup();
+    const e = lap(s, s.r1.id, T0 + 1000);
+    const res = await tk('POST', s.url, { events: [e, e] });
+    expect(res.json().accepted).toEqual([e.id]);
+    expect(await db.timingEvent.count()).toBe(1);
+  });
+
+  it('lote fora de ordem grava tudo', async () => {
+    const s = await setup();
+    const events = [lap(s, s.r1.id, T0 + 3000), lap(s, s.r1.id, T0 + 1000), lap(s, s.r1.id, T0 + 2000)];
+    const res = await tk('POST', s.url, { events });
+    expect(res.json().accepted).toHaveLength(3);
+    expect(await db.timingEvent.count()).toBe(3);
+  });
+
+  it('WRONG_USER, WRONG_HEAT e NOT_IN_HEAT rejeitam sem gravar; os bons do lote entram', async () => {
+    const s = await setup();
+    const good = lap(s, s.r1.id, T0 + 1000);
+    const wrongUser = lap(s, s.r1.id, T0 + 2000, { createdById: uuid() });
+    const wrongHeat = lap(s, s.r1.id, T0 + 3000, { heatId: uuid() });
+    const notInHeat = lap(s, s.other.id, T0 + 4000);
+    const res = await tk('POST', s.url, { events: [good, wrongUser, wrongHeat, notInHeat] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().accepted).toEqual([good.id]);
+    expect(res.json().rejected).toEqual([
+      { id: wrongUser.id, code: 'WRONG_USER' },
+      { id: wrongHeat.id, code: 'WRONG_HEAT' },
+      { id: notInHeat.id, code: 'NOT_IN_HEAT' },
+    ]);
+    expect(await db.timingEvent.count()).toBe(1);
+  });
+
+  it('inscrição cancelada depois ainda é aceita (nunca recusar o piloto por isso)', async () => {
+    const s = await setup();
+    await db.registration.update({ where: { id: s.r2.id }, data: { status: 'CANCELED' } });
+    const e = lap(s, s.r2.id, T0 + 1000);
+    expect((await tk('POST', s.url, { events: [e] })).json().accepted).toEqual([e.id]);
+  });
+
+  it('evento individual inválido com id uuid: rejected INVALID; os demais entram', async () => {
+    const s = await setup();
+    const good = lap(s, s.r1.id, T0 + 1000);
+    const bad = lap(s, s.r1.id, T0 + 2000, { deviceTimestamp: 1.5 });
+    const res = await tk('POST', s.url, { events: [good, bad] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().accepted).toEqual([good.id]);
+    expect(res.json().rejected).toEqual([{ id: bad.id, code: 'INVALID' }]);
+  });
+
+  it('lote inválido: 400 (envelope, 0 ou 201 eventos, item sem id uuid)', async () => {
+    const s = await setup();
+    expect((await tk('POST', s.url, {})).statusCode).toBe(400);
+    expect((await tk('POST', s.url, { events: [] })).statusCode).toBe(400);
+    const many = Array.from({ length: 201 }, (_, i) => lap(s, s.r1.id, T0 + i));
+    expect((await tk('POST', s.url, { events: many })).statusCode).toBe(400);
+    expect((await tk('POST', s.url, { events: [{ ...lap(s, s.r1.id, T0), id: 'nao-e-uuid' }] })).statusCode).toBe(400);
+    expect((await tk('POST', s.url, { events: [lap(s, s.r1.id, T0), 'lixo'] })).statusCode).toBe(400);
+    expect(await db.timingEvent.count()).toBe(0);
+  });
+
+  it('fora da lista: nº que corre na bateria preenche registrationId', async () => {
+    const s = await setup();
+    const e = lap(s, null, T0 + 1000, { payload: { raceNumber: '27' } });
+    expect((await tk('POST', s.url, { events: [e] })).json().accepted).toEqual([e.id]);
+    const row = await db.timingEvent.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row.registrationId).toBe(s.r2.id);
+  });
+
+  it('fora da lista: nº que só existe em categoria que não corre a bateria fica nulo (e é aceito)', async () => {
+    const s = await setup();
+    const e = lap(s, null, T0 + 1000, { payload: { raceNumber: '99' } });
+    expect((await tk('POST', s.url, { events: [e] })).json().accepted).toEqual([e.id]);
+    expect((await db.timingEvent.findUniqueOrThrow({ where: { id: e.id } })).registrationId).toBeNull();
+  });
+
+  it('fora da lista: inscrição não confirmada ou nº desconhecido ficam nulos; nº em 2 categorias da bateria fica nulo', async () => {
+    const s = await setup();
+    await register(s.ev.id, s.mx2.id, '55', 'CANCELED');
+    const heat2 = (await org('POST', `/api/events/${s.ev.id}/heats`, { name: 'Bateria 2', eventCategoryIds: [s.mx2.id, s.mx1.id] })).json();
+    await register(s.ev.id, s.mx1.id, '14');
+    const cancel = lap(s, null, T0 + 1000, { payload: { raceNumber: '55' } });
+    const unknown = lap(s, null, T0 + 2000, { payload: { raceNumber: '77' } });
+    await tk('POST', s.url, { events: [cancel, unknown] });
+    const dup = lap({ heat: heat2 }, null, T0 + 3000, { payload: { raceNumber: '14' } });
+    await tk('POST', `/api/timekeeping/heats/${heat2.id}/events`, { events: [dup] });
+    for (const e of [cancel, unknown, dup]) {
+      expect((await db.timingEvent.findUniqueOrThrow({ where: { id: e.id } })).registrationId).toBeNull();
+    }
+  });
+
+  it('HEAT_START e UNDO de HEAT_START sem inscrição são aceitos', async () => {
+    const s = await setup();
+    const start = lap(s, null, T0, { type: 'HEAT_START' });
+    const undo = lap(s, null, T0 + 500, { type: 'UNDO', payload: { undoneEventId: start.id } });
+    const res = await tk('POST', s.url, { events: [start, undo] });
+    expect(res.json().accepted).toEqual([start.id, undo.id]);
+    expect(await db.timingEvent.count()).toBe(2);
+  });
+
+  it('bateria cancelada: grava e avisa HEAT_CANCELED; evento cancelado também', async () => {
+    const s = await setup();
+    await db.heat.update({ where: { id: s.heat.id }, data: { status: 'CANCELED' } });
+    const e = lap(s, s.r1.id, T0 + 1000);
+    const res = await tk('POST', s.url, { events: [e] });
+    expect(res.json().accepted).toEqual([e.id]);
+    expect(res.json().warnings).toEqual([{ code: 'HEAT_CANCELED', message: 'Bateria ou evento cancelado: os lançamentos foram guardados mesmo assim.' }]);
+    expect(await db.timingEvent.count()).toBe(1);
+
+    await db.heat.update({ where: { id: s.heat.id }, data: { status: 'SCHEDULED' } });
+    await db.event.update({ where: { id: s.ev.id }, data: { status: 'CANCELED' } });
+    const res2 = await tk('POST', s.url, { events: [lap(s, s.r1.id, T0 + 2000)] });
+    expect(res2.json().warnings.map((w: { code: string }) => w.code)).toEqual(['HEAT_CANCELED']);
+  });
+
+  it('bateria inexistente: 404 HEAT_NOT_FOUND', async () => {
+    const s = await setup();
+    const res = await tk('POST', '/api/timekeeping/heats/019a0000-0000-7000-8000-000000000000/events', { events: [lap(s, s.r1.id, T0)] });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().code).toBe('HEAT_NOT_FOUND');
+  });
+
+  it('PILOT e SECRETARY recebem 403; ORGANIZER pode (com o próprio createdById)', async () => {
+    const s = await setup();
+    for (const role of ['PILOT', 'SECRETARY'] as const) {
+      const who = await actingAs(app, db, role);
+      expect((await who('POST', s.url, { events: [lap(s, s.r1.id, T0)] })).statusCode).toBe(403);
+    }
+    const orgId = (await db.user.findFirstOrThrow({ where: { role: 'ORGANIZER' } })).id;
+    const res = await org('POST', s.url, { events: [lap(s, s.r1.id, T0, { createdById: orgId })] });
+    expect(res.json().accepted).toHaveLength(1);
+  });
+
+  it('sem login: 401', async () => {
+    const s = await setup();
+    const res = await app.inject({ method: 'POST', url: s.url, payload: { events: [lap(s, s.r1.id, T0)] } });
+    expect(res.statusCode).toBe(401);
+  });
+});
