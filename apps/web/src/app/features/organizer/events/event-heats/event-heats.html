@@ -66,9 +66,7 @@
             <th scope="col">Bateria</th>
             <th scope="col">Categorias</th>
             <th scope="col">Status</th>
-            @if (editable()) {
-              <th scope="col"><span class="sr-only">Ações</span></th>
-            }
+            <th scope="col"><span class="sr-only">Ações</span></th>
           </tr>
         </thead>
         <tbody>
@@ -78,20 +76,28 @@
               <td class="font-bold">{{ row.name }}</td>
               <td>{{ row.categoryNames }}</td>
               <td><ui-status-badge [tone]="row.statusTone">{{ row.statusLabel }}</ui-status-badge></td>
-              @if (editable()) {
-                <td>
-                  @if (row.editableRow) {
-                    <span class="flex justify-end gap-2">
-                      <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Editar ' + row.name + ' (' + row.categoryNames + ')'" (click)="edit(row)">
-                        Editar
-                      </button>
-                      <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + row.name + ' (' + row.categoryNames + ')'" [disabled]="busy()" (click)="remove(row)">
-                        Remover
-                      </button>
-                    </span>
+              <td>
+                <span class="flex justify-end gap-2">
+                  <!-- Grid: secretaria e organizador geram (a API confere o perfil). -->
+                  <a
+                    uiButton
+                    size="sm"
+                    variant="secondary"
+                    [routerLink]="['/painel/eventos', event().id, 'baterias', row.id, 'grid']"
+                    [attr.aria-label]="'Grid de largada de ' + row.name + ' (' + row.categoryNames + ')'"
+                  >
+                    Grid
+                  </a>
+                  @if (editable() && row.editableRow) {
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Editar ' + row.name + ' (' + row.categoryNames + ')'" (click)="edit(row)">
+                      Editar
+                    </button>
+                    <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + row.name + ' (' + row.categoryNames + ')'" [disabled]="busy()" (click)="remove(row)">
+                      Remover
+                    </button>
                   }
-                </td>
-              }
+                </span>
+              </td>
             </tr>
           }
         </tbody>

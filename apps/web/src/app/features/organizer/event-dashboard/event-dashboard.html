@@ -69,7 +69,11 @@
                 }
               </span>
               <span class="min-w-0">
-                <span class="block truncate font-bold">{{ heat.title }}</span>
+                <a
+                  class="block truncate font-bold underline-offset-2 hover:underline"
+                  [routerLink]="['/painel/eventos', d.event.id, 'baterias', heat.id, 'grid']"
+                  [attr.aria-label]="heat.title + ': ver o grid de largada'"
+                >{{ heat.title }}</a>
                 <span class="block text-xs text-ink-2">{{ heat.pilots }}</span>
               </span>
               <ui-status-badge class="w-full" [tone]="heat.status.tone">{{ heat.status.label }}</ui-status-badge>

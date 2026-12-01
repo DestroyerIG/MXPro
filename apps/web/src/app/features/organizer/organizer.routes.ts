@@ -44,6 +44,11 @@ export default [
         title: 'Regras da prova | MXPro',
       },
       {
+        path: 'eventos/:id/baterias/:heatId/grid',
+        loadComponent: () => import('./events/heat-grid/heat-grid').then((m) => m.HeatGrid),
+        title: 'Grid de largada | MXPro',
+      },
+      {
         path: 'inscricoes',
         loadComponent: () => import('./registrations/registrations-page').then((m) => m.RegistrationsPage),
         title: 'Inscritos | MXPro',

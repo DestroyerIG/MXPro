@@ -1,5 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import type { EventCategoryDto, HeatDto } from '@mxpro/shared';
 import { provideTestHttp } from '../../../../core/auth/session.testing';
 import { eventCategoriesUrl, heatsUrl } from '../events-api';
@@ -26,7 +27,7 @@ describe('EventHeats (aba Baterias do evento)', () => {
   let http: HttpTestingController;
 
   async function setup(heats: HeatDto[] = [HEAT, UNSCHEDULED], editable = true) {
-    TestBed.configureTestingModule({ providers: [provideTestHttp()] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(EventHeats);
     fixture.componentRef.setInput('event', EVENT);

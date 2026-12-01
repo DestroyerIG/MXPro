@@ -12,6 +12,7 @@ import type {
   EventCategoryRulesDto,
   EventDto,
   HeatDto,
+  HeatGridDto,
   SaveRulesRequest,
   UpdateEventCategoryRequest,
   UpdateEventRequest,
@@ -24,6 +25,7 @@ export const CHAMPIONSHIPS_URL = '/api/championships';
 export const CATEGORIES_URL = '/api/categories';
 export const eventCategoriesUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/categories`;
 export const heatsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/heats`;
+export const heatGridUrl = (eventId: string, heatId: string) => `${heatsUrl(eventId)}/${heatId}/grid`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
 /**
@@ -91,5 +93,10 @@ export class EventsApi {
   }
   deleteHeat(eventId: string, id: string): Promise<void> {
     return firstValueFrom(this.http.delete<void>(`${heatsUrl(eventId)}/${id}`));
+  }
+
+  // ─── Grid de largada ───
+  generateGrid(eventId: string, heatId: string): Promise<HeatGridDto> {
+    return firstValueFrom(this.http.post<HeatGridDto>(heatGridUrl(eventId, heatId), {}));
   }
 }

@@ -1,6 +1,7 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { FormField as SignalFormField, form, required, submit } from '@angular/forms/signals';
+import { RouterLink } from '@angular/router';
 import { type EventCategoryDto, type EventDto, HEAT_STATUS_LABELS, type HeatDto, type HeatStatus } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatEventDay, formatEventTime, isoToZonedInput, zonedInputToIso } from '../../../../shared/format/date-time';
@@ -37,7 +38,7 @@ function eventDays(start: string, end: string): string[] {
  */
 @Component({
   selector: 'app-event-heats',
-  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table],
+  imports: [RouterLink, SignalFormField, FormField, Control, Button, StatusBadge, Table],
   templateUrl: './event-heats.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -1,0 +1,111 @@
+<a [routerLink]="['/painel/eventos', id()]" [queryParams]="{ aba: 'baterias' }" class="text-sm font-bold text-brand-text underline-offset-2 hover:underline">
+  Voltar para as baterias do evento
+</a>
+
+@if (view(); as g) {
+  <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-2xl font-bold">Grid de largada - {{ g.title }}</h1>
+      <p class="mt-1 text-sm text-ink-2">{{ g.eventName }} • {{ g.when }} • {{ g.paidLabel }}</p>
+    </div>
+    @if (!g.generated) {
+      <ui-status-badge tone="warn">Grid pendente</ui-status-badge>
+    } @else if (g.stale) {
+      <ui-status-badge tone="warn">Grid desatualizado</ui-status-badge>
+    } @else {
+      <ui-status-badge tone="ok">Pronta</ui-status-badge>
+    }
+  </header>
+
+  <section class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-4" aria-label="Regra e geração do grid">
+    <div class="min-w-0 flex-1 text-sm">
+      @if (g.methodLabel) {
+        <p>Regra de largada: <strong>{{ g.methodLabel }}</strong> (definida nas regras da prova da categoria).</p>
+      } @else {
+        <p class="font-bold text-danger-text">{{ g.methodProblem }}</p>
+      }
+      @if (g.generated; as gen) {
+        <p class="mt-1 text-ink-2">
+          Gerado {{ gen.at }}{{ gen.generatedBy ? ' por ' + gen.generatedBy.name : '' }}.
+          @if (gen.seed !== null) {
+            Sorteio nº {{ gen.seed }} (permite refazer e conferir o mesmo resultado).
+          }
+        </p>
+      }
+    </div>
+    @if (g.canGenerate && g.method) {
+      <button uiButton type="button" [disabled]="busy() || g.paidCount === 0" (click)="requestGenerate()">
+        {{ g.generated ? (g.method === 'GRID_DRAW' ? 'Sortear de novo' : 'Gerar de novo') : 'Gerar grid' }}
+      </button>
+    } @else if (!g.canGenerate) {
+      <p class="text-sm text-ink-2">Bateria {{ g.heatStatus.toLowerCase() }}: o grid não muda mais.</p>
+    }
+  </section>
+
+  @if (error(); as message) {
+    <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+  }
+
+  @if (g.stale && g.missing.length) {
+    <div class="mt-3 rounded-md border-2 border-warn bg-surface px-4 py-3 text-sm">
+      <p class="font-bold">
+        {{ g.missing.length === 1 ? '1 piloto pagou' : g.missing.length + ' pilotos pagaram' }} depois que o grid foi gerado e
+        {{ g.missing.length === 1 ? 'está' : 'estão' }} fora dele:
+      </p>
+      <p class="mt-1">
+        @for (m of g.missing; track m.registrationId; let last = $last) {
+          nº {{ m.raceNumber }} {{ m.pilotName }}{{ last ? '.' : ',' }}
+        }
+      </p>
+      <p class="mt-1 text-ink-2">Gere o grid de novo para incluir.</p>
+    </div>
+  } @else if (g.stale) {
+    <p class="mt-3 rounded-md border-2 border-warn bg-surface px-4 py-3 text-sm">
+      Alguma inscrição do grid não está mais confirmada. Gere o grid de novo para atualizar.
+    </p>
+  }
+
+  @if (g.positions.length) {
+    @if (g.pendingInspection > 0) {
+      <p class="mt-4 text-sm text-ink-2">
+        {{ g.pendingInspection === 1 ? '1 piloto ainda sem vistoria aprovada' : g.pendingInspection + ' pilotos ainda sem vistoria aprovada' }}:
+        confira na largada.
+      </p>
+    }
+    <!-- Lista ordenada: a posição 1 escolhe o lugar no gate primeiro. -->
+    <ol class="mt-3 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(17rem,1fr))]" aria-label="Ordem do grid">
+      @for (p of g.positions; track p.registrationId) {
+        <li class="flex items-center gap-4 rounded-lg border border-line bg-surface p-3" [class.opacity-60]="!p.active">
+          <span class="w-10 shrink-0 text-center text-sm font-bold text-ink-2">{{ p.position }}º</span>
+          <span class="w-14 shrink-0 text-3xl font-extrabold text-brand-text" [class.line-through]="!p.active">{{ p.raceNumber }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-bold">{{ p.pilotName }}</span>
+            <span class="block text-xs text-ink-2">{{ p.categoryName }}</span>
+            @if (p.note; as n) {
+              <ui-status-badge class="mt-1 inline-block" [tone]="n.tone">{{ n.label }}</ui-status-badge>
+            }
+          </span>
+        </li>
+      }
+    </ol>
+  } @else if (g.paidCount === 0) {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      Nenhum inscrito pago nas categorias desta bateria ainda. O grid é gerado com quem já pagou.
+    </p>
+  } @else {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      {{ g.paidLabel }} {{ g.paidCount === 1 ? 'entra' : 'entram' }} no grid. Clique em "Gerar grid" para definir a ordem de largada.
+    </p>
+  }
+} @else if (grid.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar o grid desta bateria.</p>
+    <button uiButton class="mt-4" (click)="grid.reload()">Tentar de novo</button>
+  </div>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando o grid…</span></div>
+}
+
+<ui-confirm-dialog #regenerateDialog heading="Gerar o grid de novo?" confirmLabel="Gerar de novo" tone="primary" (confirmed)="generate()">
+  <p>A ordem atual será substituída. No sorteio, a nova ordem será diferente. A geração anterior fica registrada na auditoria.</p>
+</ui-confirm-dialog>
