@@ -1,19 +1,32 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, isDevMode, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, isDevMode, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { formatCountdown, formatPenalty, msToDisplay } from '../../../shared/format/race-time';
 import { Button } from '../../../shared/ui/button/button';
-import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
+import { OffListKeypad } from './off-list-keypad';
 import { PilotCard, type TapMode } from '../pilot-card/pilot-card';
-import { type TimingEvent, entryKeyOf } from '../timing.model';
+import { type TimingEvent, type TimingEventType, entryKeyOf } from '../timing.model';
 import { TimingOutbox } from '../timing-outbox.service';
 import { TimingSession } from '../timing-session.service';
 
-/** Começa "offline" para a demonstração bater com o PDF (OFFLINE – 14 pendentes). Só no mock. */
-const DEMO_START_OFFLINE = true;
+/** Motivo da recusa do servidor, em linguagem de pista (ficam visíveis, nunca são apagados). */
+const REJECT_REASON: Record<NonNullable<TimingEvent['rejectCode']>, string> = {
+  INVALID: 'lançamento inválido',
+  WRONG_HEAT: 'lançamento de outra bateria',
+  NOT_IN_HEAT: 'o piloto não está nesta bateria',
+  WRONG_USER: 'lançado por outra pessoa',
+};
+const EVENT_LABEL: Partial<Record<TimingEventType, string>> = {
+  LAP_PASS: 'passagem',
+  PENALTY: 'penalidade',
+  DSQ: 'desclassificação',
+  FINISH_FLAG: 'bandeirada',
+  HEAT_START: 'largada',
+  UNDO: 'desfazer',
+};
 /** Tempo do aviso de toque repetido (mesmo do "Desfazer" padrão). */
 const SUSPECT_HIGHLIGHT_MS = 5_000;
 
@@ -29,11 +42,12 @@ const SUSPECT_HIGHLIGHT_MS = 5_000;
  */
 @Component({
   selector: 'app-timing-board',
-  imports: [Button, StatusBadge, PilotCard, ConfirmDialog, RouterLink],
+  imports: [Button, StatusBadge, PilotCard, OffListKeypad, RouterLink],
   templateUrl: './timing-board.html',
   // providers no componente: estas instâncias pertencem a ESTA tela e somem com ela.
   providers: [TimingSession, TimingOutbox],
-  host: { '(document:keydown.escape)': 'mode.set("lap")' },
+  // window:beforeunload: o navegador pergunta antes de fechar/recarregar a aba (só quando há pendentes).
+  host: { '(document:keydown.escape)': 'onEscape()', '(window:beforeunload)': 'onBeforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TimingBoard {
@@ -42,7 +56,7 @@ export class TimingBoard {
   private readonly connectivity = inject(ConnectivityService);
   private readonly toasts = inject(ToastService);
   private readonly auth = inject(SessionService);
-  private readonly logoutDialog = viewChild.required<ConfirmDialog>('logoutDialog');
+  private readonly heatId = inject(ActivatedRoute).snapshot.paramMap.get('heatId');
 
   protected readonly isDev = isDevMode();
   protected readonly simulateOffline = this.connectivity.simulateOffline;
@@ -52,6 +66,9 @@ export class TimingBoard {
   private suspectTimer?: ReturnType<typeof setTimeout>;
   /** A bateria do endereço não foi baixada neste aparelho: a tela mostra o aviso em vez da pista. */
   protected readonly noPack = signal(false);
+  protected readonly keypadOpen = signal(false);
+  protected readonly rejectedOpen = signal(false);
+  protected readonly loginLink = computed(() => ({ voltar: `/cronometragem/${this.heatId ?? ''}` }));
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -77,10 +94,37 @@ export class TimingBoard {
     this.session.passes().map((p) => ({ ...p, time: msToDisplay(p.lapMs) })),
   );
 
+  /** Cartões que o cronometrista deve olhar duas vezes: possível duplicata de outro aparelho. */
+  protected readonly duplicateKeys = computed(() => new Set(this.session.duplicates().map((d) => d.key)));
+  /** Diferença entre duas largadas (outro aparelho), em segundos com vírgula. */
+  protected readonly extraStartText = computed(() => {
+    const warning = this.session.extraStartWarning();
+    if (!warning) return '';
+    return `Largada também registrada em outro aparelho (diferença de ${(Math.abs(warning.diffMs) / 1000).toFixed(1).replace('.', ',')} s)`;
+  });
+  /** Um erro por bateria (várias falhas da mesma bateria viram uma linha só). */
+  protected readonly syncErrors = computed(() => {
+    const byHeat = new Map(this.outbox.syncErrors().map((e) => [e.heatId, e]));
+    return [...byHeat.values()].map((e) => ({
+      ...e,
+      scope: e.heatId === this.session.heat().id ? 'desta bateria' : 'de outra bateria',
+    }));
+  });
+  protected readonly rejected = computed(() =>
+    this.session
+      .events()
+      .filter((e) => e.syncState === 'REJECTED')
+      .map((e) => ({
+        id: e.id,
+        what: EVENT_LABEL[e.type] ?? 'lançamento',
+        number: this.session.raceNumberOf(entryKeyOf(e)) || e.payload.raceNumber || '',
+        reason: e.rejectCode ? REJECT_REASON[e.rejectCode] : 'recusado pelo servidor',
+      })),
+  );
+
   constructor() {
-    if (DEMO_START_OFFLINE) this.connectivity.simulateOffline.set(true);
     // Abre a bateria do endereço (/cronometragem/:heatId): pacote e eventos vêm do IndexedDB, não da rede.
-    const heatId = inject(ActivatedRoute).snapshot.paramMap.get('heatId');
+    const heatId = this.heatId;
     // Sem pacote salvo (endereço digitado, bateria nunca baixada) não há o que cronometrar: avisa e leva à lista.
     if (heatId) void this.session.open(heatId).then((result) => this.noPack.set(result === 'NO_PACK'));
     // Avisos aparecem acima da barra de ações (ver styles.css), para não cobrir os botões.
@@ -111,6 +155,30 @@ export class TimingBoard {
       mode === 'penalty' ? `Penalidade de ${formatPenalty(event.payload.penaltyMs ?? 0)} aplicada ao #${number}` : `#${number} desclassificado`,
       event,
     );
+  }
+
+  /** Largada: grava HEAT_START. Com "Desfazer" no aviso, porque um toque acidental aqui bagunçaria o relógio. */
+  protected async startHeat(): Promise<void> {
+    const event = await this.session.start();
+    if (event) this.notifyWithUndo('Largada registrada', event);
+  }
+
+  protected async onOffList(raceNumber: string): Promise<void> {
+    this.keypadOpen.set(false);
+    await this.session.recordOffListLap(raceNumber);
+  }
+
+  protected onEscape(): void {
+    this.mode.set('lap');
+    this.keypadOpen.set(false);
+  }
+
+  protected onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.outbox.pendingCount() > 0) event.preventDefault();
+  }
+
+  protected undoDuplicate(eventId: string): void {
+    void this.session.undo(eventId);
   }
 
   protected toggleMode(mode: Exclude<TapMode, 'lap'>): void {
@@ -182,15 +250,18 @@ export class TimingBoard {
   }
 
   /**
-   * Sair (trocar de usuário no aparelho). Com lançamentos ainda não enviados, pede confirmação:
-   * até a fase 5 a fila fica só na memória e se perderia ao sair.
+   * Sair (trocar de usuário no aparelho). Com lançamentos ainda não enviados NÃO sai: eles continuam
+   * no aparelho, mas só sobem enquanto o dono da sessão estiver entrado; melhor esperar a fila esvaziar.
    */
   protected requestLogout(): void {
-    if (this.outbox.pendingCount() > 0) this.logoutDialog().open();
-    else void this.auth.logout();
-  }
-
-  protected logout(): void {
+    const pending = this.outbox.pendingCount();
+    if (pending > 0) {
+      this.toasts.show(
+        `Há ${pending} ${pending === 1 ? 'lançamento ainda não enviado' : 'lançamentos ainda não enviados'}. Espere a sincronização antes de sair.`,
+        { tone: 'warn' },
+      );
+      return;
+    }
     void this.auth.logout();
   }
 }

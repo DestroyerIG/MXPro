@@ -13,7 +13,7 @@ import {
   toHeatEntries,
   toHeatInfo,
 } from './timing.model';
-import { isFinished, lastUndoable, recentPasses, summarizePilots } from './timing-log';
+import { isFinished, lastUndoable, probableDuplicates, recentPasses, summarizePilots } from './timing-log';
 
 const RECENT_PASSES = 7;
 
@@ -101,6 +101,17 @@ export class TimingSession {
     if (!info || !extraId) return null;
     const extra = this._events().find((e) => e.id === extraId);
     return extra ? { diffMs: extra.deviceTimestamp - info.startedAt } : null;
+  });
+
+  /**
+   * Passagens que parecem a MESMA lançada por dois aparelhos (ADR 0001): a tela avisa e oferece Desfazer
+   * na mais nova. Nada é apagado nem bloqueado aqui.
+   */
+  readonly duplicates = computed(() => {
+    const flagged = probableDuplicates(this.entries(), this._events(), (key) => this.minLapMsOf(key));
+    return this._events()
+      .filter((e) => flagged.has(e.id))
+      .map((e) => ({ eventId: e.id, key: entryKeyOf(e), raceNumber: this.raceNumberOf(entryKeyOf(e)) }));
   });
 
   /** Término da prova (da 1ª categoria). `finishRulesDiffer` avisa se as categorias da bateria divergem. */
@@ -310,6 +321,7 @@ export class TimingSession {
       this._storageError.set(true);
       return undefined;
     }
+    this._notReady.set(false); // gravou: o aviso de "toque não registrado" já não vale
     // update() devolve uma lista NOVA (imutável): o signal percebe a mudança e os computed recalculam.
     this._events.update((list) => [...list, event].sort(byTime));
     return event;

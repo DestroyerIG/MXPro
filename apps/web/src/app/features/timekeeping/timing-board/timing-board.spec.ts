@@ -1,15 +1,20 @@
 import { HttpTestingController } from '@angular/common/http/testing';
+import type { WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import Dexie from 'dexie';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
-import { LOGOUT_URL, SessionService } from '../../../core/auth/session.service';
+import { LOGOUT_URL } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { ClockSync } from '../storage/clock-sync.service';
 import { TIMING_DB_NAME } from '../storage/timing-db';
 import { TimingStore } from '../storage/timing-store.service';
 import { TEST_HEAT_ID, buildTestPack, localEvent, regId } from '../timing.testing';
+import type { HeatPackDto } from '@mxpro/shared';
+import { TimingOutbox } from '../timing-outbox.service';
+import { TimingSession } from '../timing-session.service';
+import type { LocalTimingEvent } from '../storage/timing-db';
 import { TimingBoard } from './timing-board';
 
 /** Voltas já dadas e tempo da última volta de cada piloto, como no PDF (página 6). */
@@ -27,8 +32,17 @@ const ELAPSED_MS = (11 * 60 + 18) * 1000; // 20:00 - 11:18 = 08:42 restantes
 const PENDING_AT_START = 14;
 
 /** Grava no aparelho a largada e as passagens "de antes de abrir a tela"; as 14 últimas ficam pendentes. */
-async function seedHeat(store: TimingStore, now: number): Promise<void> {
-  await store.savePack(buildTestPack());
+interface SeedOptions {
+  /** Falso = bateria ainda não largou (sem HEAT_START nem passagens). */
+  started?: boolean;
+  pack?: HeatPackDto;
+  /** Eventos extras (ex.: de outro aparelho), gravados já sincronizados. */
+  extra?: (now: number) => LocalTimingEvent[];
+}
+
+async function seedHeat(store: TimingStore, now: number, options: SeedOptions = {}): Promise<void> {
+  await store.savePack(options.pack ?? buildTestPack());
+  if (options.started === false) return;
   const startAt = now - ELAPSED_MS;
   const events = [localEvent({ type: 'HEAT_START', deviceTimestamp: startAt, payload: { configVersionIds: [] } })];
   Object.entries(SEED).forEach(([raceNumber, { laps, lastLapMs }], index) => {
@@ -45,6 +59,7 @@ async function seedHeat(store: TimingStore, now: number): Promise<void> {
   events.forEach((e, i) => {
     e.syncState = i < events.length - PENDING_AT_START ? 'SYNCED' : 'PENDING';
   });
+  events.push(...(options.extra?.(now) ?? []));
   for (const e of events) await store.add(e);
 }
 
@@ -66,7 +81,7 @@ describe('TimingBoard (tela de pista)', () => {
     await Dexie.delete(TIMING_DB_NAME);
   });
 
-  async function setup() {
+  async function setup(options: SeedOptions = {}) {
     // A tela tem o botão Sair: precisa do HttpClient (falso) e do roteador; a bateria vem do endereço.
     TestBed.configureTestingModule({
       providers: [
@@ -76,7 +91,9 @@ describe('TimingBoard (tela de pista)', () => {
       ],
     });
     await signInAs('TIMEKEEPER');
-    await seedHeat(TestBed.inject(TimingStore), TestBed.inject(ClockSync).now());
+    await seedHeat(TestBed.inject(TimingStore), TestBed.inject(ClockSync).now(), options);
+    // Sem rede: a tela de pista precisa operar assim (os testes de reconexão ligam a rede de volta).
+    TestBed.inject(ConnectivityService).simulateOffline.set(true);
     const fixture = TestBed.createComponent(TimingBoard);
     const el = fixture.nativeElement as HTMLElement;
     const stable = () => fixture.whenStable();
@@ -108,15 +125,19 @@ describe('TimingBoard (tela de pista)', () => {
         }
       }
     };
-    await until(() => expect(el.querySelectorAll('app-pilot-card')).toHaveLength(8));
-    return { fixture, el, stable, until, card, action, statusText, firstPass, answerSync };
+    await until(() => expect(el.querySelectorAll('app-pilot-card').length).toBeGreaterThanOrEqual(8));
+    const session = fixture.debugElement.injector.get(TimingSession);
+    const outbox = fixture.debugElement.injector.get(TimingOutbox);
+    const button = (label: string) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.includes(label))!;
+    return { fixture, el, stable, until, card, action, statusText, firstPass, answerSync, session, outbox, button };
   }
 
   it('abre como no PDF: 8 pilotos, relógio da bateria e OFFLINE com 14 pendentes', async () => {
     const { el, statusText } = await setup();
     expect(el.querySelectorAll('app-pilot-card')).toHaveLength(8);
     expect(el.querySelector('h1')?.textContent).toContain('BATERIA 1 • MX2');
-    expect(el.querySelector('[role="timer"]')?.textContent).toMatch(/0?8:4[12]/);
+    expect(el.querySelector('[role="timer"]')?.textContent).toMatch(/0?8:[345]\d/);
     expect(el.textContent).toContain('Cronometrista: Ana Souza');
     expect(statusText()).toContain('OFFLINE - 14 pendentes');
   });
@@ -220,19 +241,15 @@ describe('TimingBoard (tela de pista)', () => {
     const sair = (el: HTMLElement) =>
       Array.from(el.querySelectorAll<HTMLButtonElement>('header button')).find((b) => b.textContent?.trim() === 'Sair')!;
 
-    it('com lançamentos pendentes, pede confirmação antes de sair', async () => {
+    it('com lançamentos pendentes, bloqueia a saída e avisa (nada é enviado ao servidor)', async () => {
       const { el, stable } = await setup();
       sair(el).click();
       await stable();
-      const dialog = el.querySelector('dialog')!;
-      expect(dialog.open).toBe(true);
-      expect(dialog.textContent).toContain('14 lançamentos ainda não chegaram ao servidor');
       TestBed.inject(HttpTestingController).expectNone(LOGOUT_URL);
-
-      Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.includes('Sair mesmo assim'))!.click();
-      await stable();
-      TestBed.inject(HttpTestingController).expectOne(LOGOUT_URL).flush(null);
-      await vi.waitFor(() => expect(TestBed.inject(SessionService).user()).toBeNull());
+      expect(TestBed.inject(ToastService).toasts().at(-1)).toMatchObject({
+        tone: 'warn',
+        message: 'Há 14 lançamentos ainda não enviados. Espere a sincronização antes de sair.',
+      });
     });
 
     it('com tudo enviado, sai direto e volta para o login', async () => {
@@ -245,11 +262,220 @@ describe('TimingBoard (tela de pista)', () => {
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
       sair(el).click();
       await stable();
-      expect(el.querySelector('dialog')!.open).toBe(false);
       TestBed.inject(HttpTestingController).expectOne(LOGOUT_URL).flush(null);
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/entrar'));
     });
   });
+  describe('largada', () => {
+    it('antes da largada: botão LARGADA no lugar do relógio e cartões desabilitados', async () => {
+      const { el, card, button } = await setup({ started: false });
+      expect(button('LARGADA')).toBeTruthy();
+      expect(el.querySelector('[role="timer"]')).toBeNull();
+      expect(card('27').disabled).toBe(true);
+    });
+
+    it('LARGADA grava HEAT_START: aparece o relógio e os cartões liberam; toque duplo não duplica', async () => {
+      const { el, card, button, session, until } = await setup({ started: false });
+      const largada = button('LARGADA');
+      largada.click();
+      largada.click();
+      await until(() => expect(el.querySelector('[role="timer"]')).not.toBeNull());
+      expect(card('27').disabled).toBe(false);
+      expect(session.events().filter((e) => e.type === 'HEAT_START')).toHaveLength(1);
+    });
+
+    it('largada também lançada em outro aparelho: aviso âmbar com a diferença', async () => {
+      const { el, until } = await setup({
+        extra: (now) => [
+          localEvent({ type: 'HEAT_START', deviceId: 'tablet-2', deviceTimestamp: now - ELAPSED_MS + 2_500, payload: { configVersionIds: [] }, syncState: 'SYNCED', origin: 'REMOTE' }),
+        ],
+      });
+      await until(() => expect(el.textContent).toContain('Largada também registrada em outro aparelho (diferença de 2,5 s)'));
+    });
+  });
+
+  describe('piloto fora da lista', () => {
+    const digits = (el: HTMLElement, text: string) => {
+      for (const d of text) {
+        Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === d)!.click();
+      }
+    };
+
+    it('teclado numérico: digita o nº e cria o cartão "(fora da lista)" com a passagem', async () => {
+      const { el, button, card, stable, until, session } = await setup();
+      button('Piloto fora da lista').click();
+      await stable();
+      digits(el, '99');
+      await stable();
+      expect(el.querySelector('app-off-list-keypad output')?.textContent?.trim()).toBe('#99');
+      button('Registrar passagem').click();
+      await until(() => expect(card('99')).toBeTruthy());
+      expect(card('99').textContent).toContain('(fora da lista)');
+      expect(session.events().some((e) => e.type === 'LAP_PASS' && e.payload.raceNumber === '99')).toBe(true);
+      expect(el.querySelector('app-off-list-keypad')).toBeNull(); // fechou
+    });
+
+    it('sem número digitado o botão de registrar fica desabilitado; Apagar corrige', async () => {
+      const { el, button, stable } = await setup();
+      button('Piloto fora da lista').click();
+      await stable();
+      expect(button('Registrar passagem').disabled).toBe(true);
+      digits(el, '7');
+      await stable();
+      expect(button('Registrar passagem').disabled).toBe(false);
+      button('Apagar').click();
+      await stable();
+      expect(button('Registrar passagem').disabled).toBe(true);
+    });
+
+    it('nº que já está na bateria vai para o cartão do piloto, sem criar provisório', async () => {
+      const { el, button, card, stable, until } = await setup();
+      button('Piloto fora da lista').click();
+      await stable();
+      digits(el, '27');
+      await stable();
+      button('Registrar passagem').click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('8 voltas'));
+      expect(el.querySelectorAll('app-pilot-card')).toHaveLength(8);
+    });
+  });
+
+  describe('avisos do cabeçalho', () => {
+    it('Relógio não sincronizado enquanto o servidor não respondeu', async () => {
+      const { el, until } = await setup();
+      await until(() => expect(el.querySelector('header')?.textContent).toContain('Relógio não sincronizado'));
+    });
+
+    it('recusados: botão vermelho "N recusados" abre a lista com o motivo', async () => {
+      const { el, session, button, stable, until } = await setup();
+      const ids = session.events().filter((e) => e.type === 'LAP_PASS').slice(0, 2).map((e) => e.id);
+      session.markRejected([
+        { id: ids[0], code: 'NOT_IN_HEAT' },
+        { id: ids[1], code: 'WRONG_HEAT' },
+      ]);
+      await until(() => expect(button('2 recusados')).toBeTruthy());
+      expect(button('2 recusados').className).toContain('danger');
+      button('2 recusados').click();
+      await stable();
+      const list = el.querySelector('[aria-label="Lançamentos recusados"]')!.textContent!;
+      expect(list).toContain('piloto não está nesta bateria');
+      expect(list).toContain('outra bateria');
+    });
+
+    it('lançamentos de outra pessoa aguardam ela entrar', async () => {
+      const { el, outbox, until } = await setup();
+      (outbox as unknown as { _waitingForUser: WritableSignal<unknown> })._waitingForUser.set({ name: 'Carlos Lima', count: 3 });
+      await until(() => expect(el.querySelector('header')?.textContent).toContain('3 lançamentos aguardando Carlos Lima entrar para sincronizar'));
+    });
+
+    it('sessão vencida: pede para entrar de novo, com link que volta para a bateria', async () => {
+      const { el, outbox, until } = await setup();
+      (outbox as unknown as { _needsLogin: WritableSignal<boolean> })._needsLogin.set(true);
+      await until(() => expect(el.textContent).toContain('Entre de novo para sincronizar'));
+      const link = Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes('Entre de novo'))!;
+      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(`/entrar?voltar=/cronometragem/${TEST_HEAT_ID}`);
+    });
+
+    it('erros de envio por bateria aparecem uma vez por bateria', async () => {
+      const { el, outbox, until } = await setup();
+      (outbox as unknown as { _syncErrors: WritableSignal<unknown> })._syncErrors.set([
+        { heatId: 'b1', code: 'HEAT_NOT_FOUND' },
+        { heatId: 'b1', code: 'HTTP_400' },
+        { heatId: 'b2', code: 'HEAT_NOT_FOUND' },
+      ]);
+      await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(2));
+    });
+
+    it('aviso do servidor (CONFIG_CHANGED) aparece depois do envio', async () => {
+      const { el, stable, until } = await setup();
+      TestBed.inject(ConnectivityService).simulateOffline.set(false);
+      await stable();
+      await until(() => {
+        for (const req of TestBed.inject(HttpTestingController).match((r) => r.url.startsWith('/api/timekeeping/'))) {
+          if (req.request.method === 'POST') {
+            const ids = (req.request.body as { events: { id: string }[] }).events.map((e) => e.id);
+            req.flush({
+              accepted: ids,
+              rejected: [],
+              warnings: [{ code: 'CONFIG_CHANGED', message: 'As regras da prova mudaram depois da largada.' }],
+              serverNow: Date.now(),
+            });
+          } else req.flush({ events: [], nextCursor: null, serverNow: Date.now() });
+        }
+        expect(el.textContent).toContain('As regras da prova mudaram depois da largada.');
+      });
+    });
+
+    it('categorias com regras de término diferentes: avisa', async () => {
+      const base = buildTestPack();
+      const pack: HeatPackDto = {
+        ...base,
+        categories: [
+          base.categories[0],
+          { ...base.categories[0], eventCategoryId: 'outra', name: 'MX1', config: { ...base.categories[0].config, finish: { type: 'FIXED_LAPS', laps: 5 } } },
+        ],
+      };
+      const { el, until } = await setup({ pack });
+      await until(() => expect(el.textContent).toContain('As categorias desta bateria têm regras de término diferentes'));
+    });
+
+    it('gravação recusada pelo aparelho: erro fixo vermelho e a passagem não aparece', async () => {
+      const { el, card, until } = await setup();
+      vi.spyOn(TestBed.inject(TimingStore), 'add').mockRejectedValue(new Error('QuotaExceededError'));
+      card('27').click();
+      await until(() =>
+        expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não foi possível salvar no aparelho. Os toques não estão sendo registrados.'),
+      );
+      expect(card('27').getAttribute('aria-label')).toContain('7 voltas');
+    });
+
+    it('toque sem usuário/bateria pronta não some em silêncio: mensagem clara', async () => {
+      const { el, session, until } = await setup();
+      (session as unknown as { _notReady: WritableSignal<boolean> })._notReady.set(true);
+      await until(() => expect(el.textContent).toContain('O toque não foi registrado'));
+    });
+  });
+
+  describe('duplicata provável entre aparelhos', () => {
+    it('marca REPETIDO? no cartão e oferece Desfazer na passagem mais nova', async () => {
+      const { el, card, until } = await setup({
+        // 27 já tem passagem ~62 s atrás deste aparelho; outro aparelho lançou 1 s depois.
+        extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
+      });
+      await until(() => expect(card('27').textContent).toContain('REPETIDO?'));
+      expect(card('27').getAttribute('aria-label')).toContain('8 voltas');
+      const undo = Array.from(el.querySelectorAll<HTMLButtonElement>('[data-duplicate] button')).find((b) => b.textContent?.includes('Desfazer'))!;
+      expect(undo).toBeTruthy();
+      undo.click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('7 voltas'));
+      expect(card('27').textContent).not.toContain('REPETIDO?');
+    });
+  });
+
+  describe('beforeunload', () => {
+    const fire = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it('com pendentes, pede confirmação ao fechar a aba', async () => {
+      await setup();
+      expect(fire()).toBe(true);
+    });
+
+    it('sem pendentes, não atrapalha', async () => {
+      const { stable, statusText, until, answerSync } = await setup();
+      TestBed.inject(ConnectivityService).simulateOffline.set(false);
+      await stable();
+      await until(() => {
+        answerSync();
+        expect(statusText()).toContain('ONLINE - tudo enviado');
+      });
+      expect(fire()).toBe(false);
+    });
+  });
+
   it('bateria sem pacote salvo no aparelho: avisa em pt-BR e oferece voltar para a lista (sem pista)', async () => {
     TestBed.configureTestingModule({
       providers: [

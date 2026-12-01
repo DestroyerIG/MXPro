@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import type { TimingEventDto, TimingEventsPage, TimingSyncResponse } from '@mxpro/shared';
+import type { TimingEventDto, TimingEventsPage, TimingSyncResponse, TimingWarning } from '@mxpro/shared';
 import { SessionService } from '../../core/auth/session.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import type { LocalTimingEvent } from './storage/timing-db';
@@ -70,6 +70,10 @@ export class TimingOutbox {
    * 400 no lote). Os eventos dela continuam PENDENTES; as outras baterias seguem normalmente. Para a Task 12 exibir.
    */
   readonly syncErrors = this._syncErrors.asReadonly();
+
+  private readonly _warnings = signal<readonly TimingWarning[]>([]);
+  /** Avisos do servidor para a bateria aberta (ex.: `CONFIG_CHANGED`), sem repetição. Só para mostrar. */
+  readonly warnings = this._warnings.asReadonly();
 
   private running: Promise<void> | null = null;
   private again = false;
@@ -217,6 +221,12 @@ export class TimingOutbox {
   private async apply(heatId: string, res: TimingSyncResponse): Promise<void> {
     const rejected = res.rejected.filter((r) => r.code !== 'WRONG_USER');
     for (const r of res.rejected) if (r.code === 'WRONG_USER') this.wrongUser.add(r.id);
+    if (heatId === this.session.heat().id && res.warnings.length) {
+      this._warnings.update((list) => [
+        ...list,
+        ...res.warnings.filter((w) => !list.some((x) => x.code === w.code && x.message === w.message)),
+      ]);
+    }
     await this.store.markSynced(res.accepted);
     if (rejected.length) await this.store.markRejected(rejected);
     if (heatId === this.session.heat().id) {
