@@ -122,5 +122,9 @@ export async function updateHeat(db: PrismaClient, eventId: string, id: string, 
 export async function deleteHeat(db: PrismaClient, eventId: string, id: string): Promise<void> {
   await editableEvent(db, eventId);
   await scheduledHeat(db, eventId, id);
+  // A FK para os eventos é RESTRICT (o banco também recusa), mas aqui devolvemos um 409 claro em vez de um erro de FK.
+  if ((await db.timingEvent.count({ where: { heatId: id } })) > 0) {
+    throw new AppError(409, 'HEAT_HAS_TIMING', 'Esta bateria já tem cronometragem e não pode ser excluída.');
+  }
   await db.heat.deleteMany({ where: { id, eventId, status: 'SCHEDULED' } });
 }

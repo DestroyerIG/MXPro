@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@mxpro/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
@@ -225,6 +226,20 @@ describe('baterias', () => {
     await db.heat.update({ where: { id: heat.id }, data: { status: 'IN_PROGRESS' } }); // a cronometragem fará isso (fase 5)
     expect((await as('PATCH', `/api/events/${event.id}/heats/${heat.id}`, { name: 'x' })).json().code).toBe('HEAT_LOCKED');
     expect((await as('DELETE', `/api/events/${event.id}/heats/${heat.id}`)).json().code).toBe('HEAT_LOCKED');
+  });
+
+  it('bateria com cronometragem não é excluída (409)', async () => {
+    const event = await createEvent();
+    const mx1 = await addToEvent(event.id, 'MX1');
+    const heat = (await as('POST', `/api/events/${event.id}/heats`, { name: 'Bat 1', eventCategoryIds: [mx1.id] })).json();
+    const keeper = await db.user.create({ data: { name: 'Fiscal', email: 'fiscal@mxpro.test', passwordHash: 'x', role: 'TIMEKEEPER' } });
+    await db.timingEvent.create({
+      data: { id: randomUUID(), heatId: heat.id, type: 'HEAT_START', deviceTimestamp: new Date(), source: 'MANUAL', deviceId: 'tablet-1', createdById: keeper.id },
+    });
+    const res = await as('DELETE', `/api/events/${event.id}/heats/${heat.id}`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('HEAT_HAS_TIMING');
+    expect(await db.heat.count()).toBe(1);
   });
 
   it('bateria de outro evento pela URL deste: 404', async () => {
