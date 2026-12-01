@@ -32,6 +32,9 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
   });
 
   return db.$transaction(async (tx) => {
+    // Trava a bateria: lotes de dois tablets na mesma bateria passam um de cada vez, senão cada um
+    // calcularia o status sem ver o evento do outro e o último a gravar poderia deixar um status velho.
+    await tx.$queryRaw`SELECT id FROM heats WHERE id = ${heatId}::uuid FOR UPDATE`;
     const heat = await tx.heat.findUnique({
       where: { id: heatId },
       select: { status: true, event: { select: { status: true } }, categories: { select: { eventCategoryId: true } } },
