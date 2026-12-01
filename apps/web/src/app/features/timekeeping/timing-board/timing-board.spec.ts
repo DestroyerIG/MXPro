@@ -533,21 +533,93 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('[data-notices]')!.contains(el.querySelector('[role="alert"]'))).toBe(false);
     });
 
-    it('teclado aberto ocupa espaço próprio no layout: fora do <main>, sem posição fixa, sem padding chutado', async () => {
+    it('teclado aberto ocupa espaço próprio no layout: fora da área que rola, sem posição fixa, sem padding chutado', async () => {
       const { el, button, stable, until } = await setup();
+      const scroll = el.querySelector('[data-scroll]')!;
       const main = el.querySelector('main')!;
-      expect(main.className).toContain('overflow-y-auto'); // a área dos cartões é que rola e encolhe
       button('Piloto fora da lista').click();
       await until(() => expect(el.querySelector('app-off-list-keypad')).not.toBeNull());
       const keypad = el.querySelector('app-off-list-keypad')!;
-      expect(main.contains(keypad)).toBe(false);
-      expect(keypad.parentElement).toBe(main.parentElement); // irmão do <main> na coluna da tela
+      expect(scroll.contains(keypad)).toBe(false);
+      expect(keypad.parentElement).toBe(scroll.parentElement); // irmão da área que rola: só ela encolhe
       expect(keypad.querySelector('.fixed')).toBeNull();
       expect(keypad.className).not.toContain('fixed');
       expect(main.className).not.toMatch(/pb-96/);
       button('Cancelar').click();
       await stable();
       expect(el.querySelector('app-off-list-keypad')).toBeNull();
+    });
+
+    describe('cabe no celular (retrato e deitado) com teclado aberto', () => {
+      const tokens = (e: Element) => e.className.split(/\s+/);
+
+      it('no celular, cabeçalho e faixa de avisos rolam junto com os cartões', async () => {
+        const { el } = await setup();
+        const scroll = el.querySelector('[data-scroll]')!;
+        // celular: um só contêiner rola cabeçalho + avisos + cartões; no tablet alto (`tall:`) ele some (contents)
+        expect(tokens(scroll)).toEqual(expect.arrayContaining(['overflow-y-auto', 'min-h-44', 'tall:contents']));
+        expect(scroll.contains(el.querySelector('header'))).toBe(true);
+        expect(scroll.contains(el.querySelector('[data-notices]'))).toBe(true);
+        const main = el.querySelector('main')!;
+        expect(scroll.contains(main)).toBe(true);
+        // o <main> só rola sozinho no tablet alto, e lá tem altura mínima (uma fileira de cartões)
+        expect(tokens(main)).not.toContain('overflow-y-auto');
+        expect(tokens(main)).toEqual(expect.arrayContaining(['tall:overflow-y-auto', 'tall:min-h-44']));
+      });
+
+      it('erros vermelhos e a ação armada ficam fixos no topo enquanto o resto rola', async () => {
+        const { el, card, action, until, stable } = await setup();
+        vi.spyOn(TestBed.inject(TimingStore), 'add').mockRejectedValue(new Error('QuotaExceededError'));
+        card('27').click(); // a gravação falha: erro fixo vermelho
+        await until(() => expect(el.querySelector('[role="alert"]')).not.toBeNull());
+        action('Penalidade').click();
+        await stable();
+        const fixed = el.querySelector('[data-fixed-alerts]')!;
+        expect(tokens(fixed)).toEqual(expect.arrayContaining(['sticky', 'top-0', 'tall:static']));
+        expect(fixed.contains(el.querySelector('[role="alert"]'))).toBe(true);
+        expect(fixed.textContent).toContain('Toque no piloto que recebe a penalidade');
+        expect(el.querySelector('[data-scroll]')!.contains(fixed)).toBe(true);
+      });
+
+      it('a barra de ações fica fora da área que rola e nunca é empurrada para fora da tela', async () => {
+        const { el } = await setup();
+        const footer = el.querySelector('footer')!;
+        const region = el.querySelector('[data-scroll]')!.parentElement!;
+        expect(region.contains(footer)).toBe(false);
+        expect(region.nextElementSibling).toBe(footer);
+        // a região do meio é que cede espaço (min-h-0) e, no pior caso, rola inteira
+        expect(tokens(region)).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto']));
+        // deitado: o teclado vai para o lado dos cartões, não para baixo
+        expect(region.className).toContain('landscape:grid-cols-');
+        expect(tokens(footer)).toContain('shrink-0');
+      });
+
+      it('--toast-offset acompanha a altura da barra de ações (avisos não cobrem BANDEIRADA/Desfazer/Penalidade)', async () => {
+        const observed: { target: Element; cb: ResizeObserverCallback }[] = [];
+        class FakeResizeObserver {
+          constructor(private readonly cb: ResizeObserverCallback) {}
+          observe(target: Element) {
+            observed.push({ target, cb: this.cb });
+          }
+          unobserve() {}
+          disconnect() {}
+        }
+        vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+        try {
+          const { el, fixture, stable } = await setup();
+          await stable();
+          const footer = el.querySelector('footer')!;
+          const watch = observed.find((o) => o.target === footer);
+          expect(watch).toBeDefined();
+          Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 153 });
+          watch!.cb([], {} as ResizeObserver);
+          expect(document.body.style.getPropertyValue('--toast-offset')).toBe('153px');
+          fixture.destroy();
+          expect(document.body.style.getPropertyValue('--toast-offset')).toBe('');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
     });
 
     it('desfazer a largada depois de uma passagem avisa o motivo', async () => {

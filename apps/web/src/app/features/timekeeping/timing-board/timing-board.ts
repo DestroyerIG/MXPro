@@ -1,4 +1,16 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, isDevMode, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DOCUMENT,
+  DestroyRef,
+  type ElementRef,
+  afterNextRender,
+  computed,
+  inject,
+  isDevMode,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
@@ -68,6 +80,8 @@ export class TimingBoard {
   protected readonly noPack = signal(false);
   protected readonly keypadOpen = signal(false);
   protected readonly rejectedOpen = signal(false);
+  /** Barra de ações (BANDEIRADA, Desfazer...): a altura dela empurra os avisos (toasts) para cima. */
+  private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
   protected readonly loginLink = computed(() => ({ voltar: `/cronometragem/${this.heatId ?? ''}` }));
 
   protected readonly heatTitle = computed(() => {
@@ -127,14 +141,24 @@ export class TimingBoard {
     const heatId = this.heatId;
     // Sem pacote salvo (endereço digitado, bateria nunca baixada) não há o que cronometrar: avisa e leva à lista.
     if (heatId) void this.session.open(heatId).then((result) => this.noPack.set(result === 'NO_PACK'));
-    // Avisos aparecem acima da barra de ações (ver styles.css), para não cobrir os botões.
     const body = inject(DOCUMENT).body;
-    body.classList.add('has-action-bar');
-    // Ao sair da tela: a simulação é global (ConnectivityService é root) e a classe é do <body>.
+    let resize: ResizeObserver | undefined;
+    // Avisos (toasts) aparecem acima da barra de ações, para não cobrir BANDEIRADA/Desfazer/Penalidade.
+    // A altura é MEDIDA (muda com a largura e a orientação), não estimada.
+    // Conceito: afterNextRender roda uma vez depois que o DOM existe (e só no navegador); e o
+    // ResizeObserver avisa a cada mudança de tamanho da barra (girar o aparelho, quebra de linha).
+    afterNextRender(() => {
+      const bar = this.actionBar()?.nativeElement;
+      if (!bar || typeof ResizeObserver === 'undefined') return;
+      resize = new ResizeObserver(() => body.style.setProperty('--toast-offset', `${bar.offsetHeight}px`));
+      resize.observe(bar);
+    });
+    // Ao sair da tela: a simulação é global (ConnectivityService é root) e o --toast-offset é do <body>.
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.suspectTimer);
       this.connectivity.simulateOffline.set(false);
-      body.classList.remove('has-action-bar');
+      resize?.disconnect();
+      body.style.removeProperty('--toast-offset');
     });
   }
 
