@@ -44,6 +44,7 @@ model User {
   raceConfigVersions RaceConfigVersion[]
   mercadoPagoAccount MercadoPagoAccount[]
   auditLogs          AuditLog[]
+  gridsGenerated     Heat[]
   oauthStates        OAuthState[]
   /// Inscrições do usuário como PILOTO.
   registrations      Registration[]       @relation("RegistrationPilot")
@@ -221,6 +222,16 @@ model Heat {
   updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   categories  HeatCategory[]
 
+  // ─── Grid de largada (passo 6.7; nulos = grid ainda não gerado) ───
+  /// Como o grid foi montado: "GRID_DRAW" (sorteio) ou "GRID_REGISTRATION_ORDER".
+  gridMethod        String?        @map("grid_method")
+  /// Semente do sorteio: com ela e os mesmos inscritos, o motor de regras refaz o MESMO grid (auditoria).
+  gridSeed          Int?           @map("grid_seed")
+  gridGeneratedAt   DateTime?      @map("grid_generated_at") @db.Timestamptz(3)
+  gridGeneratedById String?        @map("grid_generated_by_id") @db.Uuid
+  gridGeneratedBy   User?          @relation(fields: [gridGeneratedById], references: [id], onDelete: SetNull)
+  gridPositions     GridPosition[]
+
   @@unique([id, eventId])
   @@index([eventId, scheduledAt])
   @@map("heats")
@@ -332,6 +343,7 @@ model Registration {
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   payments         Payment[]
+  gridPositions    GridPosition[]
   consents         Consent[]
 
   @@index([eventId, status])
@@ -464,4 +476,21 @@ model AuditLog {
 
   @@index([entityType, entityId, createdAt])
   @@map("audit_logs")
+}
+
+// ─── Grid de largada ───────────────────────────────────────────────────────────────────────
+
+/// Posição de um piloto no gate da bateria (1 = primeiro a escolher o lugar). Gerar de novo
+/// substitui todas as posições da bateria (só enquanto ela não largou).
+model GridPosition {
+  heatId         String       @map("heat_id") @db.Uuid
+  heat           Heat         @relation(fields: [heatId], references: [id], onDelete: Cascade)
+  registrationId String       @map("registration_id") @db.Uuid
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  position       Int
+
+  @@id([heatId, position])
+  @@unique([heatId, registrationId])
+  @@index([registrationId])
+  @@map("grid_positions")
 }

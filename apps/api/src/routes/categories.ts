@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createCategory, deleteCategory, listCategories, updateCategory } from '../events/categories.service.ts';
 import { addEventCategory, listEventCategories, removeEventCategory, updateEventCategory } from '../events/event-categories.service.ts';
+import { generateHeatGrid, getHeatGrid } from '../events/grid.service.ts';
 import { createHeat, deleteHeat, listHeats, updateHeat } from '../events/heats.service.ts';
 import { getRules, saveRules } from '../events/rules.service.ts';
 import { idParam } from './params.ts';
@@ -79,5 +80,15 @@ export async function categoryRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/events/:id/heats/:heatId', { preHandler: organizer }, async (request, reply) => {
     await deleteHeat(app.db, eventId(request.params), heatId(request.params));
     return reply.status(204).send();
+  });
+
+  // ─── Grid de largada (secretaria e organizador geram; §1: "definir nº de largada e grid") ───
+  app.get('/events/:id/heats/:heatId/grid', { preHandler: staff }, async (request) =>
+    getHeatGrid(app.db, eventId(request.params), heatId(request.params)),
+  );
+  app.post('/events/:id/heats/:heatId/grid', { preHandler: staff }, async (request) => {
+    const grid = await generateHeatGrid(app.db, eventId(request.params), heatId(request.params), request.user!, app.now());
+    request.log.info({ userId: request.user!.id, heatId: grid.heat.id, method: grid.generated?.method, seed: grid.generated?.seed }, 'grid gerado');
+    return grid;
   });
 }
