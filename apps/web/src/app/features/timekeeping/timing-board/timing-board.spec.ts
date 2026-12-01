@@ -533,15 +533,21 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('[data-notices]')!.contains(el.querySelector('[role="alert"]'))).toBe(false);
     });
 
-    it('teclado aberto reserva espaço no fim da tela para todos os cartões rolarem livres', async () => {
+    it('teclado aberto ocupa espaço próprio no layout: fora do <main>, sem posição fixa, sem padding chutado', async () => {
       const { el, button, stable, until } = await setup();
       const main = el.querySelector('main')!;
-      expect(main.className).not.toContain('pb-96');
+      expect(main.className).toContain('overflow-y-auto'); // a área dos cartões é que rola e encolhe
       button('Piloto fora da lista').click();
-      await until(() => expect(main.className).toContain('pb-96'));
+      await until(() => expect(el.querySelector('app-off-list-keypad')).not.toBeNull());
+      const keypad = el.querySelector('app-off-list-keypad')!;
+      expect(main.contains(keypad)).toBe(false);
+      expect(keypad.parentElement).toBe(main.parentElement); // irmão do <main> na coluna da tela
+      expect(keypad.querySelector('.fixed')).toBeNull();
+      expect(keypad.className).not.toContain('fixed');
+      expect(main.className).not.toMatch(/pb-96/);
       button('Cancelar').click();
       await stable();
-      expect(main.className).not.toContain('pb-96');
+      expect(el.querySelector('app-off-list-keypad')).toBeNull();
     });
 
     it('desfazer a largada depois de uma passagem avisa o motivo', async () => {

@@ -5,7 +5,8 @@
     <a uiButton size="track" routerLink="/cronometragem">Voltar para a lista de baterias</a>
   </div>
 } @else {
-<div class="flex min-h-dvh flex-col bg-canvas">
+<!-- h-dvh: a tela é uma coluna de altura fixa; só o <main> rola, então o teclado docado só encolhe a área dos cartões. -->
+<div class="flex h-dvh flex-col bg-canvas">
   <!-- Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão -->
   <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
     <div class="min-w-0">
@@ -117,7 +118,6 @@
         <button uiButton type="button" variant="secondary" size="lg" (click)="undoDuplicate(d.eventId)">Desfazer</button>
       </div>
     }
-  
   </div>
 
   <!-- Aviso de ação armada (penalidade/DSQ): o próximo toque num cartão aplica a ação -->
@@ -132,7 +132,7 @@
     </div>
   }
 
-  <main class="grid flex-1 content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]" [class.pb-96]="keypadOpen()">
+  <main class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
       <button uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
         Piloto fora da lista
@@ -174,8 +174,12 @@
     </aside>
   </main>
 
+  @if (keypadOpen()) {
+    <app-off-list-keypad (confirmed)="onOffList($event)" (cancelled)="keypadOpen.set(false)" />
+  }
+
   <!-- Ações. BANDEIRADA fica na ponta oposta, longe das outras, para evitar toque acidental. -->
-  <footer class="sticky bottom-0 grid grid-cols-2 gap-3 border-t border-line bg-canvas p-4 sm:px-6 md:grid-cols-4">
+  <footer class="grid shrink-0 grid-cols-2 gap-3 border-t border-line bg-canvas p-4 sm:px-6 md:grid-cols-4">
     <button uiButton size="track" variant="secondary" [attr.aria-pressed]="mode() === 'penalty'"
             [class.outline-3]="mode() === 'penalty'" [class.outline-warn]="mode() === 'penalty'"
             (click)="toggleMode('penalty')">
@@ -195,8 +199,4 @@
   </footer>
 
 </div>
-}
-
-@if (keypadOpen()) {
-  <app-off-list-keypad (confirmed)="onOffList($event)" (cancelled)="keypadOpen.set(false)" />
 }
