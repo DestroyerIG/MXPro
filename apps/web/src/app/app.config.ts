@@ -11,6 +11,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
 import { BrandingService } from './core/branding/branding.service';
+import { AppUpdate } from './core/pwa/app-update.service';
 import { ThemeService } from './core/theme/theme.service';
 
 export const appConfig: ApplicationConfig = {
@@ -27,6 +28,9 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       inject(ThemeService);
       void inject(BrandingService).refresh();
+      // Cria o AppUpdate já na partida: o aviso de versão nova (VERSION_READY) não se repete, então
+      // quem só escutasse ao abrir a tela de pista perderia o aviso dado enquanto o usuário estava no login.
+      inject(AppUpdate);
     }),
     // Service worker (PWA): guarda o app no aparelho para a tela de pista abrir SEM internet.
     // Só no build de produção (`ng serve` recompila a cada mudança e o cache atrapalharia).

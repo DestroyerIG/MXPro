@@ -26,11 +26,18 @@ export class AppUpdate {
     });
     // Service de root vive o app inteiro; o DestroyRef só importa quando o injetor some (testes).
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+    // Confere logo se já há versão nova (o SW também confere sozinho ao abrir o app).
+    void this.sw.checkForUpdate().catch(() => undefined);
   }
 
   /** Só por toque do usuário: troca para a versão nova e recarrega a página. */
   async apply(): Promise<void> {
-    await this.sw?.activateUpdate();
-    this.document.location.reload();
+    try {
+      await this.sw?.activateUpdate();
+    } catch {
+      // Falhou ao ativar (ex.: versão já ativa): recarregar já carrega a versão que o SW tiver.
+    } finally {
+      this.document.location.reload();
+    }
   }
 }

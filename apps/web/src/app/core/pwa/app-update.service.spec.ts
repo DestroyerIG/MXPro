@@ -7,7 +7,7 @@ import { AppUpdate } from './app-update.service';
 /** SwUpdate falso: o teste decide quando o service worker "avisa" que há versão nova. */
 function setup(isEnabled = true) {
   const versionUpdates = new Subject<VersionEvent>();
-  const sw = { isEnabled, versionUpdates, activateUpdate: vi.fn(async () => true) };
+  const sw = { isEnabled, versionUpdates, activateUpdate: vi.fn(async () => true), checkForUpdate: vi.fn(async () => false) };
   const reload = vi.fn();
   TestBed.configureTestingModule({
     providers: [
@@ -52,8 +52,16 @@ describe('AppUpdate', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('apply() recarrega mesmo se ativar a versão falhar (sem promessa rejeitada solta)', async () => {
+    const { app, sw, reload } = setup();
+    sw.activateUpdate.mockRejectedValueOnce(new Error('sem versão nova'));
+    await expect(app.apply()).resolves.toBeUndefined();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('sem service worker (ng serve, testes) nunca avisa', () => {
-    const { app } = setup(false);
+    const { app, versionUpdates } = setup(false);
+    versionUpdates.next(ready);
     expect(app.updateAvailable()).toBe(false);
   });
 });
