@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, isDevMode, signal, viewChild } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { formatCountdown, formatPenalty, msToDisplay } from '../../../shared/format/race-time';
@@ -29,7 +29,7 @@ const SUSPECT_HIGHLIGHT_MS = 5_000;
  */
 @Component({
   selector: 'app-timing-board',
-  imports: [Button, StatusBadge, PilotCard, ConfirmDialog],
+  imports: [Button, StatusBadge, PilotCard, ConfirmDialog, RouterLink],
   templateUrl: './timing-board.html',
   // providers no componente: estas instâncias pertencem a ESTA tela e somem com ela.
   providers: [TimingSession, TimingOutbox],
@@ -50,6 +50,8 @@ export class TimingBoard {
   /** Piloto cuja última passagem ficou abaixo da volta mínima (cartão em âmbar enquanto o aviso dura). */
   protected readonly suspectRegistrationId = signal<string | null>(null);
   private suspectTimer?: ReturnType<typeof setTimeout>;
+  /** A bateria do endereço não foi baixada neste aparelho: a tela mostra o aviso em vez da pista. */
+  protected readonly noPack = signal(false);
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -79,7 +81,8 @@ export class TimingBoard {
     if (DEMO_START_OFFLINE) this.connectivity.simulateOffline.set(true);
     // Abre a bateria do endereço (/cronometragem/:heatId): pacote e eventos vêm do IndexedDB, não da rede.
     const heatId = inject(ActivatedRoute).snapshot.paramMap.get('heatId');
-    if (heatId) void this.session.open(heatId);
+    // Sem pacote salvo (endereço digitado, bateria nunca baixada) não há o que cronometrar: avisa e leva à lista.
+    if (heatId) void this.session.open(heatId).then((result) => this.noPack.set(result === 'NO_PACK'));
     // Avisos aparecem acima da barra de ações (ver styles.css), para não cobrir os botões.
     const body = inject(DOCUMENT).body;
     body.classList.add('has-action-bar');

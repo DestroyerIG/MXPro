@@ -1,3 +1,10 @@
+@if (noPack()) {
+  <div class="grid min-h-dvh place-content-center gap-4 bg-canvas p-6 text-center" role="alert">
+    <h1 class="text-2xl font-bold">Esta bateria não está salva neste aparelho</h1>
+    <p class="text-ink-2">Conecte-se à internet, abra a lista de baterias e espere o download terminar.</p>
+    <a uiButton size="track" routerLink="/cronometragem">Voltar para a lista de baterias</a>
+  </div>
+} @else {
 <div class="flex min-h-dvh flex-col bg-canvas">
   <!-- Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão -->
   <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
@@ -107,6 +114,7 @@
   </footer>
 
 </div>
+}
 
 <ui-confirm-dialog #logoutDialog heading="Sair com lançamentos não enviados?" confirmLabel="Sair mesmo assim" (confirmed)="logout()">
   <p>

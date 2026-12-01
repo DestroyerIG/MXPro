@@ -250,4 +250,22 @@ describe('TimingBoard (tela de pista)', () => {
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/entrar'));
     });
   });
+  it('bateria sem pacote salvo no aparelho: avisa em pt-BR e oferece voltar para a lista (sem pista)', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'entrar', children: [] }]),
+        provideTestHttp(),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ heatId: TEST_HEAT_ID }) } } },
+      ],
+    });
+    await signInAs('TIMEKEEPER');
+    const fixture = TestBed.createComponent(TimingBoard);
+    const el = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(el.textContent).toContain('Esta bateria não está salva neste aparelho');
+    });
+    expect(el.querySelector('a')?.getAttribute('href')).toBe('/cronometragem');
+    expect(el.querySelectorAll('app-pilot-card')).toHaveLength(0);
+  });
 });

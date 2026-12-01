@@ -1,0 +1,161 @@
+import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import type { HeatPackDto, TimekeepingHeatDto } from '@mxpro/shared';
+import Dexie from 'dexie';
+import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
+import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { TIMING_DB_NAME } from '../storage/timing-db';
+import { TimingStore } from '../storage/timing-store.service';
+import { buildTestPack } from '../timing.testing';
+import { HeatPicker } from './heat-picker';
+
+const LIST_URL = '/api/timekeeping/heats';
+const ID_A = '019a1000-0000-7000-8000-0000000000a1';
+const ID_B = '019a1000-0000-7000-8000-0000000000a2';
+const ID_C = '019a1000-0000-7000-8000-0000000000a3';
+
+function heatDto(id: string, name: string, gridReady = true): TimekeepingHeatDto {
+  const { timeZone: _timeZone, ...base } = buildTestPack().heat;
+  return { ...base, id, name, gridReady };
+}
+const packOf = (id: string, name: string): HeatPackDto => {
+  const pack = buildTestPack();
+  return { ...pack, heat: { ...pack.heat, id, name }, serverNow: Date.now() };
+};
+const CONFLICT = { status: 409, statusText: 'Conflict' };
+
+/** jsdom não tem `navigator.storage`: define (ou remove) para o teste e `afterEach` restaura. */
+function stubStorage(value: unknown): void {
+  Object.defineProperty(navigator, 'storage', { value, configurable: true });
+}
+
+describe('HeatPicker (escolha da bateria)', () => {
+  beforeEach(async () => {
+    await Dexie.delete(TIMING_DB_NAME);
+  });
+  afterEach(async () => {
+    Reflect.deleteProperty(navigator, 'storage');
+    TestBed.inject(TimingStore).close();
+    await Dexie.delete(TIMING_DB_NAME);
+  });
+
+  async function setup(opts: { saved?: HeatPackDto[]; networkAvailable?: boolean } = {}) {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
+    await signInAs('TIMEKEEPER');
+    const store = TestBed.inject(TimingStore);
+    for (const pack of opts.saved ?? []) await store.savePack(pack);
+    if (opts.networkAvailable === false) TestBed.inject(ConnectivityService).simulateOffline.set(true);
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(HeatPicker);
+    const el = fixture.nativeElement as HTMLElement;
+    const until = (check: () => void) =>
+      vi.waitFor(
+        async () => {
+          await fixture.whenStable();
+          check();
+        },
+        { timeout: 5000, interval: 25 },
+      );
+    /** Espera a chamada aparecer (a tela as faz depois de ler o IndexedDB) e a devolve. */
+    const request = async (url: string): Promise<TestRequest> => {
+      let found: TestRequest | undefined;
+      await vi.waitFor(() => {
+        found = http.match(url)[0];
+        expect(found).toBeDefined();
+      });
+      return found!;
+    };
+    const rows = () => Array.from(el.querySelectorAll('[data-heat]'));
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-heat="${id}"]`)!;
+    const text = (id: string) => row(id).textContent!.replace(/\s+/g, ' ').trim();
+    return { fixture, el, store, http, until, request, rows, row, text };
+  }
+
+  it('online: baixa e salva o pacote das baterias com grid, e mostra "Pronta para offline"', async () => {
+    const { store, request, until, text, row, el } = await setup();
+    (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1'), heatDto(ID_B, 'Bateria 2')]);
+    (await request(`${LIST_URL}/${ID_A}`)).flush(packOf(ID_A, 'Bateria 1'));
+    (await request(`${LIST_URL}/${ID_B}`)).flush(packOf(ID_B, 'Bateria 2'));
+    await until(() => expect(text(ID_B)).toContain('Pronta para offline'));
+    expect(text(ID_A)).toContain('Pronta para offline');
+    expect(await store.getPack(ID_A)).toBeDefined();
+    expect(await store.getPack(ID_B)).toBeDefined();
+    expect(row(ID_A).tagName).toBe('A'); // toque abre /cronometragem/:heatId
+    expect(row(ID_A).getAttribute('href')).toBe(`/cronometragem/${ID_A}`);
+    expect(el.textContent).not.toContain('Sem conexão');
+  });
+
+  it('bateria sem grid aparece "Grid pendente", não é clicável e não baixa pacote', async () => {
+    const { http, request, until, text, row } = await setup();
+    (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1', false)]);
+    await until(() => expect(text(ID_A)).toContain('Grid pendente'));
+    expect(row(ID_A).tagName).not.toBe('A');
+    expect(row(ID_A).getAttribute('aria-disabled')).toBe('true');
+    http.expectNone(`${LIST_URL}/${ID_A}`);
+  });
+
+  it('409 GRID_PENDING / RULES_PENDING no pacote de uma bateria não derruba as outras', async () => {
+    const { request, until, text, row } = await setup();
+    (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1'), heatDto(ID_B, 'Bateria 2'), heatDto(ID_C, 'Bateria 3')]);
+    (await request(`${LIST_URL}/${ID_A}`)).flush({ code: 'GRID_PENDING', message: 'x' }, CONFLICT);
+    (await request(`${LIST_URL}/${ID_B}`)).flush({ code: 'RULES_PENDING', message: 'x' }, CONFLICT);
+    (await request(`${LIST_URL}/${ID_C}`)).flush(packOf(ID_C, 'Bateria 3'));
+    await until(() => expect(text(ID_C)).toContain('Pronta para offline'));
+    expect(text(ID_A)).toContain('Grid pendente');
+    expect(text(ID_B)).toContain('Regras pendentes');
+    expect(row(ID_A).tagName).not.toBe('A');
+    expect(row(ID_B).tagName).not.toBe('A');
+  });
+
+  it('bateria já salva que falha ao atualizar mantém o pacote salvo e mostra o horário do último download', async () => {
+    const { store, request, until, text, row } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+    const downloadedAt = (await store.getPack(ID_A))!.downloadedAt;
+    (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1')]);
+    (await request(`${LIST_URL}/${ID_A}`)).flush(null, { status: 500, statusText: 'Server Error' });
+    await until(() => expect(text(ID_A)).toContain('Não foi possível atualizar'));
+    expect(text(ID_A)).toContain('Pronta para offline');
+    expect(row(ID_A).tagName).toBe('A');
+    expect((await store.getPack(ID_A))!.downloadedAt).toBe(downloadedAt);
+  });
+
+  it('bateria nova que falha ao baixar fica "Sem dados offline" e não é clicável', async () => {
+    const { request, until, text, row } = await setup();
+    (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1')]);
+    (await request(`${LIST_URL}/${ID_A}`)).error(new ProgressEvent('error'));
+    await until(() => expect(text(ID_A)).toContain('Sem dados offline'));
+    expect(row(ID_A).tagName).not.toBe('A');
+  });
+
+  it('sem conexão (simulada): lista só os pacotes salvos, sem chamar a API', async () => {
+    const { http, until, rows, text, el } = await setup({ saved: [packOf(ID_A, 'Bateria 1')], networkAvailable: false });
+    await until(() => expect(rows()).toHaveLength(1));
+    expect(text(ID_A)).toContain('Pronta para offline');
+    expect(el.textContent).toContain('Sem conexão');
+    http.expectNone(LIST_URL);
+  });
+
+  it('falha de rede na lista: cai para os pacotes salvos, sem quebrar', async () => {
+    const { request, until, rows, text, el } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+    (await request(LIST_URL)).error(new ProgressEvent('error'));
+    await until(() => expect(rows()).toHaveLength(1));
+    expect(text(ID_A)).toContain('Pronta para offline');
+    expect(el.textContent).toContain('Sem conexão');
+  });
+
+  it('pede armazenamento persistente uma vez, ao abrir (e não quebra se o navegador não suporta)', async () => {
+    const persist = vi.fn().mockResolvedValue(true);
+    stubStorage({ persist });
+    const { request, until, rows } = await setup();
+    (await request(LIST_URL)).flush([]);
+    await until(() => expect(rows()).toHaveLength(0));
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem navigator.storage.persist: abre normalmente', async () => {
+    stubStorage(undefined);
+    const { request, until, el } = await setup();
+    (await request(LIST_URL)).flush([]);
+    await until(() => expect(el.textContent).toContain('Nenhuma bateria'));
+  });
+});

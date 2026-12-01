@@ -1,0 +1,160 @@
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { TimekeepingHeatDto } from '@mxpro/shared';
+import { SessionService } from '../../../core/auth/session.service';
+import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { Button } from '../../../shared/ui/button/button';
+import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/status-badge';
+import { TimingStore } from '../storage/timing-store.service';
+import type { StoredHeatPack } from '../storage/timing-db';
+import { TimingApi } from '../sync/timing-api.service';
+
+type RowState = 'LOADING' | 'READY' | 'GRID_PENDING' | 'RULES_PENDING' | 'NO_DATA';
+
+interface HeatRow {
+  heat: TimekeepingHeatDto;
+  state: RowState;
+  /** Quando o pacote salvo no aparelho foi baixado (null = nunca). */
+  downloadedAt: number | null;
+  /** Tem pacote salvo, mas a atualização desta vez falhou (a tela segue usando o salvo). */
+  refreshFailed: boolean;
+}
+
+const STATE_VIEW: Record<RowState, { label: string; tone: StatusTone }> = {
+  LOADING: { label: 'Baixando...', tone: 'idle' },
+  READY: { label: 'Pronta para offline', tone: 'ok' },
+  GRID_PENDING: { label: 'Grid pendente', tone: 'warn' },
+  RULES_PENDING: { label: 'Regras pendentes', tone: 'warn' },
+  NO_DATA: { label: 'Sem dados offline', tone: 'danger' },
+};
+
+/**
+ * Escolha da bateria (docs/superpowers/specs/2026-12-01-cronometragem-offline-design.md §5.5).
+ *
+ * Online: lista as baterias da API e baixa o pacote offline de cada uma que já tem grid, guardando no
+ * IndexedDB. Offline (ou API fora do ar): lista só o que já está salvo no aparelho.
+ * Uma bateria que não pode ser baixada (grid/regras pendentes, erro) mostra o motivo e NÃO atrapalha as outras.
+ */
+@Component({
+  selector: 'app-heat-picker',
+  imports: [Button, StatusBadge, RouterLink, DatePipe, NgTemplateOutlet],
+  templateUrl: './heat-picker.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class HeatPicker {
+  private readonly api = inject(TimingApi);
+  private readonly store = inject(TimingStore);
+  private readonly connectivity = inject(ConnectivityService);
+  protected readonly auth = inject(SessionService);
+
+  protected readonly rows = signal<readonly HeatRow[]>([]);
+  protected readonly loading = signal(true);
+  /** Aviso de topo: sem conexão, ou sessão expirada. `null` = tudo normal. */
+  protected readonly notice = signal<'OFFLINE' | 'SESSION_EXPIRED' | null>(null);
+
+  constructor() {
+    // Conceito: o construtor só dispara o carregamento; o que muda na tela são signals, e o
+    // OnPush atualiza sozinho quando eles mudam. (Alternativa: `resource()`, que também expõe
+    // loading/erro, mas aqui são várias chamadas com falha independente por bateria.)
+    void this.load();
+  }
+
+  /** Texto e cor do selo (o `let-row` do template é `any`, então a tipagem fica aqui). */
+  protected viewOf(state: RowState) {
+    return STATE_VIEW[state];
+  }
+
+  protected reload(): Promise<void> {
+    return this.load();
+  }
+
+  protected requestLogout(): void {
+    void this.auth.logout();
+  }
+
+  private async load(): Promise<void> {
+    this.loading.set(true);
+    this.notice.set(null);
+    void this.requestPersistence();
+    const saved = new Map((await this.savedPacks()).map((p) => [p.heatId, p]));
+
+    let heats: TimekeepingHeatDto[];
+    if (!this.connectivity.networkAvailable()) {
+      return this.showOffline(saved);
+    }
+    try {
+      heats = await this.api.listHeats();
+    } catch (err) {
+      // 401 não é "sem internet": a fila e os pacotes seguem intactos, mas é preciso entrar de novo.
+      if (err instanceof HttpErrorResponse && err.status === 401) this.notice.set('SESSION_EXPIRED');
+      return this.showOffline(saved, this.notice() ?? 'OFFLINE');
+    }
+
+    this.rows.set(heats.map((heat) => this.initialRow(heat, saved.get(heat.id))));
+    // Em paralelo: uma bateria lenta ou com erro não segura as outras.
+    await Promise.all(heats.map((heat) => this.download(heat, saved.get(heat.id))));
+    this.loading.set(false);
+  }
+
+  private initialRow(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined): HeatRow {
+    const downloadedAt = saved?.downloadedAt ?? null;
+    if (!heat.gridReady) return { heat, state: saved ? 'READY' : 'GRID_PENDING', downloadedAt, refreshFailed: false };
+    return { heat, state: saved ? 'READY' : 'LOADING', downloadedAt, refreshFailed: false };
+  }
+
+  private async download(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined): Promise<void> {
+    // Sem grid a API recusaria o pacote (409): nem pergunta.
+    if (!heat.gridReady) return;
+    try {
+      const pack = await this.api.getPack(heat.id);
+      await this.store.savePack(pack);
+      const stored = await this.store.getPack(heat.id);
+      this.patch(heat.id, { state: 'READY', downloadedAt: stored?.downloadedAt ?? Date.now(), refreshFailed: false });
+    } catch (err) {
+      const code = err instanceof HttpErrorResponse ? (err.error as { code?: string } | null)?.code : undefined;
+      if (saved) {
+        // O pacote salvo continua valendo: só avisa que não atualizou.
+        this.patch(heat.id, { state: 'READY', refreshFailed: true });
+      } else if (code === 'GRID_PENDING' || code === 'RULES_PENDING') {
+        this.patch(heat.id, { state: code });
+      } else {
+        this.patch(heat.id, { state: 'NO_DATA' });
+      }
+    }
+  }
+
+  private patch(heatId: string, change: Partial<HeatRow>): void {
+    this.rows.update((rows) => rows.map((r) => (r.heat.id === heatId ? { ...r, ...change } : r)));
+  }
+
+  private showOffline(saved: Map<string, StoredHeatPack>, notice: 'OFFLINE' | 'SESSION_EXPIRED' = 'OFFLINE'): void {
+    this.notice.set(notice);
+    const rows = [...saved.values()]
+      .map((p) => ({ heat: p.heat, state: 'READY' as const, downloadedAt: p.downloadedAt, refreshFailed: false }))
+      .sort((a, b) => (a.heat.scheduledAt ?? '').localeCompare(b.heat.scheduledAt ?? '') || a.heat.name.localeCompare(b.heat.name));
+    this.rows.set(rows);
+    this.loading.set(false);
+  }
+
+  private async savedPacks(): Promise<StoredHeatPack[]> {
+    try {
+      return await this.store.listPacks();
+    } catch {
+      return []; // IndexedDB indisponível: segue só com a rede
+    }
+  }
+
+  /**
+   * Pede ao navegador para não apagar os dados do aparelho (fila de lançamentos e pacotes) quando
+   * faltar espaço. Nem todo navegador oferece; sem suporte, só segue.
+   */
+  private async requestPersistence(): Promise<void> {
+    try {
+      await navigator.storage?.persist?.();
+    } catch {
+      /* sem suporte ou recusado: nada a fazer */
+    }
+  }
+}

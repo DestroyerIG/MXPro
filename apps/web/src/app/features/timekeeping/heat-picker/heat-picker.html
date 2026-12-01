@@ -1,0 +1,81 @@
+<div class="flex min-h-dvh flex-col bg-canvas">
+  <header class="flex flex-wrap items-center justify-between gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6">
+    <div class="min-w-0">
+      <h1 class="text-xl font-bold">Cronometragem</h1>
+      <p class="text-sm text-on-chrome-muted">Cronometrista: {{ auth.user()?.name }}</p>
+    </div>
+    <div class="flex gap-2">
+      <button uiButton type="button" variant="secondary" size="lg" [disabled]="loading()" (click)="reload()">Atualizar</button>
+      <button uiButton type="button" variant="secondary" size="lg" (click)="requestLogout()">Sair</button>
+    </div>
+  </header>
+
+  <!-- aria-live: leitor de tela anuncia quando a lista passa para o modo offline -->
+  <div role="status" aria-live="polite">
+    @if (notice() === 'OFFLINE') {
+      <p class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6">
+        Sem conexão: mostrando só as baterias já baixadas neste aparelho.
+      </p>
+    } @else if (notice() === 'SESSION_EXPIRED') {
+      <p class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6">
+        Sua sessão expirou: mostrando só as baterias já baixadas.
+        <a routerLink="/entrar" [queryParams]="{ voltar: '/cronometragem' }" class="underline">Entrar de novo</a>
+      </p>
+    }
+  </div>
+
+  <main class="grid flex-1 content-start gap-3 p-4 sm:p-6 md:grid-cols-2">
+    @for (row of rows(); track row.heat.id) {
+      @if (row.state === 'READY') {
+        <a
+          [routerLink]="['/cronometragem', row.heat.id]"
+          [attr.data-heat]="row.heat.id"
+          class="block min-h-24 rounded-lg border-2 border-line-strong bg-surface p-4 hover:bg-zebra"
+        >
+          <ng-container *ngTemplateOutlet="content; context: { $implicit: row }" />
+        </a>
+      } @else {
+        <div
+          [attr.data-heat]="row.heat.id"
+          aria-disabled="true"
+          class="min-h-24 rounded-lg border border-line bg-surface p-4 opacity-80"
+        >
+          <ng-container *ngTemplateOutlet="content; context: { $implicit: row }" />
+        </div>
+      }
+    } @empty {
+      @if (!loading()) {
+        <p class="text-ink-2 md:col-span-2">
+          {{ notice() ? 'Nenhuma bateria baixada neste aparelho. Conecte-se à internet e toque em Atualizar.' : 'Nenhuma bateria disponível no momento.' }}
+        </p>
+      }
+    }
+    @if (loading() && rows().length === 0) {
+      <p class="text-ink-2 md:col-span-2" role="status">Carregando baterias...</p>
+    }
+  </main>
+</div>
+
+<ng-template #content let-row>
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 class="text-xl font-bold">{{ row.heat.name }} <span class="text-ink-2">• {{ row.heat.categoryNames.join(', ') }}</span></h2>
+      <p class="text-ink-2">
+        {{ row.heat.eventName }}
+        @if (row.heat.scheduledAt) {
+          • {{ row.heat.scheduledAt | date: 'dd/MM HH:mm' : 'America/Sao_Paulo' }}
+        }
+      </p>
+    </div>
+    <ui-status-badge [tone]="viewOf(row.state).tone" size="lg">{{ viewOf(row.state).label }}</ui-status-badge>
+  </div>
+  @if (row.downloadedAt) {
+    <p class="mt-2 text-sm text-ink-2">Baixada em {{ row.downloadedAt | date: 'dd/MM HH:mm' }}</p>
+  }
+  @if (row.refreshFailed) {
+    <p class="mt-1 text-sm font-bold text-ink">Não foi possível atualizar: usando os dados salvos.</p>
+  }
+  @if (row.state === 'NO_DATA') {
+    <p class="mt-1 text-sm">Não foi possível baixar. Conecte-se e toque em Atualizar.</p>
+  }
+</ng-template>

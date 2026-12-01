@@ -1,9 +1,10 @@
 import { type Routes } from '@angular/router';
+import { HeatPicker } from './heat-picker/heat-picker';
 import { TimingBoard } from './timing-board/timing-board';
 
 /** Rotas da cronometragem. Bundle separado e enxuto (docs/arquitetura.md §6). */
 export default [
-  // A escolha da bateria (rota '') chega com o HeatPicker; até lá, a tela de pista abre pelo endereço.
-  { path: '', component: TimingBoard, title: 'Cronometragem | MXPro' },
+  // Conceito: `:heatId` é um parâmetro de rota; a tela de pista lê o valor com ActivatedRoute.
+  { path: '', component: HeatPicker, title: 'Cronometragem | MXPro' },
   { path: ':heatId', component: TimingBoard, title: 'Cronometragem | MXPro' },
 ] satisfies Routes;
