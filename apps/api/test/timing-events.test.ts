@@ -271,3 +271,77 @@ describe('POST /api/timekeeping/heats/:heatId/events', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe('GET /api/timekeeping/heats/:heatId/events?since=', () => {
+  const ids = (res: { json: () => { events: { id: string }[] } }) => res.json().events.map((e) => e.id);
+
+  it('sem cursor traz tudo em ordem; com o nextCursor traz só os novos', async () => {
+    const s = await setup();
+    const a = [lap(s, s.r1.id, T0 + 1000), lap(s, s.r2.id, T0 + 2000)];
+    await tk('POST', s.url, { events: a });
+    const first = await tk('GET', s.url);
+    expect(first.statusCode).toBe(200);
+    expect(ids(first)).toEqual([...a.map((e) => e.id)].sort());
+    expect(first.json().serverNow).toBe(now.getTime());
+    expect(first.json().events[0].serverReceivedAt).toBe(now.getTime());
+    expect(first.json().nextCursor).toEqual(expect.any(String));
+
+    now = new Date(now.getTime() + 5000);
+    const b = [lap(s, s.r1.id, T0 + 3000)];
+    await tk('POST', s.url, { events: b });
+    const next = await tk('GET', `${s.url}?since=${first.json().nextCursor}`);
+    expect(ids(next)).toEqual([b[0]!.id]);
+    // Nada novo: página vazia e sem cursor (o cliente mantém o que tem).
+    const empty = await tk('GET', `${s.url}?since=${next.json().nextCursor}`);
+    expect(empty.json().events).toEqual([]);
+    expect(empty.json().nextCursor).toBeNull();
+  });
+
+  it('501 eventos no mesmo ms: nenhum se perde na virada de página', async () => {
+    const s = await setup();
+    const at = new Date(now);
+    await db.timingEvent.createMany({
+      data: Array.from({ length: 501 }, () => ({
+        id: uuid(), heatId: s.heat.id, registrationId: s.r1.id, type: 'LAP_PASS' as const, deviceTimestamp: new Date(T0),
+        serverReceivedAt: at, source: 'MANUAL' as const, deviceId: 'tablet-1', createdById: tkId, payload: {},
+      })),
+    });
+    const p1 = (await tk('GET', s.url)).json();
+    expect(p1.events).toHaveLength(500);
+    const p2 = (await tk('GET', `${s.url}?since=${p1.nextCursor}`)).json();
+    expect(p2.events).toHaveLength(1);
+    const all = [...p1.events, ...p2.events].map((e: { id: string }) => e.id);
+    expect(new Set(all).size).toBe(501);
+    expect(all).toEqual([...all].sort());
+  });
+
+  it('lote que esperou na trava (relógio mais antigo) não fica atrás do cursor do leitor', async () => {
+    const s = await setup();
+    await tk('POST', s.url, { events: [lap(s, s.r1.id, T0 + 1000)] }); // lote A, relógio T
+    const cursor = (await tk('GET', s.url)).json().nextCursor;
+    now = new Date(now.getTime() - 30_000); // lote B com relógio anterior ao de A
+    const b = lap(s, s.r2.id, T0 + 2000);
+    const res = await tk('POST', s.url, { events: [b] });
+    expect(res.json().serverNow).toBe(now.getTime()); // serverNow continua sendo o relógio
+    const next = await tk('GET', `${s.url}?since=${cursor}`);
+    expect(ids(next)).toEqual([b.id]);
+  });
+
+  it('cursor inválido: 400 INVALID_CURSOR', async () => {
+    const s = await setup();
+    const b64 = (t: string) => Buffer.from(t).toString('base64url');
+    const good = '019a8f00-0000-7000-8000-000000000001';
+    for (const bad of ['lixo!!', b64('abc'), b64(`12.5|${good}`), b64(`123|nao-uuid`), b64(`123|${good}|x`), b64(`-5|${good}`)]) {
+      const res = await tk('GET', `${s.url}?since=${bad}`);
+      expect(res.statusCode, bad).toBe(400);
+      expect(res.json().code).toBe('INVALID_CURSOR');
+    }
+  });
+
+  it('bateria inexistente: 404; PILOT 403; sem login 401', async () => {
+    const s = await setup();
+    expect((await tk('GET', '/api/timekeeping/heats/019a0000-0000-7000-8000-000000000000/events')).json().code).toBe('HEAT_NOT_FOUND');
+    expect((await (await actingAs(app, db, 'PILOT'))('GET', s.url)).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: s.url })).statusCode).toBe(401);
+  });
+});

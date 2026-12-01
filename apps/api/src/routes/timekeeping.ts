@@ -1,8 +1,10 @@
-import type { HeatPackDto, TimekeepingHeatDto, TimingSyncResponse } from '@mxpro/shared';
+import type { HeatPackDto, TimekeepingHeatDto, TimingEventsPage, TimingSyncResponse } from '@mxpro/shared';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { AppError } from '../errors.ts';
 import { getHeatPack, listTimekeepingHeats } from '../timing/timekeeping-heats.service.ts';
-import { ingestTimingBatch } from '../timing/timing-events.service.ts';
+import { ingestTimingBatch, listTimingEventsSince } from '../timing/timing-events.service.ts';
 import { idParam } from './params.ts';
 
 /** Telas da cronometragem: escolher a bateria e baixar o pacote offline. Só cronometrista e organizador. */
@@ -28,7 +30,15 @@ export async function timekeepingRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: timekeeping, bodyLimit: 512 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: sessionKey } } },
     async (request): Promise<TimingSyncResponse> => {
       const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
-      return ingestTimingBatch(app.db, heatId, request.user!.id, request.body, app.now());
+      return ingestTimingBatch(app.db, heatId, request.user!.id, request.body, () => app.now());
     },
   );
+
+  // Leitura incremental: `since` é o cursor opaco devolvido na página anterior (ausente = do começo).
+  app.get('/timekeeping/heats/:heatId/events', { preHandler: timekeeping }, async (request): Promise<TimingEventsPage> => {
+    const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
+    const query = z.object({ since: z.string().min(1).max(200).optional() }).safeParse(request.query);
+    if (!query.success) throw new AppError(400, 'INVALID_CURSOR', 'Cursor inválido. Recarregue os lançamentos da bateria.');
+    return listTimingEventsSince(app.db, heatId, query.data.since ?? null, app.now());
+  });
 }

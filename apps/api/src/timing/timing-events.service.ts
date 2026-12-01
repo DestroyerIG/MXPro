@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@mxpro/db';
-import { TIMING_BATCH_MAX, type TimingEventDto, type TimingRejectCode, type TimingSyncResponse, type TimingWarning, timingEventSchema } from '@mxpro/shared';
+import { TIMING_BATCH_MAX, type TimingEventDto, type TimingEventsPage, type TimingRejectCode, type TimingSyncResponse, type TimingWarning, timingEventSchema } from '@mxpro/shared';
 import { z } from 'zod';
 import { AppError } from '../errors.ts';
 import { applyHeatStatus } from './heat-status.ts';
@@ -19,7 +19,7 @@ const CANCELED_WARNING: TimingWarning = {
   message: 'Bateria ou evento cancelado: os lançamentos foram guardados mesmo assim.',
 };
 
-export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId: string, body: unknown, now: Date): Promise<TimingSyncResponse> {
+export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId: string, body: unknown, clock: () => Date): Promise<TimingSyncResponse> {
   // 1) Envelope: lote malformado inteiro é 400 (o tablet não tem como "consertar" só uma parte).
   const { events: rawEvents } = envelopeSchema.parse(body);
   // Item sem id uuid não dá para responder por id: derruba o lote todo.
@@ -40,6 +40,12 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
       select: { status: true, event: { select: { status: true } }, categories: { select: { eventCategoryId: true } } },
     });
     if (!heat) throw new AppError(404, 'HEAT_NOT_FOUND', 'Bateria não encontrada.');
+    // O relógio só é lido DEPOIS da trava: quem esperou na fila não grava um carimbo mais antigo que o de um
+    // lote já confirmado (o cursor de leitura anda por `serverReceivedAt` e pularia o evento para sempre).
+    // O +1 ms garante carimbo estritamente crescente por bateria mesmo com relógio atrasado/igual.
+    const now = clock();
+    const last = await tx.timingEvent.aggregate({ where: { heatId }, _max: { serverReceivedAt: true } });
+    const stamp = new Date(Math.max(now.getTime(), last._max.serverReceivedAt ? last._max.serverReceivedAt.getTime() + 1 : 0));
     const eventCategoryIds = heat.categories.map((c) => c.eventCategoryId);
 
     // 2) Ids que o servidor já tem contam como aceitos, sem revalidar (o reenvio de um lote é seguro).
@@ -95,7 +101,7 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
         registrationId: e.registrationId ?? (matches?.length === 1 ? matches[0]! : null),
         type: e.type,
         deviceTimestamp: new Date(e.deviceTimestamp),
-        serverReceivedAt: now,
+        serverReceivedAt: stamp,
         source: e.source,
         deviceId: e.deviceId,
         createdById: e.createdById,
@@ -119,4 +125,58 @@ function rejectionOf(e: TimingEventDto, heatId: string, userId: string, inHeat: 
   if (e.createdById !== userId) return 'WRONG_USER';
   if (e.registrationId !== null && !inHeat.has(e.registrationId)) return 'NOT_IN_HEAT';
   return null;
+}
+
+const PAGE_SIZE = 500;
+const CURSOR_ERROR = () => new AppError(400, 'INVALID_CURSOR', 'Cursor inválido. Recarregue os lançamentos da bateria.');
+
+/** Cursor opaco: base64url de "<serverReceivedAtMs>|<id>". Opaco para o cliente poder trocar o formato depois. */
+export function encodeCursor(serverReceivedAt: Date, id: string): string {
+  return Buffer.from(`${serverReceivedAt.getTime()}|${id}`, 'utf8').toString('base64url');
+}
+
+function decodeCursor(cursor: string): { at: Date; id: string } {
+  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw CURSOR_ERROR();
+  const [ms, id, ...rest] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+  const parsedId = idSchema.safeParse(id);
+  if (rest.length > 0 || !ms || !/^\d{1,16}$/.test(ms) || !parsedId.success) throw CURSOR_ERROR();
+  const at = new Date(Number(ms));
+  if (Number.isNaN(at.getTime())) throw CURSOR_ERROR();
+  return { at, id: parsedId.data };
+}
+
+/**
+ * Leitura incremental para o tablet (e para outros cronometristas da bateria): tudo que chegou depois do cursor,
+ * na ordem (serverReceivedAt, id). O desempate por id evita perder eventos gravados no mesmo milissegundo
+ * entre duas páginas. Sem cursor, começa do início.
+ */
+export async function listTimingEventsSince(db: PrismaClient, heatId: string, cursor: string | null, now: Date): Promise<TimingEventsPage> {
+  const after = cursor === null ? null : decodeCursor(cursor);
+  if (!(await db.heat.findUnique({ where: { id: heatId }, select: { id: true } }))) throw new AppError(404, 'HEAT_NOT_FOUND', 'Bateria não encontrada.');
+  const rows = await db.timingEvent.findMany({
+    where: {
+      heatId,
+      ...(after ? { OR: [{ serverReceivedAt: { gt: after.at } }, { serverReceivedAt: after.at, id: { gt: after.id } }] } : {}),
+    },
+    orderBy: [{ serverReceivedAt: 'asc' }, { id: 'asc' }],
+    take: PAGE_SIZE,
+  });
+  const lastRow = rows.at(-1);
+  return {
+    events: rows.map((r) => ({
+      id: r.id,
+      heatId: r.heatId,
+      registrationId: r.registrationId,
+      type: r.type,
+      deviceTimestamp: r.deviceTimestamp.getTime(),
+      source: r.source,
+      deviceId: r.deviceId,
+      createdById: r.createdById,
+      payload: r.payload as TimingEventDto['payload'],
+      serverReceivedAt: r.serverReceivedAt.getTime(),
+    })),
+    // Página vazia: nada novo, o cliente mantém o cursor que já tem.
+    nextCursor: lastRow ? encodeCursor(lastRow.serverReceivedAt, lastRow.id) : null,
+    serverNow: now.getTime(),
+  };
 }
