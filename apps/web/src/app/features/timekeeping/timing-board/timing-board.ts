@@ -235,9 +235,18 @@ export class TimingBoard {
     });
   }
 
+  /** Desfaz pelo aviso. A largada não volta atrás depois da 1ª passagem: diz o motivo em vez de falhar calado. */
+  private undoEvent(event: TimingEvent): void {
+    if (event.type === 'HEAT_START' && this.session.hasLap()) {
+      this.toasts.show('A largada não pode ser desfeita depois da primeira passagem.', { tone: 'warn' });
+      return;
+    }
+    void this.session.undo(event.id);
+  }
+
   private notifyWithUndo(message: string, event: TimingEvent): void {
     this.toasts.show(message, {
-      action: { label: 'Desfazer', run: () => void this.session.undo(event.id) },
+      action: { label: 'Desfazer', run: () => this.undoEvent(event) },
     });
   }
 

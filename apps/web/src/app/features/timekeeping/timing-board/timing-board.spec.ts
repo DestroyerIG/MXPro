@@ -507,15 +507,58 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('app-off-list-keypad .inset-0')).toBeNull();
     });
 
-    it('avisos no meio da prova ficam numa área flutuante: nada entra entre o cabeçalho e os cartões', async () => {
+    it('avisos ficam numa faixa reservada de altura fixa: vazia ou cheia, os cartões não mexem nem são cobertos', async () => {
+      const empty = await setup();
+      const stripEmpty = empty.el.querySelector('[data-notices]')!;
+      expect(stripEmpty.className).toContain('h-24');
+      expect(stripEmpty.className).not.toContain('fixed');
+      TestBed.resetTestingModule();
+      await Dexie.delete(TIMING_DB_NAME);
       const { el, until } = await setup({
         extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
       });
       await until(() => expect(el.querySelector('[data-duplicate]')).not.toBeNull());
-      const notices = el.querySelector('[data-notices]')!;
-      expect(notices.className).toContain('fixed');
-      expect(notices.contains(el.querySelector('[data-duplicate]'))).toBe(true);
-      expect(el.querySelector('header')!.nextElementSibling!.tagName).toBe('MAIN');
+      const strip = el.querySelector('[data-notices]')!;
+      expect(strip.className).toContain('h-24');
+      expect(strip.className).toContain('overflow-y-auto');
+      expect(strip.contains(el.querySelector('[data-duplicate]'))).toBe(true);
+      expect(strip.nextElementSibling!.tagName).toBe('MAIN'); // na ordem do documento, antes dos cartões
+    });
+
+    it('erro de gravação fica fora da faixa rolável (nunca escondido por outros avisos)', async () => {
+      const { el, card, until } = await setup();
+      vi.spyOn(TestBed.inject(TimingStore), 'add').mockRejectedValue(new Error('QuotaExceededError'));
+      card('27').click();
+      await until(() => expect(el.querySelector('[role="alert"]')).not.toBeNull());
+      expect(el.querySelector('[data-notices]')!.contains(el.querySelector('[role="alert"]'))).toBe(false);
+    });
+
+    it('teclado aberto reserva espaço no fim da tela para todos os cartões rolarem livres', async () => {
+      const { el, button, stable, until } = await setup();
+      const main = el.querySelector('main')!;
+      expect(main.className).not.toContain('pb-96');
+      button('Piloto fora da lista').click();
+      await until(() => expect(main.className).toContain('pb-96'));
+      button('Cancelar').click();
+      await stable();
+      expect(main.className).not.toContain('pb-96');
+    });
+
+    it('desfazer a largada depois de uma passagem avisa o motivo', async () => {
+      const { card, button, session, until } = await setup({ started: false });
+      button('LARGADA').click();
+      await until(() => expect(session.started()).toBe(true));
+      const startToast = TestBed.inject(ToastService).toasts().at(-1)!;
+      card('27').click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('1 voltas'));
+      TestBed.inject(ToastService).runAction(startToast.id);
+      await until(() =>
+        expect(TestBed.inject(ToastService).toasts().at(-1)).toMatchObject({
+          tone: 'warn',
+          message: 'A largada não pode ser desfeita depois da primeira passagem.',
+        }),
+      );
+      expect(session.started()).toBe(true);
     });
 
     it('Desfazer do aviso da largada volta ao botão LARGADA e desabilita os cartões', async () => {

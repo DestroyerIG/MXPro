@@ -69,6 +69,57 @@
     </div>
   </header>
 
+  @if (session.storageError()) {
+    <div class="bg-danger px-4 py-3 font-bold text-on-state sm:px-6" role="alert">
+      Não foi possível salvar no aparelho. Os toques não estão sendo registrados.
+    </div>
+  }
+  @if (session.notReady()) {
+    <div class="bg-danger px-4 py-3 font-bold text-on-state sm:px-6" role="alert">
+      O toque não foi registrado: a bateria ainda não terminou de abrir ou a sessão expirou. Entre de novo e toque outra vez.
+    </div>
+  }
+
+  <!--
+    Faixa de avisos RESERVADA: sempre presente, altura fixa e rolagem própria. Aviso novo aparece aqui
+    dentro; os cartões não mudam de lugar e nada fica por cima deles. (Erros graves, acima, são exceção.)
+  -->
+  <div data-notices class="grid h-24 shrink-0 content-start gap-2 overflow-y-auto px-4 py-2 sm:px-6" aria-label="Avisos">
+    @if (rejectedOpen() && rejected().length) {
+      <section class="border-b-2 border-danger bg-surface px-4 py-3 sm:px-6" aria-label="Lançamentos recusados">
+        <h2 class="font-bold text-danger-text">Recusados pelo servidor (continuam salvos neste aparelho)</h2>
+        <ul class="divide-y divide-line">
+          @for (r of rejected(); track r.id) {
+            <li class="py-1">{{ r.what }}@if (r.number) { do #{{ r.number }}} — {{ r.reason }}</li>
+          }
+        </ul>
+      </section>
+    }
+    @for (e of syncErrors(); track e.heatId) {
+      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-sync-error>
+        O servidor recusou o envio {{ e.scope }} ({{ e.code }}). Os lançamentos continuam salvos neste aparelho.
+      </div>
+    }
+    @for (w of outbox.warnings(); track w.code + w.message) {
+      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ w.message }}</div>
+    }
+    @if (session.finishRulesDiffer()) {
+      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">
+        As categorias desta bateria têm regras de término diferentes
+      </div>
+    }
+    @if (extraStartText()) {
+      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ extraStartText() }}</div>
+    }
+    @for (d of session.duplicates(); track d.eventId) {
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-duplicate>
+        <span>REPETIDO? A passagem do #{{ d.raceNumber }} foi lançada também em outro aparelho.</span>
+        <button uiButton type="button" variant="secondary" size="lg" (click)="undoDuplicate(d.eventId)">Desfazer</button>
+      </div>
+    }
+  
+  </div>
+
   <!-- Aviso de ação armada (penalidade/DSQ): o próximo toque num cartão aplica a ação -->
   @if (armedMessage()) {
     <div
@@ -81,7 +132,7 @@
     </div>
   }
 
-  <main class="grid flex-1 content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+  <main class="grid flex-1 content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]" [class.pb-96]="keypadOpen()">
     <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
       <button uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
         Piloto fora da lista
@@ -122,55 +173,6 @@
       }
     </aside>
   </main>
-
-  <!--
-    Avisos no meio da prova ficam FLUTUANDO perto da barra de ações, com altura máxima e rolagem:
-    um aviso novo nunca empurra os cartões (o dedo estaria apontando para o cartão que sumiu).
-  -->
-  <div data-notices class="fixed bottom-52 left-2 z-30 grid max-h-48 w-[min(30rem,calc(100%-1rem))] gap-2 overflow-y-auto empty:hidden md:bottom-28">
-    @if (session.storageError()) {
-      <div class="bg-danger px-4 py-3 font-bold text-on-state sm:px-6" role="alert">
-        Não foi possível salvar no aparelho. Os toques não estão sendo registrados.
-      </div>
-    }
-    @if (session.notReady()) {
-      <div class="bg-danger px-4 py-3 font-bold text-on-state sm:px-6" role="alert">
-        O toque não foi registrado: a bateria ainda não terminou de abrir ou a sessão expirou. Entre de novo e toque outra vez.
-      </div>
-    }
-    @if (rejectedOpen() && rejected().length) {
-      <section class="border-b-2 border-danger bg-surface px-4 py-3 sm:px-6" aria-label="Lançamentos recusados">
-        <h2 class="font-bold text-danger-text">Recusados pelo servidor (continuam salvos neste aparelho)</h2>
-        <ul class="divide-y divide-line">
-          @for (r of rejected(); track r.id) {
-            <li class="py-1">{{ r.what }}@if (r.number) { do #{{ r.number }}} — {{ r.reason }}</li>
-          }
-        </ul>
-      </section>
-    }
-    @for (e of syncErrors(); track e.heatId) {
-      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-sync-error>
-        O servidor recusou o envio {{ e.scope }} ({{ e.code }}). Os lançamentos continuam salvos neste aparelho.
-      </div>
-    }
-    @for (w of outbox.warnings(); track w.code + w.message) {
-      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ w.message }}</div>
-    }
-    @if (session.finishRulesDiffer()) {
-      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">
-        As categorias desta bateria têm regras de término diferentes
-      </div>
-    }
-    @if (extraStartText()) {
-      <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ extraStartText() }}</div>
-    }
-    @for (d of session.duplicates(); track d.eventId) {
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-duplicate>
-        <span>REPETIDO? A passagem do #{{ d.raceNumber }} foi lançada também em outro aparelho.</span>
-        <button uiButton type="button" variant="secondary" size="lg" (click)="undoDuplicate(d.eventId)">Desfazer</button>
-      </div>
-    }
-  </div>
 
   <!-- Ações. BANDEIRADA fica na ponta oposta, longe das outras, para evitar toque acidental. -->
   <footer class="sticky bottom-0 grid grid-cols-2 gap-3 border-t border-line bg-canvas p-4 sm:px-6 md:grid-cols-4">

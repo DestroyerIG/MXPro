@@ -130,6 +130,8 @@ export class TimingSession {
     recentPasses(this.entries(), this._events(), this.startedAt() ?? 0, RECENT_PASSES),
   );
   readonly finished = computed(() => isFinished(this._events()));
+  /** Há passagem válida? Depois dela a largada não pode mais ser desfeita. */
+  readonly hasLap = computed(() => effectiveTimingEvents(this._events()).some((e) => e.type === 'LAP_PASS'));
   readonly canUndo = computed(() => lastUndoable(this._events()) !== undefined);
   /** Cartão da última passagem válida (destacado em laranja). */
   readonly lastPassKey = computed(() => {
@@ -221,7 +223,7 @@ export class TimingSession {
     const alreadyUndone = this._events().some((e) => e.type === 'UNDO' && e.payload.undoneEventId === eventId);
     if (!target || target.type === 'UNDO' || alreadyUndone || this.undoing.has(eventId)) return undefined;
     // Largada só se desfaz enquanto não há passagem válida: depois, os tempos dependem do horário dela.
-    if (target.type === 'HEAT_START' && effectiveTimingEvents(this._events()).some((e) => e.type === 'LAP_PASS')) return undefined;
+    if (target.type === 'HEAT_START' && this.hasLap()) return undefined;
     this.undoing.add(eventId); // marcado ANTES do await: o segundo toque já enxerga
     try {
       return await this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
