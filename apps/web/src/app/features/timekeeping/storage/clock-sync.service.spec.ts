@@ -57,7 +57,18 @@ describe('ClockSync', () => {
     expect(c2.synced()).toBe(false);
     await c2.load();
     expect(c2.offsetMs()).toBe(7_000);
-    expect(c2.synced()).toBe(true);
+    expect(c2.synced()).toBe(false); // offset restaurado não conta como sincronizado
     expect(Math.abs(c2.now() - (Date.now() + 7_000))).toBeLessThan(50);
+    c2.record(0, 100, 7_050);
+    expect(c2.synced()).toBe(true);
+  });
+
+  it('record com amostras de localNow() dá o offset esperado', () => {
+    const c = TestBed.inject(ClockSync);
+    const sent = c.localNow();
+    const received = sent + 100;
+    c.record(sent, received, sent + 50 + 3_000); // servidor 3 s à frente
+    expect(c.offsetMs()).toBe(3_000);
+    expect(Math.abs(c.now() - (c.localNow() + 3_000))).toBeLessThan(5);
   });
 });

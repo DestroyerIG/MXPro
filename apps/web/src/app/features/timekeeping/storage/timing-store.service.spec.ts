@@ -110,6 +110,17 @@ describe('TimingStore', () => {
     expect((await s.eventsOf(HEAT))[0]).toMatchObject({ registrationId: REG, origin: 'LOCAL', syncState: 'SYNCED' });
   });
 
+  it('putRemote limpa o rejectCode ao marcar um evento rejeitado como SYNCED', async () => {
+    const s = TestBed.inject(TimingStore);
+    const a = ev();
+    await s.add(a);
+    await s.markRejected([{ id: a.id, code: 'INVALID' }]);
+    await s.putRemote([{ ...a, origin: 'REMOTE', syncState: 'SYNCED' }]);
+    const stored = (await s.eventsOf(HEAT))[0];
+    expect(stored.syncState).toBe('SYNCED');
+    expect(stored.rejectCode).toBeUndefined();
+  });
+
   it('savePack / getPack / listPacks e meta', async () => {
     const s = TestBed.inject(TimingStore);
     const pack = { heat: { id: HEAT }, entries: [], categories: [], serverNow: 1 } as unknown as HeatPackDto;

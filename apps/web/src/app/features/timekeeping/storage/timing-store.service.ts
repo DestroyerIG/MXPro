@@ -70,7 +70,7 @@ export class TimingStore {
         if (!current) {
           await this.db.events.add({ ...incoming, origin: 'REMOTE', syncState: 'SYNCED' });
         } else {
-          const patch: Partial<LocalTimingEvent> = { syncState: 'SYNCED' };
+          const patch: Partial<LocalTimingEvent> = { syncState: 'SYNCED', rejectCode: undefined };
           if (current.registrationId === null && incoming.registrationId !== null) {
             patch.registrationId = incoming.registrationId;
           }

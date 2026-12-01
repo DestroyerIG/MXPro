@@ -31,9 +31,18 @@ export class ClockSync {
 
   /** Agora, em ms desde 1970 (inteiro), já corrigido pelo offset. `performance.now()` não pula com ajuste do relógio do sistema. */
   now(): number {
-    return Math.round(performance.timeOrigin + performance.now() + this.offset());
+    return this.localNow() + this.offset();
   }
 
+  /** Relógio local SEM correção (ms inteiros desde 1970). É a base de `record()`. */
+  localNow(): number {
+    return Math.round(performance.timeOrigin + performance.now());
+  }
+
+  /**
+   * `sentAt` e `receivedAt` devem ser valores de `localNow()`. Nunca `now()` (somaria o offset duas
+   * vezes) e nunca `Date.now()` (pode pular com ajuste do relógio do sistema).
+   */
   record(sentAt: number, receivedAt: number, serverNow: number): void {
     const rtt = receivedAt - sentAt;
     if (rtt < 0) return; // relógio andou para trás durante a chamada: amostra inútil
@@ -49,12 +58,14 @@ export class ClockSync {
     return this.lastSave;
   }
 
-  /** Restaura o offset salvo. Vale como "sincronizado" porque é a melhor estimativa que temos. */
+  /**
+   * Restaura só o offset salvo (melhor estimativa até a primeira resposta do servidor). Continua
+   * "não sincronizado": a tela avisa "Relógio não sincronizado" até um `record()` novo.
+   */
   async load(): Promise<void> {
     const saved = await this.store.getMeta<{ offsetMs: number }>('clock');
     if (saved && Number.isFinite(saved.offsetMs)) {
       this.offset.set(saved.offsetMs);
-      this.isSynced.set(true);
     }
   }
 }
