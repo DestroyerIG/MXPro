@@ -8,18 +8,21 @@ import { type RaceConfig, minLapsToClassify } from './config.js';
  * só os horários gravados nos eventos. Regras de negócio: ADR 0003.
  */
 
-export type TimingEventType = 'LAP_PASS' | 'PENALTY' | 'DSQ' | 'UNDO' | 'FINISH_FLAG';
+export type TimingEventType = 'LAP_PASS' | 'PENALTY' | 'DSQ' | 'UNDO' | 'FINISH_FLAG' | 'HEAT_START';
 
 /** Evento de cronometragem como o motor precisa (append-only; correção = novo evento). */
 export interface TimingEventInput {
   /** UUID gerado no aparelho: o mesmo id chegando duas vezes conta uma vez só. */
   id: string;
   type: TimingEventType;
-  /** Inscrição do piloto; null nos eventos da bateria toda (bandeirada). */
+  /**
+   * Inscrição do piloto; null nos eventos da bateria toda (bandeirada, largada) e nos lançamentos
+   * de piloto "fora da lista" ainda não identificado (trazem payload.raceNumber).
+   */
   registrationId: string | null;
   /** Momento do toque, em ms desde 1970. É ele (e não a chegada ao servidor) que ordena tudo. */
   deviceTimestamp: number;
-  payload?: { penaltyMs?: number; undoneEventId?: string };
+  payload?: { penaltyMs?: number; undoneEventId?: string; raceNumber?: string; configVersionIds?: string[] };
 }
 
 /** Piloto na bateria. Uma bateria pode juntar categorias; cada piloto é classificado na sua. */
@@ -98,7 +101,7 @@ export interface HeatResult {
 // ─── Passo 1: eventos que valem ───────────────────────────────────────────────────────────
 
 /** Ordem total e estável: horário do toque; em empate, o id (nunca a ordem de chegada). */
-function byTime(a: TimingEventInput, b: TimingEventInput): number {
+export function byTime(a: TimingEventInput, b: TimingEventInput): number {
   return a.deviceTimestamp - b.deviceTimestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
@@ -106,7 +109,7 @@ function byTime(a: TimingEventInput, b: TimingEventInput): number {
  * Remove duplicados (mesmo id) e o que foi desfeito. Um UNDO não pode ser desfeito: a pista só
  * desfaz lançamentos, e isso mantém o resultado independente da ordem dos UNDO.
  */
-function effectiveEvents(events: readonly TimingEventInput[]): TimingEventInput[] {
+export function effectiveTimingEvents(events: readonly TimingEventInput[]): TimingEventInput[] {
   const unique = new Map<string, TimingEventInput>();
   for (const e of events) if (!unique.has(e.id)) unique.set(e.id, e);
   const all = [...unique.values()];
@@ -197,13 +200,19 @@ function compareRunning(a: HeatRow, b: HeatRow): number {
 export function computeHeatResult(input: HeatResultInput): HeatResult {
   const { config, startedAt, entries } = input;
   const known = new Set(entries.map((e) => e.registrationId));
-  const effective = effectiveEvents(input.events).filter((e) => e.registrationId === null || known.has(e.registrationId));
+  // Sem inscrição só valem os eventos da bateria toda; passagem/penalidade/DSQ de piloto "fora da
+  // lista" (ainda não identificado) fica de fora até ser vinculada a uma inscrição.
+  const effective = effectiveTimingEvents(input.events).filter((e) =>
+    e.registrationId === null ? e.type === 'FINISH_FLAG' || e.type === 'HEAT_START' : known.has(e.registrationId),
+  );
 
   const passesByPilot = new Map<string, TimingEventInput[]>();
   const penaltyMs = new Map<string, number>();
   const disqualified = new Set<string>();
   for (const e of effective) {
     if (!e.registrationId) continue;
+    // Passagem anterior à largada é de antes da prova (volta de apresentação): não é volta nem "ignorada".
+    if (e.type === 'LAP_PASS' && e.deviceTimestamp < startedAt) continue;
     if (e.type === 'LAP_PASS') passesByPilot.set(e.registrationId, [...(passesByPilot.get(e.registrationId) ?? []), e]);
     else if (e.type === 'PENALTY') penaltyMs.set(e.registrationId, (penaltyMs.get(e.registrationId) ?? 0) + Math.max(0, e.payload?.penaltyMs ?? 0));
     else if (e.type === 'DSQ') disqualified.add(e.registrationId);
