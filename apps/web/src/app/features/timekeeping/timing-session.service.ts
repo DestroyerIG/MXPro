@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { type FinishRule, heatStart } from '@mxpro/rules-engine';
+import { type FinishRule, effectiveTimingEvents, heatStart } from '@mxpro/rules-engine';
 import type { HeatPackDto } from '@mxpro/shared';
 import { SessionService } from '../../core/auth/session.service';
 import { ClockSync } from './storage/clock-sync.service';
@@ -184,12 +184,12 @@ export class TimingSession {
    * Piloto que passou mas não está na lista. Se o nº existe na bateria, a passagem vai para ele;
    * senão nasce um cartão provisório (evento sem inscrição, com o nº), que o servidor tenta identificar.
    */
-  recordOffListLap(rawNumber: string): Promise<TimingEvent | undefined> {
+  recordOffListLap(rawNumber: string, at?: number): Promise<TimingEvent | undefined> {
     const raceNumber = rawNumber.trim();
     if (!raceNumber) return Promise.resolve(undefined); // nada digitado: não grava
     const known = this.entries().find((e) => e.raceNumber === raceNumber);
-    if (known) return this.recordLap(known.key);
-    return this.append('LAP_PASS', null, { raceNumber });
+    if (known) return this.appendFor('LAP_PASS', known.key, {}, at);
+    return this.append('LAP_PASS', null, { raceNumber }, at);
   }
 
   applyPenalty(key: string): Promise<TimingEvent | undefined> {
@@ -220,6 +220,8 @@ export class TimingSession {
     const target = this._events().find((e) => e.id === eventId);
     const alreadyUndone = this._events().some((e) => e.type === 'UNDO' && e.payload.undoneEventId === eventId);
     if (!target || target.type === 'UNDO' || alreadyUndone || this.undoing.has(eventId)) return undefined;
+    // Largada só se desfaz enquanto não há passagem válida: depois, os tempos dependem do horário dela.
+    if (target.type === 'HEAT_START' && effectiveTimingEvents(this._events()).some((e) => e.type === 'LAP_PASS')) return undefined;
     this.undoing.add(eventId); // marcado ANTES do await: o segundo toque já enxerga
     try {
       return await this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
@@ -230,6 +232,11 @@ export class TimingSession {
 
   raceNumberOf(key: string | null): string {
     return this.entries().find((e) => e.key === key)?.raceNumber ?? '';
+  }
+
+  /** Horário corrigido de agora: a tela captura no toque e entrega depois (ex.: teclado do fora da lista). */
+  stamp(): number {
+    return this.clock.now();
   }
 
   /** Volta mínima da categoria do piloto; cartão provisório usa a 1ª categoria da bateria. */
@@ -279,10 +286,10 @@ export class TimingSession {
   }
 
   /** Lançamento de um piloto (cartão): no provisório não há inscrição, vai o nº. */
-  private appendFor(type: TimingEventType, key: string, payload: TimingEvent['payload'] = {}) {
+  private appendFor(type: TimingEventType, key: string, payload: TimingEvent['payload'] = {}, at?: number) {
     const entry = this.entries().find((e) => e.key === key);
     if (!entry) return Promise.resolve(undefined);
-    return this.append(type, entry.registrationId, entry.registrationId ? payload : { ...payload, raceNumber: entry.raceNumber });
+    return this.append(type, entry.registrationId, entry.registrationId ? payload : { ...payload, raceNumber: entry.raceNumber }, at);
   }
 
   /**
@@ -295,6 +302,7 @@ export class TimingSession {
     type: TimingEventType,
     registrationId: string | null,
     payload: TimingEvent['payload'] = {},
+    at?: number,
   ): Promise<TimingEvent | undefined> {
     const pack = this.pack();
     const user = this.auth.user();
@@ -307,7 +315,7 @@ export class TimingSession {
       heatId: pack.heat.id,
       registrationId,
       type,
-      deviceTimestamp: this.clock.now(),
+      deviceTimestamp: at ?? this.clock.now(),
       source: 'MANUAL',
       deviceId: this.deviceId,
       createdById: user.id,

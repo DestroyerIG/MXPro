@@ -15,11 +15,11 @@ const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
   selector: 'app-off-list-keypad',
   imports: [Button],
   template: `
-    <div class="fixed inset-0 z-40 grid place-items-end bg-black/60 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Piloto fora da lista">
-      <div class="grid w-full max-w-md gap-3 rounded-t-xl bg-canvas p-4 sm:rounded-xl">
+    <!-- Painel no canto, SEM cortina de tela cheia: os cartões continuam tocáveis enquanto se digita. -->
+    <div class="fixed right-2 bottom-52 z-40 w-[min(20rem,calc(100%-1rem))] md:bottom-28" role="group" aria-label="Piloto fora da lista">
+      <div class="grid gap-2 rounded-xl border-2 border-line-strong bg-canvas p-3 shadow-xl">
         <h2 class="text-xl font-bold">Piloto fora da lista</h2>
-        <p class="text-sm text-ink-2">Digite o número de largada de quem acabou de passar.</p>
-        <output class="block rounded-lg border-2 border-line-strong bg-surface p-3 text-center text-6xl leading-none font-bold" aria-live="polite">#{{ typed() }}</output>
+                <output class="block rounded-lg border-2 border-line-strong bg-surface p-3 text-center text-6xl leading-none font-bold" aria-live="polite">#{{ typed() }}</output>
         <div class="grid grid-cols-3 gap-3">
           @for (d of digits; track d) {
             <button uiButton type="button" size="track" variant="secondary" class="text-3xl" (click)="press(d)">{{ d }}</button>

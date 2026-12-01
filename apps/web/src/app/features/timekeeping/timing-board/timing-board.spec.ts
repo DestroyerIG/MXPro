@@ -476,6 +476,73 @@ describe('TimingBoard (tela de pista)', () => {
     });
   });
 
+  describe('correções da revisão', () => {
+    it('fora da lista: grava o horário do toque em "Piloto fora da lista", não o do "Registrar"', async () => {
+      const { el, button, stable, until, session } = await setup();
+      const clock = TestBed.inject(ClockSync);
+      const openedAround = clock.now();
+      button('Piloto fora da lista').click();
+      await stable();
+      await new Promise((r) => setTimeout(r, 200)); // cronometrista digitando com luva
+      for (const d of '99') {
+        Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === d)!.click();
+      }
+      await stable();
+      const confirmedAt = clock.now();
+      button('Registrar passagem').click();
+      await until(() => expect(session.events().some((e) => e.payload.raceNumber === '99')).toBe(true));
+      const ts = session.events().find((e) => e.payload.raceNumber === '99')!.deviceTimestamp;
+      expect(ts).toBeGreaterThanOrEqual(openedAround);
+      expect(confirmedAt - ts).toBeGreaterThanOrEqual(150);
+    });
+
+    it('teclado aberto não bloqueia os cartões: um toque no cartão ainda registra', async () => {
+      const { el, button, card, stable, until } = await setup();
+      button('Piloto fora da lista').click();
+      await stable();
+      card('27').click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('8 voltas'));
+      expect(el.querySelector('app-off-list-keypad')).not.toBeNull();
+      // sem cortina de tela cheia por cima dos cartões
+      expect(el.querySelector('app-off-list-keypad .inset-0')).toBeNull();
+    });
+
+    it('avisos no meio da prova ficam numa área flutuante: nada entra entre o cabeçalho e os cartões', async () => {
+      const { el, until } = await setup({
+        extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
+      });
+      await until(() => expect(el.querySelector('[data-duplicate]')).not.toBeNull());
+      const notices = el.querySelector('[data-notices]')!;
+      expect(notices.className).toContain('fixed');
+      expect(notices.contains(el.querySelector('[data-duplicate]'))).toBe(true);
+      expect(el.querySelector('header')!.nextElementSibling!.tagName).toBe('MAIN');
+    });
+
+    it('Desfazer do aviso da largada volta ao botão LARGADA e desabilita os cartões', async () => {
+      const { el, card, button, session, until } = await setup({ started: false });
+      button('LARGADA').click();
+      await until(() => expect(session.started()).toBe(true));
+      const toasts = TestBed.inject(ToastService);
+      toasts.runAction(toasts.toasts().at(-1)!.id);
+      await until(() => expect(session.started()).toBe(false));
+      expect(button('LARGADA')).toBeTruthy();
+      expect(el.querySelector('[role="timer"]')).toBeNull();
+      expect(card('27').disabled).toBe(true);
+    });
+
+    it('desfazer a largada depois de uma passagem é recusado', async () => {
+      const { card, button, session, until } = await setup({ started: false });
+      button('LARGADA').click();
+      await until(() => expect(session.started()).toBe(true));
+      const startId = session.events().find((e) => e.type === 'HEAT_START')!.id;
+      card('27').click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('1 voltas'));
+      expect(await session.undo(startId)).toBeUndefined();
+      expect(session.started()).toBe(true);
+      expect(session.events().some((e) => e.type === 'UNDO')).toBe(false);
+    });
+  });
+
   it('bateria sem pacote salvo no aparelho: avisa em pt-BR e oferece voltar para a lista (sem pista)', async () => {
     TestBed.configureTestingModule({
       providers: [

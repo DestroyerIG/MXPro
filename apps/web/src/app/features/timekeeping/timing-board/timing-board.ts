@@ -163,9 +163,17 @@ export class TimingBoard {
     if (event) this.notifyWithUndo('Largada registrada', event);
   }
 
+  /** O horário é o do toque que abriu o teclado (a passagem), não o de "Registrar" (segundos depois). */
+  private keypadOpenedAt = 0;
+
+  protected openKeypad(): void {
+    this.keypadOpenedAt = this.session.stamp();
+    this.keypadOpen.set(true);
+  }
+
   protected async onOffList(raceNumber: string): Promise<void> {
     this.keypadOpen.set(false);
-    await this.session.recordOffListLap(raceNumber);
+    await this.session.recordOffListLap(raceNumber, this.keypadOpenedAt);
   }
 
   protected onEscape(): void {
