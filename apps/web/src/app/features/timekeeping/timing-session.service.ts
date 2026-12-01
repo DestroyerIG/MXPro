@@ -46,12 +46,19 @@ export class TimingSession {
 
   private readonly pack = signal<HeatPackDto | null>(null);
   private deviceId = '';
+  /** Largada em gravação: um segundo toque durante a gravação reaproveita a mesma promessa. */
+  private startInFlight: Promise<TimingEvent | undefined> | null = null;
+  /** Eventos cujo UNDO está sendo gravado (o signal só muda depois do await). */
+  private readonly undoing = new Set<string>();
 
   private readonly _events = signal<readonly TimingEvent[]>([]);
   readonly events = this._events.asReadonly();
   private readonly _storageError = signal(false);
   /** Verdadeiro se o aparelho recusou uma gravação (cota cheia, navegação privada): a tela deve avisar. */
   readonly storageError = this._storageError.asReadonly();
+  private readonly _notReady = signal(false);
+  /** Verdadeiro se um toque chegou sem bateria aberta ou sem usuário e NÃO foi registrado (a tela deve avisar). */
+  readonly notReady = this._notReady.asReadonly();
   /** O relógio já foi alinhado com o servidor nesta sessão? (offset restaurado do disco NÃO conta.) */
   readonly clockSynced = this.clock.synced;
 
@@ -141,10 +148,18 @@ export class TimingSession {
     return 'OK';
   }
 
+  /**
+   * Conceito: checar o signal e depois gravar (await) deixa uma brecha, porque o signal só muda após a
+   * gravação. Um toque duplo passaria na checagem duas vezes. Por isso a largada em andamento fica
+   * guardada e o segundo toque recebe a mesma promessa (um único HEAT_START).
+   */
   start(): Promise<TimingEvent | undefined> {
     if (this.started()) return Promise.resolve(undefined);
+    if (this.startInFlight) return this.startInFlight;
     const configVersionIds = this.pack()?.categories.map((c) => c.configVersionId) ?? [];
-    return this.append('HEAT_START', null, { configVersionIds });
+    const pending = this.append('HEAT_START', null, { configVersionIds }).finally(() => (this.startInFlight = null));
+    this.startInFlight = pending;
+    return pending;
   }
 
   recordLap(key: string): Promise<TimingEvent | undefined> {
@@ -155,7 +170,9 @@ export class TimingSession {
    * Piloto que passou mas não está na lista. Se o nº existe na bateria, a passagem vai para ele;
    * senão nasce um cartão provisório (evento sem inscrição, com o nº), que o servidor tenta identificar.
    */
-  recordOffListLap(raceNumber: string): Promise<TimingEvent | undefined> {
+  recordOffListLap(rawNumber: string): Promise<TimingEvent | undefined> {
+    const raceNumber = rawNumber.trim();
+    if (!raceNumber) return Promise.resolve(undefined); // nada digitado: não grava
     const known = this.entries().find((e) => e.raceNumber === raceNumber);
     if (known) return this.recordLap(known.key);
     return this.append('LAP_PASS', null, { raceNumber });
@@ -173,19 +190,28 @@ export class TimingSession {
     return this.append('FINISH_FLAG', null);
   }
 
-  /** Desfaz a última ação deste aparelho. Devolve o evento desfeito, ou undefined se não havia nada (ou a gravação falhou). */
+  /**
+   * Desfaz a última ação deste aparelho. Devolve o evento desfeito, ou undefined se não havia nada (ou a
+   * gravação falhou). Dois toques seguidos desfazem as DUAS últimas ações (o alvo em gravação já conta como
+   * desfeito), que é o que o cronometrista espera ao tocar duas vezes; nunca dois UNDO do mesmo alvo.
+   */
   async undoLast(): Promise<TimingEvent | undefined> {
-    const target = lastUndoable(this._events());
+    const target = lastUndoable(this._events(), this.undoing);
     if (!target) return undefined;
     return (await this.undo(target.id)) ? target : undefined;
   }
 
   /** Desfaz um evento específico. Gera um UNDO (devolvido); nada é apagado. */
-  undo(eventId: string): Promise<TimingEvent | undefined> {
+  async undo(eventId: string): Promise<TimingEvent | undefined> {
     const target = this._events().find((e) => e.id === eventId);
     const alreadyUndone = this._events().some((e) => e.type === 'UNDO' && e.payload.undoneEventId === eventId);
-    if (!target || target.type === 'UNDO' || alreadyUndone) return Promise.resolve(undefined);
-    return this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
+    if (!target || target.type === 'UNDO' || alreadyUndone || this.undoing.has(eventId)) return undefined;
+    this.undoing.add(eventId); // marcado ANTES do await: o segundo toque já enxerga
+    try {
+      return await this.append('UNDO', target.registrationId, { undoneEventId: eventId, reason: 'Desfeito pelo cronometrista' });
+    } finally {
+      this.undoing.delete(eventId);
+    }
   }
 
   raceNumberOf(key: string | null): string {
@@ -244,7 +270,10 @@ export class TimingSession {
   ): Promise<TimingEvent | undefined> {
     const pack = this.pack();
     const user = this.auth.user();
-    if (!pack || !user) return undefined;
+    if (!pack || !user) {
+      this._notReady.set(true); // nunca perder um toque em silêncio
+      return undefined;
+    }
     const event: TimingEvent = {
       id: crypto.randomUUID(),
       heatId: pack.heat.id,

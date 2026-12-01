@@ -104,7 +104,8 @@ export class TimingBoard {
     const event = mode === 'penalty' ? await this.session.applyPenalty(key) : await this.session.disqualify(key);
     if (!event) return;
     this.notifyWithUndo(
-      mode === 'penalty' ? `Penalidade de ${this.penaltyLabel()} aplicada ao #${number}` : `#${number} desclassificado`,
+      // Valor realmente aplicado (categoria do piloto tocado), não o da 1ª categoria.
+      mode === 'penalty' ? `Penalidade de ${formatPenalty(event.payload.penaltyMs ?? 0)} aplicada ao #${number}` : `#${number} desclassificado`,
       event,
     );
   }

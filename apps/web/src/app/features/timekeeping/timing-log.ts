@@ -88,9 +88,10 @@ export function recentPasses(
  * cronometrista não entram: cada um desfaz o que ele mesmo tocou. A largada só pode ser desfeita
  * enquanto não houver passagem válida (depois dela, os tempos já dependem do horário da largada).
  */
-export function lastUndoable(events: readonly TimingEvent[]): TimingEvent | undefined {
-  const undone = new Set(events.filter((e) => e.type === 'UNDO').map((e) => e.payload.undoneEventId));
-  const hasLap = effective(events).some((e) => e.type === 'LAP_PASS');
+export function lastUndoable(events: readonly TimingEvent[], beingUndone: ReadonlySet<string> = new Set()): TimingEvent | undefined {
+  // `beingUndone`: alvos cujo UNDO ainda está sendo gravado; contam como já desfeitos (toque duplo).
+  const undone = new Set([...events.filter((e) => e.type === 'UNDO').map((e) => e.payload.undoneEventId), ...beingUndone]);
+  const hasLap = effective(events.filter((e) => !beingUndone.has(e.id))).some((e) => e.type === 'LAP_PASS');
   const ordered = [...events].sort((a, b) => a.deviceTimestamp - b.deviceTimestamp || (a.id < b.id ? -1 : 1));
   for (let i = ordered.length - 1; i >= 0; i--) {
     const e = ordered[i];

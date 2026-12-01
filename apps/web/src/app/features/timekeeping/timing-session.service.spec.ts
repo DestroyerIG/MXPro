@@ -242,4 +242,49 @@ describe('TimingSession', () => {
     await session.open(TEST_HEAT_ID);
     expect(session.clockSynced()).toBe(false);
   });
+  it('dois start() seguidos gravam uma única largada e não geram aviso de largada extra', async () => {
+    const { session, store } = await setup();
+    const [a, b] = await Promise.all([session.start(), session.start()]);
+    expect(a).toBeDefined();
+    expect(b?.id).toBe(a!.id); // mesma promessa
+    expect((await store.eventsOf(TEST_HEAT_ID)).filter((e) => e.type === 'HEAT_START')).toHaveLength(1);
+    expect(session.extraStartWarning()).toBeNull();
+  });
+
+  it('dois undoLast() seguidos desfazem as duas últimas ações, sem UNDO duplicado para o mesmo alvo', async () => {
+    const { session, store } = await startedSetup();
+    const first = (await session.recordLap(regId('27')))!;
+    const second = (await session.recordLap(regId('14')))!;
+
+    const [u1, u2] = await Promise.all([session.undoLast(), session.undoLast()]);
+
+    expect([u1?.id, u2?.id]).toEqual([second.id, first.id]);
+    const undos = (await store.eventsOf(TEST_HEAT_ID)).filter((e) => e.type === 'UNDO').map((e) => e.payload.undoneEventId);
+    expect(undos.sort()).toEqual([first.id, second.id].sort());
+  });
+
+  it('dois undo(id) do mesmo evento seguidos gravam um só UNDO', async () => {
+    const { session, store } = await startedSetup();
+    const lap = (await session.recordLap(regId('27')))!;
+    await Promise.all([session.undo(lap.id), session.undo(lap.id)]);
+    expect((await store.eventsOf(TEST_HEAT_ID)).filter((e) => e.type === 'UNDO')).toHaveLength(1);
+  });
+
+  it('toque sem bateria aberta não grava e liga o aviso notReady (nunca perde em silêncio)', async () => {
+    TestBed.configureTestingModule({ providers: [TimingSession, provideRouter([]), provideTestHttp()] });
+    await signInAs('TIMEKEEPER');
+    const session = TestBed.inject(TimingSession); // sem open()
+    expect(session.notReady()).toBe(false);
+    expect(await session.recordOffListLap('77')).toBeUndefined();
+    expect(session.notReady()).toBe(true);
+  });
+
+  it('recordOffListLap apara o número e rejeita vazio sem gravar', async () => {
+    const { session, store } = await startedSetup();
+    const before = (await store.eventsOf(TEST_HEAT_ID)).length;
+    expect(await session.recordOffListLap('   ')).toBeUndefined();
+    expect(await session.recordOffListLap('')).toBeUndefined();
+    expect((await store.eventsOf(TEST_HEAT_ID)).length).toBe(before);
+    expect((await session.recordOffListLap(' 77 '))!.payload.raceNumber).toBe('77');
+  });
 });
