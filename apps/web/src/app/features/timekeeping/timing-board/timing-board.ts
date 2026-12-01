@@ -14,6 +14,7 @@ import {
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { AppUpdate } from '../../../core/pwa/app-update.service';
 import { formatCountdown, formatPenalty, msToDisplay } from '../../../shared/format/race-time';
 import { Button } from '../../../shared/ui/button/button';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
@@ -68,6 +69,8 @@ export class TimingBoard {
   private readonly connectivity = inject(ConnectivityService);
   private readonly toasts = inject(ToastService);
   private readonly auth = inject(SessionService);
+  /** Versão nova do app baixada: só avisa; quem atualiza é o cronometrista, entre baterias. */
+  protected readonly appUpdate = inject(AppUpdate);
   private readonly heatId = inject(ActivatedRoute).snapshot.paramMap.get('heatId');
 
   protected readonly isDev = isDevMode();

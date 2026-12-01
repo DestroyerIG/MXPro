@@ -1,6 +1,13 @@
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
-import { type ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
+import {
+  type ApplicationConfig,
+  inject,
+  isDevMode,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
 import { BrandingService } from './core/branding/branding.service';
@@ -20,6 +27,14 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       inject(ThemeService);
       void inject(BrandingService).refresh();
+    }),
+    // Service worker (PWA): guarda o app no aparelho para a tela de pista abrir SEM internet.
+    // Só no build de produção (`ng serve` recompila a cada mudança e o cache atrapalharia).
+    // registerWhenStable:30000 registra depois que a tela abriu (ou em 30 s), sem disputar a rede
+    // com o primeiro carregamento. Os dados offline NÃO vêm do cache dele, e sim do IndexedDB (Dexie).
+    provideServiceWorker('ngsw-worker.js', {
+      enabled: !isDevMode(),
+      registrationStrategy: 'registerWhenStable:30000',
     }),
   ],
 };

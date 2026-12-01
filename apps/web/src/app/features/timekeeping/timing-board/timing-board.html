@@ -141,6 +141,12 @@
         @if (extraStartText()) {
           <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ extraStartText() }}</div>
         }
+        @if (appUpdate.updateAvailable()) {
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-info-strong px-4 py-3 font-bold text-on-state sm:px-6" role="status" data-app-update>
+            <span>Nova versão disponível — atualize entre baterias</span>
+            <button uiButton type="button" variant="secondary" size="lg" (click)="appUpdate.apply()">Atualizar</button>
+          </div>
+        }
         @for (d of session.duplicates(); track d.eventId) {
           <div class="flex flex-wrap items-center justify-between gap-3 bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-duplicate>
             <span>REPETIDO? A passagem do #{{ d.raceNumber }} foi lançada também em outro aparelho.</span>

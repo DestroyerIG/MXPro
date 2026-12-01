@@ -1,11 +1,12 @@
 import { HttpTestingController } from '@angular/common/http/testing';
-import type { WritableSignal } from '@angular/core';
+import { type WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import Dexie from 'dexie';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
 import { LOGOUT_URL } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { AppUpdate } from '../../../core/pwa/app-update.service';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { ClockSync } from '../storage/clock-sync.service';
 import { TIMING_DB_NAME } from '../storage/timing-db';
@@ -341,6 +342,25 @@ describe('TimingBoard (tela de pista)', () => {
   });
 
   describe('avisos do cabeçalho', () => {
+    it('versão nova do app: aviso na faixa de avisos com "Atualizar"; nunca recarrega sozinha', async () => {
+      const updateAvailable = signal(false);
+      const apply = vi.fn(async () => undefined);
+      TestBed.overrideProvider(AppUpdate, { useValue: { updateAvailable, apply } });
+      const { el, button, stable, until } = await setup();
+      expect(el.textContent).not.toContain('Nova versão disponível');
+
+      updateAvailable.set(true);
+      await until(() => expect(el.querySelector('[data-app-update]')).not.toBeNull());
+      const notice = el.querySelector('[data-app-update]')!;
+      expect(notice.textContent).toContain('Nova versão disponível — atualize entre baterias');
+      expect(el.querySelector('[data-notices]')!.contains(notice)).toBe(true); // faixa fixa: cartões não mexem
+      expect(apply).not.toHaveBeenCalled();
+
+      button('Atualizar').click();
+      await stable();
+      expect(apply).toHaveBeenCalledTimes(1);
+    });
+
     it('Relógio não sincronizado enquanto o servidor não respondeu', async () => {
       const { el, until } = await setup();
       await until(() => expect(el.querySelector('header')?.textContent).toContain('Relógio não sincronizado'));
