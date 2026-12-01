@@ -56,9 +56,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 | **Piloto** | Inscrição, pagamento via Pix, resultados, histórico e pontuação do campeonato |
 | **Público e equipes** | Classificação ao vivo no celular ou no telão, sem login |
 
-> **Estado atual:** fundação (API, banco, login por perfil, CI) e cadastro de **eventos, categorias e baterias**
-> prontos, com o painel do evento mostrando dados reais. Cronometragem e telão ainda usam dados fictícios.
-> Cronometragem offline real e resultados ao vivo são as próximas fases (veja o [roadmap](#roadmap)).
+> **Estado atual:** fundação (API, banco, login por perfil, CI), eventos, regras do motocross, inscrição com Pix e
+> **cronometragem offline real** prontas. O telão ainda usa dados fictícios: resultados ao vivo são a próxima fase
+> (veja o [roadmap](#roadmap)).
 
 ## Telas
 
@@ -115,12 +115,25 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   alguém pagou depois de gerado e sinaliza quem está sem vistoria; bateria com grid em dia aparece como "Pronta"
   no painel.
 - **Login por perfil:** cada perfil cai na sua área; sessão em cookie httpOnly; a cronometragem abre offline.
-- **Cronometragem para tablet** (dados fictícios até a fase 5):
-  - um toque no cartão registra uma passagem;
-  - penalidade e desclassificação "armam" o próximo toque;
-  - **Desfazer** no lugar de diálogos de confirmação;
-  - bandeirada;
-  - indicador **OFFLINE** com contador de pendentes e sincronização em lotes ao reconectar.
+- **Cronometragem offline** ([ADR 0006](docs/decisions/0006-cronometragem-offline.md)):
+  - lista de baterias do cronometrista; ao abrir com internet, o tablet **baixa cada bateria para uso offline**
+    (pilotos do grid e regras). Bateria sem grid aparece como "grid pendente" e não abre;
+  - **LARGADA** na própria tela de pista. Se dois aparelhos derem a largada, vale a mais cedo e a tela avisa a
+    diferença;
+  - um toque no cartão registra uma passagem; penalidade e desclassificação "armam" o próximo toque; **Desfazer**
+    no lugar de diálogos de confirmação; bandeirada;
+  - **piloto fora da lista**: teclado numérico grande e cartão provisório. A API vincula ao piloto se o número
+    correr a bateria; senão, a passagem fica "não identificada" (nunca é recusada);
+  - cada toque é **gravado no aparelho (IndexedDB) antes de aparecer na tela** e sobe para a API em lotes, sem
+    duplicar, quando houver conexão. Recarregar a página offline volta para a mesma bateria com tudo intacto;
+  - cabeçalho com **OFFLINE - N pendentes**, "Relógio não sincronizado", recusados pelo servidor com o motivo e
+    lançamentos aguardando o autor entrar de novo. Cada lançamento sobe sempre em nome de quem tocou;
+  - dois cronometristas na mesma bateria veem as passagens um do outro; passagem repetida entre aparelhos é
+    sinalizada com "REPETIDO?" e Desfazer;
+  - largada e bandeirada mudam o status da bateria (`IN_PROGRESS` / `FINISHED`), sempre com registro na auditoria.
+- **App instalável que abre sem internet:** service worker do Angular guarda o app inteiro no aparelho (inclusive a
+  cronometragem). Versão nova aparece como aviso na tela de pista ("atualize entre baterias") e o app nunca
+  recarrega sozinho. Ícones e cores do manifesto são provisórios até a identidade visual do contratante.
 - **Telão ao vivo** (dados fictícios até a fase 6):
   - classificação com posição, voltas, melhor volta e diferença para o líder (ou "+N voltas");
   - paginação automática para baterias grandes e tipografia proporcional à tela;
@@ -254,7 +267,8 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/<área>` | Cronometragem, Resultados, Campeonato, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
 | `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" | Piloto |
-| `/cronometragem` | Tela de pista para tablet/celular | Cronometrista / organizador |
+| `/cronometragem` | Baterias para cronometrar: baixa cada uma para uso offline ("Pronta para offline", "grid pendente"); offline, mostra só as já baixadas | Cronometrista / organizador |
+| `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo/telao` | Classificação ao vivo em modo telão | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
@@ -296,6 +310,10 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET`/`POST /api/events/:id/heats/:heatId/grid` | Grid de largada: ver (com "desatualizado" e quem ficou de fora) e gerar de novo antes da largada; cada geração vai para a auditoria — organizador e secretaria |
 | `PATCH …/registrations/:registrationId/race-number` | Troca do nº de largada com motivo obrigatório; vai para a auditoria (antes, depois, quem, quando) — organizador e secretaria |
 | `POST /api/payments/mercadopago/webhook` | Aviso do Mercado Pago (tópico `order`), sem login: confere a assinatura `x-signature`, grava o aviso uma vez e aplica o estado **consultado** no Mercado Pago (Pix pago confirma a inscrição; vencido libera a vaga) |
+| `GET /api/timekeeping/heats` | Baterias que o cronometrista pode abrir (eventos publicados, de hoje em diante), com status e se o grid está pronto — cronometrista e organizador |
+| `GET /api/timekeeping/heats/:heatId` | Pacote offline da bateria: pilotos do grid (nº, nome, inscrição, categoria), regras vigentes de cada categoria e `serverNow`. Sem grid → `409 GRID_PENDING` — cronometrista e organizador |
+| `POST /api/timekeeping/heats/:heatId/events` | Lote de até 200 lançamentos, idempotente pelo `id` gerado no aparelho. Responde aceitos, recusados (com código) e avisos; atualiza o status da bateria com auditoria. Limite por sessão — cronometrista e organizador |
+| `GET /api/timekeeping/heats/:heatId/events?since=` | Lançamentos da bateria recebidos depois do cursor, para mesclar aparelhos — cronometrista e organizador |
 | `GET /api/payments/mercadopago/callback` | Retorno do Mercado Pago (navegação do navegador): confere o `state`, troca o código pelos tokens e volta para `/painel/financeiro?mercadopago=<resultado>` |
 
 Autenticação por sessão em cookie `httpOnly` com senha **argon2id**, autorização por perfil no back-end e proteção
@@ -309,7 +327,8 @@ reiniciar.
 Todo erro da API segue o formato `{ code, message, details? }`, com mensagens em português.
 
 > Na tela de cronometragem, em modo de desenvolvimento, a opção **"Simular queda de internet"** permite testar o
-> fluxo offline sem desligar a rede.
+> fluxo offline sem desligar a rede. O service worker só existe no build de produção: para testar o app abrindo
+> sem internet, siga o [roteiro de teste offline](#roteiro-de-teste-offline-manual).
 
 ## Estrutura do repositório
 
@@ -321,11 +340,11 @@ MXPro/
 │     └─ src/
 │        ├─ styles/tokens.css   # design tokens (claro, escuro e telão)
 │        └─ app/
-│           ├─ core/            # serviços singleton: marca, tema, sessão, conectividade
+│           ├─ core/            # serviços singleton: marca, tema, sessão, conectividade, versão nova do app (PWA)
 │           ├─ shared/          # componentes de UI, formatação de tempo/data, logo
 │           └─ features/        # uma pasta por área, cada uma com rotas lazy
 │              ├─ organizer/    #   painel do organizador
-│              ├─ timekeeping/  #   cronometragem (log de eventos + derivações puras)
+│              ├─ timekeeping/  #   cronometragem offline (IndexedDB/Dexie, sincronização, tela de pista)
 │              ├─ live/         #   resultado ao vivo / telão
 │              └─ design-system/#   catálogo de componentes
 ├─ packages/
@@ -367,6 +386,32 @@ pnpm test        # a API precisa do Postgres: pnpm db:up
 pnpm build
 ```
 
+### Roteiro de teste offline (manual)
+
+Simula uma bateria inteira com a internet cortada, no **build de produção** (é onde o service worker existe).
+Executado na fase 5 no Chrome: 16 lançamentos, recarga offline no meio, 16 linhas no banco e bateria `FINISHED`.
+
+1. Banco com seed (`pnpm db:up && pnpm db:migrate && pnpm db:seed`) e a API no ar (`pnpm dev:api`).
+2. Como organizador ou secretaria, gere o grid de uma bateria da Etapa 2 (`/painel/eventos/:id/baterias/:heatId/grid`).
+3. `pnpm --filter web exec ng build` e sirva `apps/web/dist/web/browser` em `http://localhost:4200`, com fallback
+   para `index.html` e `/api` encaminhado para `http://127.0.0.1:3000` (mesma origem, como em produção).
+4. Entre como `cronometrista@mxpro.test` e abra `/cronometragem` **com internet**. Espere a bateria aparecer como
+   "Pronta para offline". No DevTools (Application → Service Workers), confira que o service worker está ativo.
+5. DevTools → Network → **Offline**. **Recarregue** a página: a lista abre (vinda do service worker) com a bateria
+   baixada.
+6. Abra a bateria e faça: **LARGADA**, 5 passagens, **Penalidade** + toque num piloto, **Desclassificar** + toque
+   noutro, **Desfazer última**, **Piloto fora da lista** com um número que não está no grid.
+7. **Recarregue no meio da prova** (ainda offline): a tela volta na mesma bateria, sem ir para o login, com os
+   mesmos pendentes.
+8. Mais 5 passagens e **BANDEIRADA**. O cabeçalho mostra `OFFLINE - 16 pendentes`.
+9. Volte para **Online**. Em poucos segundos o cabeçalho mostra `ONLINE - tudo enviado`.
+10. Confira no banco: uma linha por lançamento (sem duplicata) e a bateria encerrada.
+
+    ```sql
+    select type, count(*), count(distinct id) from timing_events where heat_id = '<heatId>' group by type;
+    select status from heats where id = '<heatId>';   -- FINISHED
+    ```
+
 ## Roadmap
 
 - [x] **Front-end, primeira fatia:** app Angular, design system, painel do organizador, painel do evento,
@@ -379,7 +424,10 @@ pnpm build
 - [x] **Inscrição + Pix (Mercado Pago):** ~~modelo de dados~~ ✓ • ~~conexão da conta (OAuth)~~ ✓ • ~~cobrança Pix e
       webhook~~ ✓ • ~~API de inscrição~~ ✓ • ~~formulário público e pagamento~~ ✓ • ~~lista de inscritos, check-in e vistoria~~ ✓ • ~~grid de largada~~ ✓.
       Regras decididas nos ADRs [0004](docs/decisions/0004-inscricoes-e-pix.md) e [0005](docs/decisions/0005-mercado-pago-oauth.md)
-- [ ] **Cronometragem offline real:** fila no IndexedDB, service worker, sincronização idempotente, auditoria
+- [x] **Cronometragem offline real:** ~~eventos append-only no banco e API de envio/leitura~~ ✓ • ~~largada na pista~~ ✓ •
+      ~~fila no IndexedDB e sincronização idempotente~~ ✓ • ~~relógio ancorado ao servidor~~ ✓ • ~~lista de baterias
+      offline~~ ✓ • ~~mescla de aparelhos e duplicatas~~ ✓ • ~~app instalável (service worker)~~ ✓ • ~~auditoria~~ ✓.
+      Regras decididas no [ADR 0006](docs/decisions/0006-cronometragem-offline.md)
 - [ ] **Resultados ao vivo:** WebSocket, página pública para celular, resultado oficial em PDF e planilha
 - [ ] **Campeonato e área do piloto:** pontuação por etapa, descarte, perfil e histórico
 - [ ] **Demais modalidades:** Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
@@ -402,6 +450,8 @@ pnpm build
 - [`docs/design/direcao-visual.md`](docs/design/direcao-visual.md): paleta, tipografia, espaçamentos, estados e
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
+- [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) à cronometragem
+  offline (0006).
 
 ## Licença
 
