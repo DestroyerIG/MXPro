@@ -133,6 +133,17 @@ describe('LoginPage (/entrar)', () => {
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('Sem conexão com o servidor');
   });
 
+  it('sem conexão com o service worker ativo (504 sem corpo): também "Sem conexão com o servidor"', async () => {
+    const { harness, root, email, password, type, send } = await open();
+    await type(email, 'organizador@mxpro.test');
+    await type(password, 'x');
+    await send();
+    http.expectOne(LOGIN_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+    await settle();
+    await harness.fixture.whenStable();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Sem conexão com o servidor');
+  });
+
   it('botão Mostrar revela a senha (útil no celular, com luva)', async () => {
     const { harness, root, password } = await open();
     const toggle = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Mostrar')!;
