@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TIMING_BATCH_MAX, sameRaceNumber, timingBatchSchema, timingEventSchema } from './timing.js';
+import { sameRaceNumber } from './race-number.js';
+import { TIMING_BATCH_MAX, timingBatchSchema, timingEventSchema } from './timing.js';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
