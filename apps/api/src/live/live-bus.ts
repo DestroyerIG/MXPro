@@ -43,6 +43,8 @@ export interface LiveHub {
   /** true quando já há `maxConnections` streams abertos. */
   isFull(): boolean;
   connections(): number;
+  /** Quantas baterias têm versão guardada (só baterias públicas existentes). */
+  trackedHeats(): number;
   close(): void;
 }
 
@@ -74,10 +76,14 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
 
   const getHeat = (heatId: string) =>
     heatCache.get(heatId, async () => {
-      const version = (versions.get(heatId) ?? 0) + 1;
+      const previous = versions.get(heatId);
+      const version = (previous ?? 0) + 1;
       versions.set(heatId, version);
       const dto = await computeLiveHeat(db, heatId, version, now(), log);
       if (dto) heatEvent.set(heatId, dto.heat.eventId);
+      // O id vem da URL pública: bateria inexistente/não pública não pode deixar entrada para sempre.
+      // Só apaga se foi a 1ª vez (bateria que já teve versão mantém a numeração crescente).
+      else if (previous === undefined && versions.get(heatId) === version) versions.delete(heatId);
       return dto;
     });
 
@@ -180,6 +186,7 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
     },
     isFull: () => total >= maxConnections,
     connections: () => total,
+    trackedHeats: () => versions.size,
     close() {
       closed = true;
       for (const t of timers.values()) clearTimeout(t);

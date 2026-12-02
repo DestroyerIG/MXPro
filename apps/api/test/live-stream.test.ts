@@ -277,6 +277,18 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(JSON.parse(second.body).code).toBe('LIVE_BUSY');
   });
 
+  it('bateria inexistente não deixa versão guardada (entrada pública não cresce memória)', async () => {
+    const a = await start();
+    const s = await setup();
+    const h1 = await s.heat('Bateria 1');
+    const res = await a.inject({ method: 'GET', url: `/api/public/live/heats/${uuid()}` });
+    expect(res.statusCode).toBe(404);
+    expect(a.live.trackedHeats()).toBe(0);
+    // Bateria real continua numerada.
+    expect((await a.inject({ method: 'GET', url: `/api/public/live/heats/${h1.id}` })).json().version).toBe(1);
+    expect(a.live.trackedHeats()).toBe(1);
+  });
+
   it('fechar o cliente remove o assinante (o contador volta a 0)', async () => {
     const a = await start();
     const s = await setup();
