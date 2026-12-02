@@ -116,6 +116,27 @@ describe('ClockSync', () => {
       expect(c.synced()).toBe(true);
     });
 
+    it('relógio do sistema atrasado 10 s (NTP/NITZ): não reancora, now() segue contínuo e só anda para a frente', () => {
+      const c = TestBed.inject(ClockSync);
+      const sent = c.localNow();
+      c.record(sent, sent + 100, sent + 50 + 3_000); // servidor 3 s à frente
+      mono += 1_000;
+      wall += 1_000;
+      const before = c.now();
+      expect(before).toBe(wall + 3_000);
+
+      wall -= 10_000; // o relógio do aparelho foi ajustado para trás; o monotônico não mexe
+      const seen = [before];
+      for (let i = 0; i < 5; i++) {
+        mono += 200;
+        wall += 200;
+        seen.push(c.now());
+      }
+      expect(seen).toEqual([before, before + 200, before + 400, before + 600, before + 800, before + 1_000]);
+      expect(c.synced()).toBe(true); // o offset continua valendo: nada mudou no relógio que usamos
+      expect(c.offsetMs()).toBe(3_000);
+    });
+
     it('diferença pequena (< 1 s) entre os relógios não reancora', () => {
       const c = TestBed.inject(ClockSync);
       const start = c.localNow();

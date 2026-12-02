@@ -7,7 +7,7 @@ interface Sample {
 }
 
 const WINDOW = 5;
-/** Diferença entre o relógio monotônico e o do sistema acima disso = o aparelho dormiu (ou o relógio foi mudado). */
+/** Relógio do sistema À FRENTE do monotônico acima disso = o aparelho dormiu (ou o relógio foi adiantado). */
 const DRIFT_LIMIT_MS = 1_000;
 
 /**
@@ -38,6 +38,10 @@ export class ClockSync {
    * sem reancorar, os toques depois de acordar sairiam com horário de minutos atrás. Ao reancorar, o offset
    * continua (vale para o sono), mas as amostras antigas saem e o relógio volta a "não sincronizado" até a
    * próxima resposta do servidor (se foi o relógio do sistema que mudou, a próxima amostra corrige).
+   * Só reancora para a FRENTE. Relógio do sistema ATRÁS da base monotônica nunca é sono (o monotônico não
+   * adianta sozinho): é um ajuste NTP/NITZ para trás, e reancorar faria os horários voltarem no tempo. Então
+   * mantemos a base, contínua e crescente. Limite aceito: um ajuste para a frente não se distingue do sono
+   * e reancora igual (horários saltam para a frente até a próxima amostra do servidor corrigir).
    */
   private anchor = { wall: Date.now(), mono: performance.now() };
   /** Valor de `localNow()` na última reancoragem: chamada enviada antes disso atravessou o sono. */
@@ -53,7 +57,7 @@ export class ClockSync {
     const mono = performance.now();
     const wall = Date.now();
     const local = this.anchor.wall + (mono - this.anchor.mono);
-    if (Math.abs(wall - local) <= DRIFT_LIMIT_MS) return Math.round(local);
+    if (wall - local <= DRIFT_LIMIT_MS) return Math.round(local); // inclui o relógio do sistema atrasado
     this.anchor = { wall, mono };
     this.reanchoredAt = wall;
     this.samples = [];
