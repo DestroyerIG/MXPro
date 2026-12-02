@@ -3,8 +3,12 @@ import { MOTOCROSS_TEMPLATE, type TimingEventInput } from '@mxpro/rules-engine';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AppDeps } from '../src/app.ts';
 import type * as liveHeatService from '../src/live/live-heat.service.ts';
-import { createLiveHub } from '../src/live/live-bus.ts';
+import { EventEmitter } from 'node:events';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { LiveEventDto, LiveHeatDto } from '@mxpro/shared';
+import { type LiveHub, type LiveSend, createLiveHub } from '../src/live/live-bus.ts';
 import { computeLiveHeat } from '../src/live/live-heat.service.ts';
+import { streamLiveEvent } from '../src/live/live-stream.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Stream SSE do ao vivo (fase 6a, spec §5.3): estado ao conectar, empurrão a cada lote, coalescência, ping e limites. */
@@ -213,6 +217,25 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(heat.data.version).toBeGreaterThanOrEqual(now.getTime()); // semeada pelo relógio
   });
 
+  it('ao conectar manda event: on-air com a bateria no ar (quem reconecta recupera a troca perdida)', async () => {
+    await start();
+    const s = await setup();
+    const h1 = await s.heat('Bateria 1');
+    await s.startHeat(h1.id, T0);
+    const stream = await openStream(s.streamUrl);
+    const onAir = await stream.waitFor((m) => m.event === 'on-air');
+    expect(onAir.data).toEqual({ heatId: h1.id });
+  });
+
+  it('ao conectar sem bateria no ar manda event: on-air com heatId null', async () => {
+    await start();
+    const s = await setup();
+    const stream = await openStream(s.streamUrl);
+    const onAir = await stream.waitFor((m) => m.event === 'on-air');
+    expect(onAir.data).toEqual({ heatId: null });
+    expect(stream.messages.some((m) => m.event === 'heat')).toBe(false);
+  });
+
   it('depois de um lote da pista chega um event: heat com versão maior e a volta nova', async () => {
     await start();
     const s = await setup();
@@ -223,8 +246,9 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(lapsOf(initial, '14')).toBe(0);
 
     await s.post(h1.id, [s.event(h1.id, 'LAP_PASS', T0 + 60_000, s.a.id)]);
-    const next = await stream.waitFor((m) => m.event === 'heat' && m.data.version > initial.version);
-    expect(lapsOf(next.data, '14')).toBe(1);
+    // O recálculo da largada pode chegar repetido logo depois de conectar (foto + push); a volta vem numa versão maior.
+    const next = await stream.waitFor((m) => m.event === 'heat' && lapsOf(m.data, '14') === 1);
+    expect(next.data.version).toBeGreaterThan(initial.version);
     expect(next.data.categories[0].rows[0]).toMatchObject({ raceNumber: '14', laps: 1, lastLapMs: 60_000 });
   });
 
@@ -266,7 +290,7 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     await stream.waitFor((m) => m.event === 'heat' && m.data.heat.id === h1.id);
 
     await s.startHeat(h2.id, T0 + 3_600_000);
-    const onAir = await stream.waitFor((m) => m.event === 'on-air');
+    const onAir = await stream.waitFor((m) => m.event === 'on-air' && m.data.heatId !== h1.id);
     expect(onAir.data).toEqual({ heatId: h2.id });
   });
 
@@ -327,5 +351,100 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     const stream = await openStream(s.streamUrl);
     expect(stream.status).toBe(404);
     expect(JSON.parse(stream.body).code).toBe('EVENT_NOT_FOUND');
+  });
+});
+
+/**
+ * Ordem do conectar com um hub falso: assina ANTES de tirar a foto, senão uma troca de bateria publicada entre a
+ * foto e a inscrição se perderia; e um `on-air` ao vivo que chega durante a foto não é sobrescrito pela foto velha.
+ */
+describe('streamLiveEvent: assina antes da foto', () => {
+  const eventDto = (onAirHeatId: string | null) => ({ id: 'ev', onAirHeatId }) as LiveEventDto;
+  const heatDto = (id: string) => ({ heat: { id }, version: 1 }) as LiveHeatDto;
+
+  function fakeConnection() {
+    const raw = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      writableEnded: false,
+      writableLength: 0,
+      socket: { destroyed: false },
+      chunks: [] as string[],
+      writeHead: () => undefined,
+      write(chunk: string) {
+        raw.chunks.push(chunk);
+        return true;
+      },
+      end: () => {
+        raw.writableEnded = true;
+      },
+      destroy: () => undefined,
+    });
+    const reply = { raw, hijack: () => undefined, getHeaders: () => ({}) } as unknown as FastifyReply;
+    const request = { raw: new EventEmitter() } as unknown as FastifyRequest;
+    /** "nome json" de cada mensagem SSE escrita (sem o `retry`). */
+    const events = () =>
+      raw.chunks
+        .filter((c) => c.startsWith('event: '))
+        .map((c) => {
+          const [event = '', data = ''] = c.split('\n');
+          return `${event.slice(7)} ${data.slice(6)}`;
+        });
+    return { raw, reply, request, events };
+  }
+
+  function fakeHub(over: Partial<LiveHub> & { onSubscribe?: (send: LiveSend) => void }): { hub: LiveHub; calls: string[] } {
+    const calls: string[] = [];
+    const hub: LiveHub = {
+      pingMs: 60_000,
+      notifyHeatChanged: () => undefined,
+      getDay: async () => null,
+      isFull: () => false,
+      connections: () => 0,
+      trackedHeats: () => 0,
+      close: () => undefined,
+      ...over,
+      getEvent: async (id) => {
+        calls.push('getEvent');
+        return over.getEvent ? over.getEvent(id) : eventDto('h1');
+      },
+      getHeat: async (id) => {
+        calls.push('getHeat');
+        return over.getHeat ? over.getHeat(id) : heatDto(id);
+      },
+      subscribe: (_eventId, send) => {
+        calls.push('subscribe');
+        over.onSubscribe?.(send);
+        return () => undefined;
+      },
+    };
+    return { hub, calls };
+  }
+
+  it('a foto (evento e bateria no ar) é tirada depois de assinar', async () => {
+    const { hub, calls } = fakeHub({});
+    const c = fakeConnection();
+    await streamLiveEvent(hub, 'ev', c.request, c.reply);
+    const subscribed = calls.indexOf('subscribe');
+    expect(subscribed).toBeGreaterThanOrEqual(0);
+    expect(calls.lastIndexOf('getEvent')).toBeGreaterThan(subscribed);
+    expect(calls.lastIndexOf('getHeat')).toBeGreaterThan(subscribed);
+    expect(c.events()).toEqual(['on-air {"heatId":"h1"}', 'heat {"heat":{"id":"h1"},"version":1}']);
+    c.raw.emit('close');
+  });
+
+  it('um on-air ao vivo que chega durante a foto não é sobrescrito pela foto velha', async () => {
+    let send: LiveSend = () => undefined;
+    const { hub } = fakeHub({
+      onSubscribe: (s) => (send = s),
+      getHeat: async (id) => {
+        send('on-air', { heatId: 'h2' }); // a troca chega enquanto a foto é tirada
+        return heatDto(id);
+      },
+    });
+    const c = fakeConnection();
+    await streamLiveEvent(hub, 'ev', c.request, c.reply);
+    const onAirs = c.events().filter((e) => e.startsWith('on-air'));
+    expect(onAirs).toEqual(['on-air {"heatId":"h2"}']);
+    c.raw.emit('close');
   });
 });

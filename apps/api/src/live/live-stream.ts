@@ -20,10 +20,8 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
  * fecha a resposta quando o handler devolve; com hijack assumimos o `reply.raw` (o `http.ServerResponse` do Node).
  */
 export async function streamLiveEvent(hub: LiveHub, eventId: string, request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const event = await hub.getEvent(eventId);
-  if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
-  const onAir = event.onAirHeatId ? await hub.getHeat(event.onAirHeatId) : null;
-  // Conferido depois dos awaits e antes de assinar (sem await no meio): o teto não estoura por corrida.
+  if (!(await hub.getEvent(eventId))) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  // Conferido depois do await e antes de assinar (sem await no meio): o teto não estoura por corrida.
   if (hub.isFull()) throw new AppError(503, 'LIVE_BUSY', 'Muita gente acompanhando agora. Tente de novo em instantes.');
 
   reply.hijack();
@@ -50,7 +48,16 @@ export async function streamLiveEvent(hub: LiveHub, eventId: string, request: Fa
     if (raw.writableLength > MAX_BUFFERED_BYTES) cleanup();
   };
 
-  const unsubscribe = hub.subscribe(eventId, (name, data) => write(sseMessage(name, data)), () => cleanup());
+  /** Um `on-air` ao vivo chegou antes da foto: ele é mais novo, então a foto não manda o dela. */
+  let liveOnAirSent = false;
+  const unsubscribe = hub.subscribe(
+    eventId,
+    (name, data) => {
+      if (name === 'on-air') liveOnAirSent = true;
+      write(sseMessage(name, data));
+    },
+    () => cleanup(),
+  );
   // Ping como evento nomeado, e não como comentário SSE (`: ping`): o `EventSource` não entrega comentários,
   // e o front precisa ver o ping para saber que a conexão está viva entre baterias (senão mostra "Sem conexão").
   const ping = setInterval(() => write(sseMessage('ping', {})), hub.pingMs);
@@ -67,5 +74,17 @@ export async function streamLiveEvent(hub: LiveHub, eventId: string, request: Fa
   raw.on('close', cleanup);
 
   write('retry: 3000\n\n');
-  if (onAir) write(sseMessage('heat', onAir));
+  // Foto do estado DEPOIS de assinar: uma troca publicada no meio já chegou pela inscrição, então nunca se perde.
+  // Manda o `on-air` sempre (também null), para quem reconecta recuperar uma troca que perdeu na queda.
+  // `heat` repetido é inofensivo: o front descarta versão menor ou igual.
+  try {
+    const onAirHeatId = (await hub.getEvent(eventId))?.onAirHeatId ?? null;
+    const onAir = onAirHeatId ? await hub.getHeat(onAirHeatId) : null;
+    if (!liveOnAirSent) write(sseMessage('on-air', { heatId: onAirHeatId }));
+    if (onAir) write(sseMessage('heat', onAir));
+  } catch (err) {
+    // Já respondemos 200 (hijack): sem a foto, fecha; o EventSource reconecta (retry: 3000) e tenta de novo.
+    request.log.error({ err, eventId }, 'ao vivo: falha ao montar o estado inicial do stream');
+    cleanup();
+  }
 }
