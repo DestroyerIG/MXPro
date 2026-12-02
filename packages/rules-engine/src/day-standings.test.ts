@@ -28,7 +28,7 @@ function heat(spec: string[], opts: { categoryId?: string; finished?: boolean } 
 }
 
 function day(...heats: HeatResult[]): DayStandings {
-  return computeDayStandings({ config: CONFIG, categoryId: 'mx1', heats: heats.map((result, i) => ({ heatId: `b${i + 1}`, result })) });
+  return computeDayStandings({ categoryId: 'mx1', heats: heats.map((result, i) => ({ heatId: `b${i + 1}`, result, config: CONFIG })) });
 }
 /** "posição piloto pontos" */
 const table = (d: DayStandings) => d.rows.map((r) => `${r.position ?? '-'} ${r.registrationId} ${r.totalPoints}`);
@@ -108,6 +108,18 @@ describe('geral do dia', () => {
 
   it('sem baterias: geral vazio', () => {
     expect(day().rows).toEqual([]);
+    expect(day().provisional).toBe(false);
+  });
+
+  it('cada bateria pontua com a sua tabela', () => {
+    const d = computeDayStandings({
+      categoryId: 'mx1',
+      heats: [
+        { heatId: 'b1', result: heat(['A:1', 'B:2', 'C:3']), config: { ...CONFIG, points: [25, 22, 20] } },
+        { heatId: 'b2', result: heat(['A:1', 'B:2', 'C:3']), config: { ...CONFIG, points: [30, 25, 20] } },
+      ],
+    });
+    expect(table(d)).toEqual(['1 A 55', '2 B 47', '3 C 40']);
   });
 });
 
@@ -129,7 +141,7 @@ describe('ponta a ponta: eventos da pista → baterias → geral do dia', () => 
       config, startedAt: START, entries,
       events: [ev('LAP_PASS', 'B', 60), ev('LAP_PASS', 'B', 120), ev('LAP_PASS', 'A', 61), ev('LAP_PASS', 'A', 121), ev('LAP_PASS', 'C', 65), ev('LAP_PASS', 'C', 130), ev('DSQ', 'C', 131)],
     });
-    const d = computeDayStandings({ config, categoryId: 'mx1', heats: [{ heatId: 'b1', result: b1 }, { heatId: 'b2', result: b2 }] });
+    const d = computeDayStandings({ categoryId: 'mx1', heats: [{ heatId: 'b1', result: b1, config }, { heatId: 'b2', result: b2, config }] });
     // b1: A 1º (25), B 2º (22), C 3º (20). b2: B 1º (25), A 2º (22), C DSQ.
     // A = 47 e B = 47: B à frente por ter vencido a última bateria.
     expect(table(d)).toEqual(['1 B 47', '2 A 47', '3 C 20']);
