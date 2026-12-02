@@ -75,9 +75,16 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
       (await tx.registration.findMany({ where: { id: { in: claimedRegistrations }, eventCategoryId: { in: eventCategoryIds } }, select: { id: true } })).map((r) => r.id),
     );
 
+    // UNDO só desfaz evento DESTA bateria. Alvo ainda desconhecido (outro tablet não sincronizou) passa: o
+    // motor ignora UNDO sem alvo; alvo conhecido de outra bateria é impossível de interpretar: INVALID.
+    const undoTargets = [...new Set(fresh.flatMap((e) => (e.type === 'UNDO' && e.payload.undoneEventId ? [e.payload.undoneEventId] : [])))];
+    const foreignTargets = new Set(
+      (await tx.timingEvent.findMany({ where: { id: { in: undoTargets }, heatId: { not: heatId } }, select: { id: true } })).map((t) => t.id),
+    );
+
     const toInsert: TimingEventDto[] = [];
     for (const e of fresh) {
-      const code = rejectionOf(e, heatId, userId, inHeat);
+      const code = e.type === 'UNDO' && foreignTargets.has(e.payload.undoneEventId!) ? 'INVALID' : rejectionOf(e, heatId, userId, inHeat);
       if (code) rejected.push({ id: e.id, code });
       else toInsert.push(e);
     }

@@ -161,6 +161,35 @@ describe('POST /api/timekeeping/heats/:heatId/events', () => {
     expect(res.json().rejected).toEqual([{ id: huge.id, code: 'INVALID' }]);
   });
 
+  it('deviceTimestamp logo depois de 31/12/9999 vira INVALID (não 500, que travaria a fila da bateria)', async () => {
+    const s = await setup();
+    const max = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+    const atMax = lap(s, s.r1.id, max);
+    const above = lap(s, s.r1.id, max + 1);
+    const year10k = lap(s, s.r1.id, Date.UTC(10_000, 0, 1));
+    const res = await tk('POST', s.url, { events: [atMax, above, year10k] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().accepted).toEqual([atMax.id]);
+    expect(res.json().rejected).toEqual([{ id: above.id, code: 'INVALID' }, { id: year10k.id, code: 'INVALID' }]);
+  });
+
+  it('UNDO que aponta para evento de OUTRA bateria vira INVALID; para evento desta bateria (ou ainda desconhecido) entra', async () => {
+    const s = await setup();
+    const heat2 = (await org('POST', `/api/events/${s.ev.id}/heats`, { name: 'Bateria 2', eventCategoryIds: [s.mx2.id] })).json();
+    const foreign = lap({ heat: heat2 }, s.r1.id, T0 + 1000);
+    await tk('POST', `/api/timekeeping/heats/${heat2.id}/events`, { events: [foreign] });
+    const mine = lap(s, s.r1.id, T0 + 1000);
+    await tk('POST', s.url, { events: [mine] });
+    const bad = lap(s, s.r1.id, T0 + 2000, { type: 'UNDO', payload: { undoneEventId: foreign.id } });
+    const good = lap(s, s.r1.id, T0 + 2000, { type: 'UNDO', payload: { undoneEventId: mine.id } });
+    const sameBatch = lap(s, s.r2.id, T0 + 3000);
+    const undoSameBatch = lap(s, s.r2.id, T0 + 3500, { type: 'UNDO', payload: { undoneEventId: sameBatch.id } });
+    const res = await tk('POST', s.url, { events: [bad, good, sameBatch, undoSameBatch] });
+    expect(res.json().rejected).toEqual([{ id: bad.id, code: 'INVALID' }]);
+    expect(res.json().accepted).toEqual([good.id, sameBatch.id, undoSameBatch.id]);
+    expect(await db.timingEvent.findUnique({ where: { id: bad.id } })).toBeNull();
+  });
+
   it('duas requisições simultâneas com o mesmo lote: ambas 200, tudo accepted e uma linha por id', async () => {
     const s = await setup();
     const events = Array.from({ length: 50 }, (_, i) => lap(s, i % 2 ? s.r1.id : s.r2.id, T0 + i * 100));
