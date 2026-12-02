@@ -3,7 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
-import { LiveFeed } from '../live-feed.service';
+import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import { TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
 import {
   CATEGORY_ROTATION_MS,
@@ -60,7 +60,7 @@ class FakeFeed {
   readonly stale = signal(false);
   readonly mode = signal<'sse' | 'polling'>('sse');
   readonly connect = vi.fn();
-  readonly loadHeat = vi.fn();
+  readonly loadHeat = vi.fn(async (_heatId: string): Promise<void> => undefined);
 
   setHeats(...dtos: LiveHeatDto[]): void {
     this.heats.set(new Map(dtos.map((d) => [d.heat.id, d])));
@@ -70,12 +70,23 @@ class FakeFeed {
 describe('LiveBoard (telão)', () => {
   let feed: FakeFeed;
 
-  async function setup(
+  function setup(
+    event: LiveEventDto = liveEvent('h1', { heats: [summary('h1')] }),
+    heats: LiveHeatDto[] = [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })],
+    bateria?: string,
+  ) {
+    return setupWith(() => undefined, event, heats, bateria);
+  }
+
+  /** Como `setup`, mas deixa o teste preparar o feed (ex.: um GET que falha) antes de o telão nascer. */
+  async function setupWith(
+    prepare: (f: FakeFeed) => void,
     event: LiveEventDto = liveEvent('h1', { heats: [summary('h1')] }),
     heats: LiveHeatDto[] = [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })],
     bateria?: string,
   ) {
     feed = new FakeFeed();
+    prepare(feed);
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
     const fixture = TestBed.createComponent(LiveBoard);
@@ -184,6 +195,25 @@ describe('LiveBoard (telão)', () => {
     expect(feed.loadHeat).toHaveBeenCalledTimes(1);
   });
 
+  it(`?bateria cujo GET falhou: tenta de novo depois de ${HEAT_RETRY_MS / 1000} s e mostra a bateria`, async () => {
+    const event = liveEvent('h1', { heats: [summary('h1'), summary('h2', { status: 'FINISHED' })] });
+    const { title, rows, tick } = await setupWith((f) => f.loadHeat.mockRejectedValueOnce(new Error('offline')), event, [heat('h1', 1)], 'h2');
+    await tick(0);
+    expect(feed.loadHeat).toHaveBeenCalledTimes(1);
+    expect(rows()).toHaveLength(0);
+
+    await tick(HEAT_RETRY_MS - 1);
+    expect(feed.loadHeat).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(feed.loadHeat).toHaveBeenCalledTimes(2);
+    expect(feed.loadHeat).toHaveBeenLastCalledWith('h2');
+
+    feed.setHeats(heat('h1', 1), heat('h2', 1, { rows: [liveRow('51', 1)], finished: true }));
+    await tick(0);
+    expect(title()).toBe('AO VIVO • MX2 - Bateria 2');
+    expect(rows()[0][1]).toBe('51');
+  });
+
   it('?bateria que não existe no evento: segue o on-air', async () => {
     const { title } = await setup(undefined, undefined, 'nao-existe');
     expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
@@ -206,6 +236,37 @@ describe('LiveBoard (telão)', () => {
 
     await tick(CATEGORY_ROTATION_MS);
     expect(title()).toBe('AO VIVO • MX1 - Bateria 1');
+  });
+
+  it(`depois de trocar de categoria, a página 1 fica os ${PAGE_ROTATION_MS / 1000} s inteiros`, async () => {
+    const { title, el, tick } = await setup(undefined, [twoCategoryHeat('h1', 1, ROWS, ROWS)]);
+    const page = () => el.textContent?.match(/(\d)\/2/)?.[0];
+    // 2 páginas: MX1 fica 20 s (1/2 e 2/2), aí entra a MX2 na página 1.
+    await tick(PAGE_ROTATION_MS);
+    expect([title(), page()]).toEqual(['AO VIVO • MX1 - Bateria 1', '2/2']);
+    await tick(PAGE_ROTATION_MS);
+    expect([title(), page()]).toEqual(['AO VIVO • MX2 - Bateria 1', '1/2']);
+    await tick(PAGE_ROTATION_MS - 1);
+    expect([title(), page()]).toEqual(['AO VIVO • MX2 - Bateria 1', '1/2']);
+    await tick(1);
+    expect([title(), page()]).toEqual(['AO VIVO • MX2 - Bateria 1', '2/2']);
+  });
+
+  it('categoria com 25 pilotos mostra as páginas 1, 2 e 3 antes da próxima categoria', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => liveRow(String(i + 1).padStart(2, '0'), i + 1));
+    const { title, el, tick } = await setup(undefined, [twoCategoryHeat('h1', 1, many, [liveRow('27', 1)])]);
+    const page = () => el.textContent?.match(/(\d)\/3/)?.[0] ?? null;
+    const seen: (string | null | undefined)[][] = [[title(), page()]];
+    for (let i = 0; i < 3; i++) {
+      await tick(PAGE_ROTATION_MS);
+      seen.push([title(), page()]);
+    }
+    expect(seen).toEqual([
+      ['AO VIVO • MX1 - Bateria 1', '1/3'],
+      ['AO VIVO • MX1 - Bateria 1', '2/3'],
+      ['AO VIVO • MX1 - Bateria 1', '3/3'],
+      ['AO VIVO • MX2 - Bateria 1', null],
+    ]);
   });
 
   it('depois da bandeirada mostra BANDEIRADA, até outra bateria entrar no ar', async () => {

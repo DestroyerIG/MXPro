@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -17,7 +18,7 @@ import { plural } from '../../../shared/format/plural';
 import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/status-badge';
 import { Table } from '../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../shared/ui/tabs/tabs';
-import { LiveFeed } from '../live-feed.service';
+import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import { positionText } from '../live.model';
 import { LiveTable } from '../live-table/live-table';
 
@@ -182,7 +183,10 @@ export class EventPage {
   });
 
   protected readonly badge = STATUS_BADGE;
+  /** Baterias já pedidas por GET (sai daqui quando o GET falha, para ser pedida de novo). */
   private readonly requested = new Set<string>();
+  /** Muda quando uma nova tentativa de GET vence: faz o effect da busca rodar de novo. */
+  private readonly retryTick = signal(0);
 
   constructor() {
     // effect(): roda de novo quando o signal lido muda. Se a rota trocar de evento sem recriar a página,
@@ -192,12 +196,28 @@ export class EventPage {
       untracked(() => this.feed.connect(id));
     });
     // A bateria principal já largou, mas a classificação dela ainda não chegou pelo stream
-    // (ex.: outra bateria está no ar): busca uma vez por GET.
+    // (ex.: outra bateria está no ar): busca por GET. Se falhar, tenta de novo em 5 s.
+    const retries = new Set<ReturnType<typeof setTimeout>>();
     effect(() => {
+      this.retryTick();
       const heat = this.mainHeat();
       if (!heat || heat.dto || heat.status === 'SCHEDULED' || this.requested.has(heat.summary.id)) return;
-      this.requested.add(heat.summary.id);
-      untracked(() => this.feed.loadHeat(heat.summary.id));
+      const id = heat.summary.id;
+      this.requested.add(id);
+      void untracked(() =>
+        this.feed.loadHeat(id).catch(() => {
+          const timer = setTimeout(() => {
+            retries.delete(timer);
+            this.requested.delete(id);
+            this.retryTick.update((n) => n + 1);
+          }, HEAT_RETRY_MS);
+          retries.add(timer);
+        }),
+      );
+    });
+    // DestroyRef: a página saiu antes de a nova tentativa vencer; o timer não pode ficar solto.
+    inject(DestroyRef).onDestroy(() => {
+      for (const timer of retries) clearTimeout(timer);
     });
   }
 
@@ -211,7 +231,8 @@ export class EventPage {
    */
   protected onToggle(heatId: string, event: Event): void {
     const open = (event.target as HTMLDetailsElement).open;
-    if (open && !this.feed.heats().has(heatId)) this.feed.loadHeat(heatId);
+    // Se o GET falhar, a pessoa fecha e abre de novo para tentar outra vez.
+    if (open && !this.feed.heats().has(heatId)) this.feed.loadHeat(heatId).catch(() => undefined);
   }
 
   private panel(heat: HeatView): HeatPanel {

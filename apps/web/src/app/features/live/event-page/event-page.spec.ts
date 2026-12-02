@@ -6,7 +6,7 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRowDto } from '@mxpro/shared';
 import { LIVE_API_URL } from '../live-api';
-import { LiveFeed } from '../live-feed.service';
+import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import liveRoutes from '../live.routes';
 import { FakeEventSource, TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
 import { EventPage } from './event-page';
@@ -64,7 +64,7 @@ class FakeFeed {
   readonly stale = signal(false);
   readonly mode = signal<'sse' | 'polling'>('sse');
   readonly connect = vi.fn();
-  readonly loadHeat = vi.fn();
+  readonly loadHeat = vi.fn(async (_heatId: string): Promise<void> => undefined);
   readonly loadDay = vi.fn(async (_categoryId: string, _day?: string) => DAY);
 
   setHeats(...dtos: LiveHeatDto[]): void {
@@ -248,6 +248,41 @@ describe('EventPage (página pública ao vivo)', () => {
       [dto],
     );
     expect(text()).toContain('Classificação indisponível');
+  });
+
+  it(`bateria principal que falhou no GET é buscada de novo depois de ${HEAT_RETRY_MS / 1000} s`, async () => {
+    vi.useFakeTimers();
+    try {
+      const event = liveEvent('h2', {
+        heats: [summary('h1', { status: 'IN_PROGRESS', startedAt: 1 }), summary('h2', { status: 'IN_PROGRESS', startedAt: 2 })],
+      });
+      feed = new FakeFeed();
+      feed.loadHeat.mockRejectedValueOnce(new Error('offline'));
+      TestBed.overrideComponent(EventPage, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+      const fixture = TestBed.createComponent(EventPage);
+      fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+      feed.event.set(event);
+      feed.onAirHeatId.set('h1'); // a h1 está no ar, mas a classificação dela ainda não chegou
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(feed.loadHeat).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(HEAT_RETRY_MS - 1);
+      fixture.detectChanges();
+      expect(feed.loadHeat).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      fixture.detectChanges();
+      expect(feed.loadHeat).toHaveBeenCalledTimes(2);
+      expect(feed.loadHeat).toHaveBeenLastCalledWith('h1');
+
+      feed.setHeats(liveHeat('h1', 1, { rows: [liveRow('42', 1)] }));
+      fixture.detectChanges();
+      const main = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="main-heat"] tbody');
+      expect(main?.textContent).toContain('42');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('baterias encerradas ficam recolhidas e são buscadas ao abrir', async () => {

@@ -180,10 +180,18 @@ describe('LiveFeed', () => {
 
   it('loadHeat busca uma bateria encerrada por GET', async () => {
     const { feed } = await connect();
-    feed.loadHeat('h9');
+    const loaded = feed.loadHeat('h9');
     http.expectOne(`${LIVE_API_URL}/heats/h9`).flush(heat('h9', 4));
-    await vi.advanceTimersByTimeAsync(0);
+    await expect(loaded).resolves.toBeUndefined();
     expect(feed.heats().get('h9')?.version).toBe(4);
+  });
+
+  it('loadHeat rejeita quando o GET falha (quem chamou decide se tenta de novo)', async () => {
+    const { feed } = await connect();
+    const loaded = feed.loadHeat('h9');
+    http.expectOne(`${LIVE_API_URL}/heats/h9`).flush(null, { status: 500, statusText: 'Erro' });
+    await expect(loaded).rejects.toBeDefined();
+    expect(feed.heats().has('h9')).toBe(false);
   });
 
   it('loadDay pede a geral do dia da categoria (com `dia` opcional)', async () => {

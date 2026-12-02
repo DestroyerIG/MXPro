@@ -15,13 +15,16 @@ import type { LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
 import { formatEventClock } from '../../../shared/format/date-time';
 import { msToDisplay } from '../../../shared/format/race-time';
-import { LiveFeed } from '../live-feed.service';
+import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import { type LiveRowView, gapText, positionText, withMovement } from '../live.model';
 
 /** Linhas por página do telão. Mais que isso fica pequeno demais para ler de longe. */
 export const ROWS_PER_PAGE = 10;
 export const PAGE_ROTATION_MS = 10_000;
-/** Bateria com mais de uma categoria: tempo de cada categoria na tela. */
+/**
+ * Bateria com mais de uma categoria: tempo MÍNIMO de cada categoria na tela. Com mais páginas, a categoria
+ * fica o tempo de mostrar todas uma vez: max(15 s, páginas × 10 s).
+ */
 export const CATEGORY_ROTATION_MS = 15_000;
 /** Logos de patrocinadores por vez no rodapé, e tempo de cada grupo. */
 export const SPONSORS_PER_PAGE = 4;
@@ -144,7 +147,10 @@ export class LiveBoard {
   // --- controles que somem (tela cheia) ---
   protected readonly controlsVisible = signal(false);
   private idleTimer?: ReturnType<typeof setTimeout>;
+  /** Baterias já pedidas por GET (sai daqui quando o GET falha, para ser pedida de novo). */
   private readonly requested = new Set<string>();
+  /** Muda quando uma nova tentativa de GET vence: faz o effect da busca rodar de novo. */
+  private readonly retryTick = signal(0);
 
   constructor() {
     // Se a rota trocar de evento sem recriar o telão, o feed reconecta. `untracked`: o que o connect()
@@ -153,21 +159,44 @@ export class LiveBoard {
       const id = this.eventId();
       untracked(() => this.feed.connect(id));
     });
-    // A bateria mostrada não veio pelo stream (ex.: `?bateria` de uma bateria já encerrada): busca uma vez por GET.
+    // A bateria mostrada não veio pelo stream (ex.: `?bateria` de uma bateria já encerrada): busca por GET.
+    // Se o GET falhar, tenta de novo em 5 s (a bateria que estiver na tela nessa hora).
+    const retries = new Set<ReturnType<typeof setTimeout>>();
     effect(() => {
+      this.retryTick();
       const id = this.heatId();
       if (id === null || this.feed.heats().has(id) || this.requested.has(id)) return;
       this.requested.add(id);
-      untracked(() => this.feed.loadHeat(id));
+      void untracked(() =>
+        this.feed.loadHeat(id).catch(() => {
+          const timer = setTimeout(() => {
+            retries.delete(timer);
+            this.requested.delete(id);
+            this.retryTick.update((n) => n + 1);
+          }, HEAT_RETRY_MS);
+          retries.add(timer);
+        }),
+      );
     });
     // Timers dentro de effect: o `onCleanup` roda antes da próxima execução e quando o telão é destruído,
-    // então o intervalo recomeça do zero a cada troca de bateria e nunca fica rodando sozinho.
-    // Só existe intervalo quando há o que alternar (2+ categorias / 2+ grupos de logos).
+    // então os timers recomeçam do zero a cada troca de tabela (bateria ou categoria) e nunca ficam soltos.
+    // Páginas a cada 10 s; com 2+ categorias, a próxima entra depois de todas as páginas (mínimo 15 s).
+    // A tabela pode trocar entre o disparo de um timer e a limpeza (que só vem na próxima detecção de
+    // mudanças): por isso cada timer confere se a tabela ainda é a dele antes de mexer.
     effect((onCleanup) => {
-      this.heatId();
+      const key = this.tableKey();
+      const same = () => untracked(this.tableKey) === key;
+      const pageTimer = setInterval(() => same() && this.page.update((p) => p + 1), PAGE_ROTATION_MS);
+      onCleanup(() => clearInterval(pageTimer));
       if (this.categoryCount() < 2) return;
-      const timer = setInterval(() => this.categoryIndex.update((i) => i + 1), CATEGORY_ROTATION_MS);
-      onCleanup(() => clearInterval(timer));
+      // `untracked`: o nº de páginas muda a cada volta lançada; isso não deve reiniciar os timers.
+      const dwell = Math.max(CATEGORY_ROTATION_MS, untracked(this.pageCount) * PAGE_ROTATION_MS);
+      const categoryTimer = setTimeout(() => {
+        if (!same()) return;
+        clearInterval(pageTimer); // vence junto com a última página: a próxima categoria começa na página 1
+        this.categoryIndex.update((i) => i + 1);
+      }, dwell);
+      onCleanup(() => clearTimeout(categoryTimer));
     });
     effect((onCleanup) => {
       if (this.sponsorGroupCount() < 2) return;
@@ -175,10 +204,9 @@ export class LiveBoard {
       onCleanup(() => clearInterval(timer));
     });
 
-    const rotation = setInterval(() => this.page.update((p) => p + 1), PAGE_ROTATION_MS);
     inject(DestroyRef).onDestroy(() => {
-      clearInterval(rotation);
       clearTimeout(this.idleTimer);
+      for (const timer of retries) clearTimeout(timer);
     });
   }
 

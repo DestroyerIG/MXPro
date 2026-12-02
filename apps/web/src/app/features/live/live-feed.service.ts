@@ -12,6 +12,8 @@ export const SSE_RETRY_MS = 60_000;
 /** Sem nenhuma mensagem (nem o ping de 20 s) por mais que isso: a tela avisa que pode estar velha. */
 export const STALE_MS = 45_000;
 const STALE_CHECK_MS = 1_000;
+/** Uma bateria que a tela pediu por GET e não veio: as telas tentam de novo depois deste tempo. */
+export const HEAT_RETRY_MS = 5_000;
 
 /**
  * Fonte da classificação ao vivo (spec §5.4), usada pela página pública e pelo telão.
@@ -86,12 +88,12 @@ export class LiveFeed {
     this.openStream();
   }
 
-  /** Busca uma bateria por GET (ex.: o usuário abriu uma bateria encerrada que o stream não mandou). */
-  loadHeat(heatId: string): void {
-    this.api.heat(heatId).then(
-      (dto) => this.mergeHeat(dto),
-      () => undefined, // sem resposta: a tela continua sem a bateria; o usuário pode abrir de novo
-    );
+  /**
+   * Busca uma bateria por GET (ex.: o usuário abriu uma bateria encerrada que o stream não mandou).
+   * Rejeita se o GET falhar: a tela decide se tenta de novo (ver `HEAT_RETRY_MS`).
+   */
+  async loadHeat(heatId: string): Promise<void> {
+    this.mergeHeat(await this.api.heat(heatId));
   }
 
   /** Geral do dia da categoria (sem `day`, o servidor escolhe o dia). */
