@@ -369,8 +369,14 @@ describe('TimingSession', () => {
 
   it('dois undoLast() seguidos desfazem as duas últimas ações, sem UNDO duplicado para o mesmo alvo', async () => {
     const { session, store } = await startedSetup();
+    // Toques de uma pessoa nunca caem no mesmo milissegundo; sem avançar o relógio, os dois podiam empatar e o
+    // desempate pelo id (aleatório) tornava "a última ação" sorteada.
+    const clock = TestBed.inject(ClockSync);
+    let t = clock.now();
+    vi.spyOn(clock, 'now').mockImplementation(() => (t += 100));
     const first = (await session.recordLap(regId('27')))!;
     const second = (await session.recordLap(regId('14')))!;
+    expect(second.deviceTimestamp).toBeGreaterThan(first.deviceTimestamp);
 
     const [u1, u2] = await Promise.all([session.undoLast(), session.undoLast()]);
 
