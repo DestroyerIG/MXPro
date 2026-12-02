@@ -1,6 +1,7 @@
 import { SETTINGS_ID } from '@mxpro/db';
 import type { PrismaClient } from '@mxpro/db';
 import {
+  type HeatResult,
   type HeatRow,
   type RaceConfig,
   type TimingEventInput,
@@ -60,13 +61,34 @@ function earliestFlagAt(results: { flagAt: number | null }[]): number | null {
   return all.length ? Math.min(...all) : null;
 }
 
-export async function computeLiveHeat(
-  db: PrismaClient,
-  heatId: string,
-  version: number,
-  now: Date,
-  log: LiveLogger = silentLogger,
-): Promise<LiveHeatDto | null> {
+/** Uma categoria da bateria já resolvida: config (congelada na largada) e resultado do motor. */
+export interface ResolvedCategory {
+  eventCategoryId: string;
+  categoryId: string;
+  categoryName: string;
+  /** Inscritos do grid nesta categoria. */
+  own: { id: string; raceNumber: string; team: string | null; eventCategoryId: string }[];
+  /** null = sem versão de regras ou config inválida (a categoria fica `unavailable`). */
+  config: RaceConfig | null;
+  /** null quando não há largada, não há inscritos ou a config está indisponível. */
+  result: HeatResult | null;
+}
+
+export interface ResolvedHeat {
+  heat: { id: string; eventId: string; name: string; scheduledAt: Date | null; timeZone: string };
+  status: LiveHeatStatus;
+  /** Instante da largada efetiva (ms), ou null se ainda não largou. */
+  startedAt: number | null;
+  people: Map<string, { displayName: string; raceNumber: string; team: string | null; eventCategoryId: string }>;
+  categories: ResolvedCategory[];
+}
+
+/**
+ * Parte comum ao ao vivo da bateria e ao geral do dia (spec §5.1): carrega a bateria, escolhe a config de
+ * cada categoria (a citada na largada; senão a mais alta) e chama o motor UMA vez por categoria, porque ele
+ * recebe uma config por chamada. Devolve null para bateria inexistente, cancelada ou de evento não público.
+ */
+export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLogger = silentLogger): Promise<ResolvedHeat | null> {
   const heat = await db.heat.findUnique({
     where: { id: heatId },
     include: {
@@ -102,19 +124,14 @@ export async function computeLiveHeat(
   );
 
   // Versões das regras: a citada na largada (congelada) ou, na falta dela, a de maior número.
-  const eventCategoryIds = heat.categories.map((c) => c.eventCategoryId);
   const versions = await db.raceConfigVersion.findMany({
-    where: { eventCategoryId: { in: eventCategoryIds } },
+    where: { eventCategoryId: { in: heat.categories.map((c) => c.eventCategoryId) } },
     orderBy: { version: 'desc' },
     select: { id: true, eventCategoryId: true, config: true },
   });
 
-  const categories: LiveCategoryDto[] = [];
-  const results: { finished: boolean; flagAt: number | null }[] = [];
-
-  for (const hc of heat.categories) {
+  const categories: ResolvedCategory[] = heat.categories.map((hc) => {
     const catalog = hc.eventCategory.category;
-    const base = { categoryId: catalog.id, categoryName: catalog.name };
     const own = grid.map((g) => g.registration).filter((r) => r.eventCategoryId === hc.eventCategoryId);
     const mine = versions.filter((v) => v.eventCategoryId === hc.eventCategoryId);
     const cited = mine.find((v) => citedIds.includes(v.id));
@@ -128,15 +145,54 @@ export async function computeLiveHeat(
       if (parsed.success) config = parsed.data;
       else log.error({ heatId, eventCategoryId: hc.eventCategoryId, configVersionId: chosen.id }, 'ao vivo: configuração inválida');
     }
+    // O motor recebe UMA config por chamada; por isso uma chamada por categoria (cada uma com a sua).
+    const result =
+      config && start && own.length > 0
+        ? computeHeatResult({
+            config,
+            startedAt: start.startedAt,
+            entries: own.map((r) => ({ registrationId: r.id, categoryId: hc.eventCategoryId })),
+            events,
+          })
+        : null;
+    return { eventCategoryId: hc.eventCategoryId, categoryId: catalog.id, categoryName: catalog.name, own, config, result };
+  });
+
+  return {
+    heat: { id: heat.id, eventId: heat.eventId, name: heat.name, scheduledAt: heat.scheduledAt, timeZone: heat.event.timeZone },
+    status,
+    startedAt: start?.startedAt ?? null,
+    people,
+    categories,
+  };
+}
+
+export async function computeLiveHeat(
+  db: PrismaClient,
+  heatId: string,
+  version: number,
+  now: Date,
+  log: LiveLogger = silentLogger,
+): Promise<LiveHeatDto | null> {
+  const resolved = await resolveHeat(db, heatId, log);
+  if (!resolved) return null;
+  const { heat, status, startedAt, people } = resolved;
+
+  const categories: LiveCategoryDto[] = [];
+  const results: { finished: boolean; flagAt: number | null }[] = [];
+
+  for (const rc of resolved.categories) {
+    const base = { categoryId: rc.categoryId, categoryName: rc.categoryName };
+    const { config } = rc;
     if (!config) {
       categories.push({ ...base, leaderLaps: 0, totalLaps: null, rows: [], unavailable: true });
       continue;
     }
     const totalLaps = config.finish.type === 'FIXED_LAPS' ? config.finish.laps : null;
 
-    if (!start) {
+    if (startedAt === null) {
       // Aguardando largada: a ordem do grid, sem tempos.
-      const rows: LiveRowDto[] = own.map((r) => ({
+      const rows: LiveRowDto[] = rc.own.map((r) => ({
         position: null,
         raceNumber: r.raceNumber,
         displayName: people.get(r.id)!.displayName,
@@ -152,18 +208,12 @@ export async function computeLiveHeat(
       continue;
     }
 
-    if (own.length === 0) {
+    if (!rc.result) {
       categories.push({ ...base, leaderLaps: 0, totalLaps, rows: [], unavailable: false });
       continue;
     }
 
-    // O motor recebe UMA config por chamada; por isso uma chamada por categoria (cada uma com a sua).
-    const result = computeHeatResult({
-      config,
-      startedAt: start.startedAt,
-      entries: own.map((r) => ({ registrationId: r.id, categoryId: hc.eventCategoryId })),
-      events,
-    });
+    const { result } = rc;
     results.push({ finished: result.finished, flagAt: result.flagAt });
     const rows = (result.categories[0]?.rows ?? []).map((r) => toRow(r, people));
     const leaderLaps = (result.categories[0]?.rows ?? []).find((r) => r.position === 1)?.laps ?? 0;
@@ -172,7 +222,6 @@ export async function computeLiveHeat(
 
   categories.sort((a, b) => a.categoryName.localeCompare(b.categoryName, 'pt-BR'));
 
-  const startedAt = start?.startedAt ?? null;
   const dayBase = startedAt ?? heat.scheduledAt?.getTime() ?? null;
   return {
     heat: {
@@ -184,7 +233,7 @@ export async function computeLiveHeat(
       startedAt,
       finished: results.length > 0 && results.every((r) => r.finished),
       flagAt: earliestFlagAt(results),
-      day: dayBase === null ? null : eventDayKey(dayBase, heat.event.timeZone),
+      day: dayBase === null ? null : eventDayKey(dayBase, heat.timeZone),
     },
     categories,
     updatedAt: now.getTime(),
