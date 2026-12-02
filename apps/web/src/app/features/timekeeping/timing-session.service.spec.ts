@@ -254,6 +254,31 @@ describe('TimingSession', () => {
     expect(session.entries().some((e) => e.provisional)).toBe(false);
   });
 
+  describe('nº digitado sem zero à esquerda', () => {
+    it('"5" acha o piloto "05" da lista', async () => {
+      const { session } = await startedSetup();
+      const event = (await session.recordOffListLap('5'))!;
+      expect(event.registrationId).toBe(regId('05'));
+      expect(session.entries().some((e) => e.provisional)).toBe(false);
+    });
+
+    it('"07" soma no cartão fora da lista "7" (e vice-versa)', async () => {
+      const { session } = await startedSetup();
+      await session.recordOffListLap('7');
+      await session.recordOffListLap('07');
+      expect(session.entries().filter((e) => e.provisional)).toHaveLength(1);
+      expect(session.pilots().find((p) => p.entry.key === '#7')!.laps).toBe(2);
+    });
+
+    it('"5" não casa com "50"', async () => {
+      const { session } = await startedSetup();
+      await session.recordOffListLap('50');
+      const five = (await session.recordOffListLap('5'))!;
+      expect(five.registrationId).toBe(regId('05')); // vai para o 05, nunca para o cartão 50
+      expect(session.pilots().find((p) => p.entry.key === '#50')!.laps).toBe(1);
+    });
+  });
+
   it('duas largadas (uma de outro aparelho) valem a mais cedo e avisam a diferença', async () => {
     const { session } = await setup();
     const mine = (await session.start())!;

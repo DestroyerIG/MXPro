@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIMING_BATCH_MAX, timingBatchSchema, timingEventSchema } from './timing.js';
+import { TIMING_BATCH_MAX, sameRaceNumber, timingBatchSchema, timingEventSchema } from './timing.js';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -67,5 +67,26 @@ describe('timingBatchSchema', () => {
     expect(timingBatchSchema.safeParse(mk(TIMING_BATCH_MAX)).success).toBe(true);
     expect(timingBatchSchema.safeParse(mk(TIMING_BATCH_MAX + 1)).success).toBe(false);
     expect(timingBatchSchema.safeParse(mk(0)).success).toBe(false);
+  });
+});
+
+describe('sameRaceNumber (nº digitado fora da lista)', () => {
+  it('ignora zeros à esquerda quando os dois lados só têm dígitos', () => {
+    expect(sameRaceNumber('5', '05')).toBe(true);
+    expect(sameRaceNumber('05', '5')).toBe(true);
+    expect(sameRaceNumber('005', '5')).toBe(true);
+    expect(sameRaceNumber('0', '00')).toBe(true);
+  });
+
+  it('"5" não casa com "50" nem com outro número', () => {
+    expect(sameRaceNumber('5', '50')).toBe(false);
+    expect(sameRaceNumber('50', '5')).toBe(false);
+    expect(sameRaceNumber('05', '50')).toBe(false);
+  });
+
+  it('formato que não é só dígitos compara exatamente', () => {
+    expect(sameRaceNumber('5A', '5A')).toBe(true);
+    expect(sameRaceNumber('05A', '5A')).toBe(false);
+    expect(sameRaceNumber('5', ' 5')).toBe(false);
   });
 });

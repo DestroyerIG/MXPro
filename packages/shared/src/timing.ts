@@ -57,6 +57,18 @@ export const timingBatchSchema = z.object({
 });
 export type TimingBatchRequest = z.infer<typeof timingBatchSchema>;
 
+/**
+ * Mesmo nº de largada? "5" e "05" são o mesmo piloto quando os dois lados só têm dígitos (comparação
+ * numérica, sem zeros à esquerda); qualquer outro formato compara exatamente. "5" nunca casa com "50".
+ * Usado onde um nº digitado "fora da lista" é ligado a um piloto: no tablet e na API.
+ */
+export function sameRaceNumber(a: string, b: string): boolean {
+  if (a === b) return true;
+  const digits = /^\d+$/;
+  if (!digits.test(a) || !digits.test(b)) return false;
+  return a.replace(/^0+(?=\d)/, '') === b.replace(/^0+(?=\d)/, '');
+}
+
 export type TimingRejectCode = 'INVALID' | 'WRONG_HEAT' | 'NOT_IN_HEAT' | 'WRONG_USER';
 export interface TimingWarning {
   code: 'HEAT_CANCELED' | 'CONFIG_CHANGED';

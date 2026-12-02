@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { type FinishRule, effectiveTimingEvents, heatStart } from '@mxpro/rules-engine';
-import type { HeatPackDto } from '@mxpro/shared';
+import { type HeatPackDto, sameRaceNumber } from '@mxpro/shared';
 import { SessionService } from '../../core/auth/session.service';
 import { ClockSync } from './storage/clock-sync.service';
 import { TimingStore } from './storage/timing-store.service';
@@ -200,7 +200,9 @@ export class TimingSession {
     const raceNumber = rawNumber.trim();
     if (!raceNumber) return Promise.resolve(undefined); // nada digitado: não grava
     // Inclui os cartões "Fora da lista" já identificados: o 2º toque no mesmo nº soma no mesmo cartão.
-    const known = this.entries().find((e) => e.raceNumber === raceNumber);
+    // Nº exato primeiro; senão, "5" acha o "05" (sameRaceNumber, a mesma regra da API).
+    const entries = this.entries();
+    const known = entries.find((e) => e.raceNumber === raceNumber) ?? entries.find((e) => sameRaceNumber(e.raceNumber, raceNumber));
     if (known) return this.appendFor('LAP_PASS', known.key, {}, at);
     return this.append('LAP_PASS', null, { raceNumber }, at);
   }

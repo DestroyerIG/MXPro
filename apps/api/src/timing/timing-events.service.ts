@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@mxpro/db';
-import { TIMING_BATCH_MAX, type TimingEventDto, type TimingEventsPage, type TimingRejectCode, type TimingSyncResponse, type TimingWarning, timingEventSchema } from '@mxpro/shared';
+import { TIMING_BATCH_MAX, sameRaceNumber, type TimingEventDto, type TimingEventsPage, type TimingRejectCode, type TimingSyncResponse, type TimingWarning, timingEventSchema } from '@mxpro/shared';
 import { z } from 'zod';
 import { AppError } from '../errors.ts';
 import { applyHeatStatus } from './heat-status.ts';
@@ -83,14 +83,19 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
     }
 
     // 4) Piloto "fora da lista": resolve pelo nº de largada, só se houver exatamente um confirmado.
-    const raceNumbers = [...new Set(toInsert.flatMap((e) => (e.registrationId === null && e.payload.raceNumber ? [e.payload.raceNumber] : [])))];
+    // "5" acha o "05" (sameRaceNumber, a mesma regra do tablet); havendo nº exato, ele vence.
+    // Busca os confirmados das categorias da bateria e compara aqui: zeros à esquerda não cabem num `IN`.
+    const typedNumbers = [...new Set(toInsert.flatMap((e) => (e.registrationId === null && e.payload.raceNumber ? [e.payload.raceNumber] : [])))];
     const byNumber = new Map<string, string[]>();
-    if (raceNumbers.length > 0) {
+    if (typedNumbers.length > 0) {
       const regs = await tx.registration.findMany({
-        where: { status: 'CONFIRMED', raceNumber: { in: raceNumbers }, eventCategoryId: { in: eventCategoryIds } },
+        where: { status: 'CONFIRMED', eventCategoryId: { in: eventCategoryIds } },
         select: { id: true, raceNumber: true },
       });
-      for (const r of regs) byNumber.set(r.raceNumber, [...(byNumber.get(r.raceNumber) ?? []), r.id]);
+      for (const typed of typedNumbers) {
+        const exact = regs.filter((r) => r.raceNumber === typed);
+        byNumber.set(typed, (exact.length > 0 ? exact : regs.filter((r) => sameRaceNumber(r.raceNumber, typed))).map((r) => r.id));
+      }
     }
 
     const rows: Prisma.TimingEventCreateManyInput[] = toInsert.map((e) => {

@@ -223,6 +223,27 @@ describe('POST /api/timekeeping/heats/:heatId/events', () => {
     }
   });
 
+  it('fora da lista: "5" acha o "05" e "07" acha o "7"; "5" nunca acha o "50"', async () => {
+    const s = await setup();
+    const r05 = await register(s.ev.id, s.mx2.id, '05');
+    const r7 = await register(s.ev.id, s.mx2.id, '7');
+    await register(s.ev.id, s.mx2.id, '50');
+    const five = lap(s, null, T0 + 1000, { payload: { raceNumber: '5' } });
+    const seven = lap(s, null, T0 + 2000, { payload: { raceNumber: '07' } });
+    await tk('POST', s.url, { events: [five, seven] });
+    expect((await db.timingEvent.findUniqueOrThrow({ where: { id: five.id } })).registrationId).toBe(r05.id);
+    expect((await db.timingEvent.findUniqueOrThrow({ where: { id: seven.id } })).registrationId).toBe(r7.id);
+  });
+
+  it('fora da lista: com "5" e "05" inscritos, o nº exato vence', async () => {
+    const s = await setup();
+    const r5 = await register(s.ev.id, s.mx2.id, '5');
+    await register(s.ev.id, s.mx2.id, '05');
+    const e = lap(s, null, T0 + 1000, { payload: { raceNumber: '5' } });
+    await tk('POST', s.url, { events: [e] });
+    expect((await db.timingEvent.findUniqueOrThrow({ where: { id: e.id } })).registrationId).toBe(r5.id);
+  });
+
   it('HEAT_START e UNDO de HEAT_START sem inscrição são aceitos', async () => {
     const s = await setup();
     const start = lap(s, null, T0, { type: 'HEAT_START' });
