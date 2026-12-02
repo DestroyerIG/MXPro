@@ -1,3 +1,5 @@
+import { DATE_PIPE_DEFAULT_OPTIONS } from '@angular/common';
+import type { Provider } from '@angular/core';
 import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, type Routes, provideRouter } from '@angular/router';
@@ -43,8 +45,8 @@ describe('HeatPicker (escolha da bateria)', () => {
     await Dexie.delete(TIMING_DB_NAME);
   });
 
-  async function setup(opts: { saved?: HeatPackDto[]; networkAvailable?: boolean; routes?: Routes } = {}) {
-    TestBed.configureTestingModule({ providers: [provideRouter(opts.routes ?? []), provideTestHttp()] });
+  async function setup(opts: { saved?: HeatPackDto[]; networkAvailable?: boolean; routes?: Routes; providers?: Provider[] } = {}) {
+    TestBed.configureTestingModule({ providers: [provideRouter(opts.routes ?? []), provideTestHttp(), ...(opts.providers ?? [])] });
     await signInAs('TIMEKEEPER');
     const store = TestBed.inject(TimingStore);
     for (const pack of opts.saved ?? []) await store.savePack(pack);
@@ -141,6 +143,39 @@ describe('HeatPicker (escolha da bateria)', () => {
     expect(row(ID_A).tagName).toBe('A');
     expect(row(ID_A).getAttribute('href')).toBe(`/cronometragem/${ID_A}`);
     expect(text(ID_B)).toContain('Grid pendente');
+  });
+
+  it('online: pacote salvo de bateria que sumiu da lista e SEM pendentes é apagado do aparelho (não acumula)', async () => {
+    const { store, request, until, rows, row } = await setup({ saved: [packOf(ID_A, 'Bateria 1'), packOf(ID_C, 'Bateria 3')] });
+    await store.add(localEvent({ heatId: ID_C, syncState: 'PENDING' })); // C ainda tem o que enviar: nunca some
+    await store.add(localEvent({ heatId: ID_A, syncState: 'SYNCED' }));
+    (await request(LIST_URL)).flush([heatDto(ID_B, 'Bateria 2', false)]);
+    await until(() => expect(rows()).toHaveLength(2));
+    expect(row(ID_A)).toBeNull();
+    expect(row(ID_C)).not.toBeNull();
+    await vi.waitFor(async () => expect(await store.getPack(ID_A)).toBeUndefined());
+    expect(await store.getPack(ID_C)).toBeDefined();
+    expect(await store.eventsOf(ID_A)).toHaveLength(1); // eventos de tempo nunca são apagados
+  });
+
+  it('sem conexão não apaga nada (não dá para saber o que saiu da lista)', async () => {
+    const { store, until, rows } = await setup({ saved: [packOf(ID_A, 'Bateria 1')], networkAvailable: false });
+    await until(() => expect(rows()).toHaveLength(1));
+    expect(await store.getPack(ID_A)).toBeDefined();
+  });
+
+  it('"Baixada em" no fuso do evento (America/Sao_Paulo), não no do aparelho', async () => {
+    const real = Date.now;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 2, 13, 15, 0)); // 12:00 em São Paulo
+    // Aparelho configurado em UTC (o fuso padrão do DatePipe passa a ser o do "aparelho").
+    const { until, text } = await setup({
+      saved: [packOf(ID_A, 'Bateria 1')],
+      networkAvailable: false,
+      providers: [{ provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { timezone: '+0000' } }],
+    });
+    Date.now = real;
+    vi.restoreAllMocks();
+    await until(() => expect(text(ID_A)).toContain('Baixada em 13/03 12:00'));
   });
 
   it('sem conexão (simulada): lista só os pacotes salvos, sem chamar a API', async () => {

@@ -7,7 +7,8 @@ import { TimingDb, type LocalTimingEvent, type StoredHeatPack } from './timing-d
  *
  * `providedIn: 'root'` cria um singleton sem precisar listar em `providers`. Como só a feature
  * `timekeeping` (lazy) importa este arquivo, o Dexie vai para o bundle dela e não para o principal.
- * Nada aqui apaga evento de tempo: `markSynced`/`markRejected` só mudam o estado de envio.
+ * Nada aqui apaga evento de tempo: `markSynced`/`markRejected` só mudam o estado de envio
+ * (`deletePack` apaga só o pacote baixado, nunca eventos).
  */
 @Injectable({ providedIn: 'root' })
 export class TimingStore {
@@ -91,6 +92,11 @@ export class TimingStore {
 
   getPack(heatId: string): Promise<StoredHeatPack | undefined> {
     return this.db.packs.get(heatId);
+  }
+
+  /** Remove só o PACOTE (pilotos e regras) de uma bateria; os eventos de tempo ficam. */
+  async deletePack(heatId: string): Promise<void> {
+    await this.db.packs.delete(heatId);
   }
 
   listPacks(): Promise<StoredHeatPack[]> {

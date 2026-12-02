@@ -122,12 +122,21 @@ export class HeatPicker {
     const pending = await this.pendingByHeat();
     const listed = new Set(heats.map((h) => h.id));
     // A API só lista eventos que não acabaram. Um pacote salvo que sumiu da lista (tablet ficou
-    // offline e voltou no dia seguinte) segue na tela: é por ele que se abre a pista e se envia a fila.
-    const orphans = [...saved.values()].filter((p) => !listed.has(p.heatId)).map((p) => this.savedRow(p, pending));
+    // offline e voltou no dia seguinte) segue na tela SE ainda tem pendentes: é por ele que se abre a pista e
+    // se envia a fila. Sem pendentes, não serve para mais nada: o pacote sai do aparelho (senão acumula).
+    // Só o pacote: os eventos de tempo do aparelho nunca são apagados.
+    const unlisted = [...saved.values()].filter((p) => !listed.has(p.heatId));
+    const orphans = unlisted.filter((p) => (pending.get(p.heatId) ?? 0) > 0).map((p) => this.savedRow(p, pending));
+    void this.prunePacks(unlisted.filter((p) => !pending.get(p.heatId)).map((p) => p.heatId));
     this.rows.set([...heats.map((heat) => this.initialRow(heat, saved.get(heat.id), pending)), ...this.sorted(orphans)]);
     // Em paralelo: uma bateria lenta ou com erro não segura as outras.
     await Promise.all(heats.map((heat) => this.download(heat, saved.get(heat.id))));
     this.loading.set(false);
+  }
+
+  /** Apaga pacotes que não servem mais. Falha ao apagar não atrapalha a lista (tenta de novo na próxima vez). */
+  private async prunePacks(heatIds: string[]): Promise<void> {
+    for (const heatId of heatIds) await this.store.deletePack(heatId).catch(() => undefined);
   }
 
   private initialRow(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined, pending: Map<string, number>): HeatRow {
