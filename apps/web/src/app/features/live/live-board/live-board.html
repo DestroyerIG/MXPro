@@ -18,7 +18,7 @@
         @if (h.finished) {
           BANDEIRADA
         } @else {
-          Volta {{ h.leaderLaps }}/{{ h.totalLaps }}
+          Volta {{ h.leaderLaps }}{{ h.totalLaps === null ? '' : '/' + h.totalLaps }}
         }
       </p>
     }
@@ -51,7 +51,7 @@
               [class.bg-live-leader]="row.position === 1"
               [class.live-moved-up]="row.movedUp"
             >
-              <td class="px-[1.6vh] py-[1.25vh] font-bold" [class.text-brand]="row.position <= 3">{{ row.position }}</td>
+              <td class="px-[1.6vh] py-[1.25vh] font-bold" [class.text-brand]="row.position !== null && row.position <= 3">{{ row.position ?? '-' }}</td>
               <td class="px-[1.6vh] font-bold">{{ row.raceNumber }}</td>
               <td class="max-w-0 truncate px-[1.6vh] font-bold">{{ row.displayName }}</td>
               <td class="px-[1.6vh]">{{ row.laps }}</td>
