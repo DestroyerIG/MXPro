@@ -63,8 +63,9 @@ O status é **consequência** dos eventos, calculado na mesma transação que os
   sessão que envia. Se não for, responde `WRONG_USER` e **não grava**.
 - O aparelho mantém esses eventos **pendentes**, e não recusados. A tela mostra "N lançamentos aguardando <nome>
   entrar para sincronizar". Eles sobem quando aquela pessoa entrar de novo e nunca sobem em nome de outra.
-- Sessão expirada (401) não apaga a fila: a tela mostra "Entre de novo para sincronizar". O botão Sair fica
-  bloqueado enquanto houver pendentes.
+- Sessão expirada (401) não apaga a fila: a tela mostra "Entre de novo para sincronizar", que esquece o usuário
+  guardado no aparelho e leva ao login (voltando para a bateria). O botão Sair (na pista e na lista de baterias)
+  fica bloqueado enquanto houver pendentes **do próprio usuário**; pendentes de outra pessoa não bloqueiam.
 - Qualquer `TIMEKEEPER` ou `ORGANIZER` lança em qualquer bateria (single-tenant, equipe pequena; sem escala de
   cronometristas nesta fase).
 
@@ -76,6 +77,11 @@ apagaria essa informação.
 - O pacote offline da bateria traz os pilotos do **grid gerado** (nº, nome, inscrição e categoria; nenhum outro
   dado pessoal) e as regras vigentes de cada categoria.
 - Sem grid, a API responde `409 GRID_PENDING` e a lista mostra a bateria como "grid pendente", sem abrir.
+- **Diferença do spec (§5.5):** quem baixa o pacote é só a **lista de baterias**, a cada abertura dela (ou no
+  "Atualizar"). A tela de pista **não** atualiza o pacote em segundo plano: usa o que foi salvo ao escolher a
+  bateria. Piloto confirmado depois do download aparece como "Fora da lista" até voltar à lista e abrir de novo.
+- Pacote de bateria que saiu da lista da API e não tem pendentes é apagado do aparelho ao abrir a lista online
+  (só o pacote; eventos de tempo nunca são apagados). Offline, nada é apagado.
 
 **Por quê:** sem grid não há lista de pilotos confiável. Abrir só com "fora da lista" geraria uma bateria inteira
 de passagens não identificadas.
@@ -93,7 +99,10 @@ de passagens não identificadas.
   (`serverReceivedAt`, `id`). Para o cursor não perder lote, cada lote gravado recebe `serverReceivedAt` maior que
   o de todos os anteriores da bateria (o lote inteiro com o mesmo carimbo, depois da trava da bateria).
 - **Relógio:** cada resposta traz `serverNow`. O aparelho guarda o offset da medição com menor ida e volta. Sem
-  medição, usa o último offset salvo e mostra "Relógio não sincronizado".
+  medição, usa o último offset salvo e mostra "Relógio não sincronizado". A base local é monotônica
+  (`performance.now()`), mas se afastar mais de 1 s do relógio do sistema (o Android pode parar o monotônico com
+  o tablet dormindo) ela é reancorada: o offset continua, as medições antigas saem e volta "Relógio não
+  sincronizado" até a próxima resposta. A pista pede a tela sempre acesa (Screen Wake Lock) com a bateria aberta.
 - **Mescla:** passagens de outros aparelhos entram nos cartões e em "Últimas passagens". "Desfazer última" só
   desfaz o que **este** aparelho lançou.
 - **Duplicata provável:** duas passagens do mesmo piloto vindas de aparelhos **diferentes** com intervalo menor
@@ -120,7 +129,11 @@ de passagens não identificadas.
   estão no IndexedDB, então atualizar não perde nada.
 - **Manifesto e ícones provisórios:** nome "MXPro", cores da marca padrão (`#E8590C`) e os ícones gerados pelo
   `ng add`. O manifesto é um arquivo estático e não segue a marca configurada em tempo de execução. Ele será
-  trocado quando o contratante enviar a identidade visual (§9).
+  trocado quando o contratante enviar a identidade visual (§9). O mesmo vale para o
+  `<meta name="theme-color">` do `index.html` (também `#e8590c`, fixo): provisório como o manifesto.
+- **Sem internet com o service worker ativo**, uma chamada à API volta como `504` sem corpo (não status 0). O
+  front trata esse `504` como "Sem conexão com o servidor" (`isOfflineError` em `core/http/api-problem.ts`), em
+  vez de mandar `ngsw-bypass` em toda chamada: vale também para o `504` de um proxy com a API fora do ar.
 
 ## Consequências
 
@@ -129,4 +142,5 @@ de passagens não identificadas.
   por evento, e bateria `FINISHED`.
 - A identificação de passagens não identificadas, as correções pós-bateria com motivo escrito e o recálculo da
   classificação ao vivo ficam para a fase 6.
-- Pacotes antigos de baterias sem pendentes continuam no aparelho (não há limpeza automática nesta fase).
+- Pacotes de baterias que saíram da lista e não têm pendentes são limpos ao abrir a lista online; os eventos de
+  tempo ficam no aparelho (não há limpeza deles nesta fase).
