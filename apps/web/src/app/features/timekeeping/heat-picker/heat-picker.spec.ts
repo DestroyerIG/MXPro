@@ -158,6 +158,22 @@ describe('HeatPicker (escolha da bateria)', () => {
     expect(await store.eventsOf(ID_A)).toHaveLength(1); // eventos de tempo nunca são apagados
   });
 
+  it('online: se a leitura dos pendentes falhar, não apaga nenhum pacote e mostra os que sumiram da lista', async () => {
+    // Sem saber o que está pendente, apagar poderia levar o pacote de uma bateria com fila a enviar.
+    const pendingRead = vi.spyOn(TimingStore.prototype, 'allPending').mockRejectedValue(new Error('IndexedDB indisponível'));
+    const deletePack = vi.spyOn(TimingStore.prototype, 'deletePack');
+    try {
+      const { store, request, until, row } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+      (await request(LIST_URL)).flush([heatDto(ID_B, 'Bateria 2', false)]);
+      await until(() => expect(row(ID_A)).not.toBeNull());
+      expect(pendingRead).toHaveBeenCalled();
+      expect(deletePack).not.toHaveBeenCalled();
+      expect(await store.getPack(ID_A)).toBeDefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('sem conexão não apaga nada (não dá para saber o que saiu da lista)', async () => {
     const { store, until, rows } = await setup({ saved: [packOf(ID_A, 'Bateria 1')], networkAvailable: false });
     await until(() => expect(rows()).toHaveLength(1));
