@@ -688,6 +688,34 @@ describe('TimingBoard (tela de pista)', () => {
     });
   });
 
+  describe('tela sempre acesa (Wake Lock)', () => {
+    afterEach(() => Reflect.deleteProperty(navigator, 'wakeLock'));
+    const stubWakeLock = (request: ReturnType<typeof vi.fn>) =>
+      Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+
+    it('pede a tela acesa ao abrir a bateria, pede de novo ao voltar a ficar visível e solta ao sair', async () => {
+      const release = vi.fn().mockResolvedValue(undefined);
+      const request = vi.fn().mockResolvedValue({ release });
+      stubWakeLock(request);
+      const { fixture } = await setup();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledWith('screen'));
+      document.dispatchEvent(new Event('visibilitychange')); // jsdom: visibilityState === 'visible'
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      fixture.destroy();
+      await vi.waitFor(() => expect(release).toHaveBeenCalled());
+    });
+
+    it('navegador recusa a tela acesa: segue funcionando, sem aviso', async () => {
+      const request = vi.fn().mockRejectedValue(new DOMException('negado', 'NotAllowedError'));
+      stubWakeLock(request);
+      const { card, until, el } = await setup();
+      await vi.waitFor(() => expect(request).toHaveBeenCalled());
+      card('27').click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('8 voltas'));
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+    });
+  });
+
   it('bateria sem pacote salvo no aparelho: avisa em pt-BR e oferece voltar para a lista (sem pista)', async () => {
     TestBed.configureTestingModule({
       providers: [

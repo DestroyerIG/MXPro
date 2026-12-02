@@ -7,6 +7,8 @@ interface Sample {
 }
 
 const WINDOW = 5;
+/** Diferença entre o relógio monotônico e o do sistema acima disso = o aparelho dormiu (ou o relógio foi mudado). */
+const DRIFT_LIMIT_MS = 1_000;
 
 /**
  * Relógio da pista alinhado com o do servidor (o relógio do tablet pode estar errado).
@@ -29,14 +31,34 @@ export class ClockSync {
   readonly offsetMs = this.offset.asReadonly();
   readonly synced = this.isSynced.asReadonly();
 
-  /** Agora, em ms desde 1970 (inteiro), já corrigido pelo offset. `performance.now()` não pula com ajuste do relógio do sistema. */
+  /**
+   * Âncora do relógio local: um par (relógio do sistema, `performance.now()`) lido no mesmo instante.
+   * Decisão: base monotônica (não pula com ajuste fino do relógio do sistema) REANCORADA quando se afasta
+   * mais de 1 s do `Date.now()`. Motivo: no Android o `performance.now()` pode parar enquanto o tablet dorme;
+   * sem reancorar, os toques depois de acordar sairiam com horário de minutos atrás. Ao reancorar, o offset
+   * continua (vale para o sono), mas as amostras antigas saem e o relógio volta a "não sincronizado" até a
+   * próxima resposta do servidor (se foi o relógio do sistema que mudou, a próxima amostra corrige).
+   */
+  private anchor = { wall: Date.now(), mono: performance.now() };
+  /** Valor de `localNow()` na última reancoragem: chamada enviada antes disso atravessou o sono. */
+  private reanchoredAt = Number.NEGATIVE_INFINITY;
+
+  /** Agora, em ms desde 1970 (inteiro), já corrigido pelo offset. */
   now(): number {
     return this.localNow() + this.offset();
   }
 
-  /** Relógio local SEM correção (ms inteiros desde 1970). É a base de `record()`. */
+  /** Relógio local SEM correção (ms inteiros desde 1970). É a base de `record()`. Barato: chamado a cada toque. */
   localNow(): number {
-    return Math.round(performance.timeOrigin + performance.now());
+    const mono = performance.now();
+    const wall = Date.now();
+    const local = this.anchor.wall + (mono - this.anchor.mono);
+    if (Math.abs(wall - local) <= DRIFT_LIMIT_MS) return Math.round(local);
+    this.anchor = { wall, mono };
+    this.reanchoredAt = wall;
+    this.samples = [];
+    this.isSynced.set(false);
+    return Math.round(wall);
   }
 
   /**
@@ -46,6 +68,7 @@ export class ClockSync {
   record(sentAt: number, receivedAt: number, serverNow: number): void {
     const rtt = receivedAt - sentAt;
     if (rtt < 0) return; // relógio andou para trás durante a chamada: amostra inútil
+    if (sentAt < this.reanchoredAt) return; // a chamada atravessou uma reancoragem (o aparelho dormiu): inútil
     this.samples = [...this.samples, { rtt, offset: Math.round(serverNow - (sentAt + receivedAt) / 2) }].slice(-WINDOW);
     const best = this.samples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
     this.offset.set(best.offset);

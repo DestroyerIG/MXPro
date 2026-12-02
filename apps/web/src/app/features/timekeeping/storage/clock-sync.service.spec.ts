@@ -71,4 +71,56 @@ describe('ClockSync', () => {
     expect(c.offsetMs()).toBe(3_000);
     expect(Math.abs(c.now() - (c.localNow() + 3_000))).toBeLessThan(5);
   });
+
+  describe('tablet dormiu (relógio monotônico parado)', () => {
+    let mono = 0;
+    let wall = 0;
+    beforeEach(() => {
+      mono = 10_000;
+      wall = 1_800_000_000_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => mono);
+      vi.spyOn(Date, 'now').mockImplementation(() => wall);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('o relógio monotônico parou 5 min: reancora no relógio do sistema e mantém o offset', () => {
+      const c = TestBed.inject(ClockSync);
+      const sent = c.localNow();
+      c.record(sent, sent + 100, sent + 50 + 3_000); // servidor 3 s à frente
+      expect(c.synced()).toBe(true);
+      mono += 1_000;
+      wall += 1_000;
+      expect(c.now()).toBe(wall + 3_000);
+
+      wall += 5 * 60_000; // dormiu: Date andou, performance.now() não
+      expect(c.localNow()).toBe(wall);
+      expect(c.now()).toBe(wall + 3_000);
+      expect(c.synced()).toBe(false); // "Relógio não sincronizado" até a próxima resposta do servidor
+      mono += 2_000;
+      wall += 2_000;
+      expect(c.localNow()).toBe(wall); // segue andando pelo monotônico a partir da nova âncora
+    });
+
+    it('depois de reancorar, amostras antigas saem e uma chamada que começou antes de dormir é ignorada', () => {
+      const c = TestBed.inject(ClockSync);
+      const t0 = c.localNow();
+      c.record(t0, t0 + 2, t0 + 1 + 9_000); // offset 9 s, rtt 2 (a "melhor" de antes)
+      const sentBeforeSleep = c.localNow();
+      wall += 5 * 60_000;
+      const received = c.localNow(); // reancorou aqui
+      c.record(sentBeforeSleep, received, received + 4_000); // ida e volta atravessou o sono: inútil
+      expect(c.synced()).toBe(false);
+      const t1 = c.localNow();
+      c.record(t1, t1 + 100, t1 + 50 + 1_000); // nova amostra, rtt 100 > 2, mas a de antes já saiu
+      expect(c.offsetMs()).toBe(1_000);
+      expect(c.synced()).toBe(true);
+    });
+
+    it('diferença pequena (< 1 s) entre os relógios não reancora', () => {
+      const c = TestBed.inject(ClockSync);
+      const start = c.localNow();
+      wall += 500;
+      expect(c.localNow()).toBe(start);
+    });
+  });
 });

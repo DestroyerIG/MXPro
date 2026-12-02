@@ -60,7 +60,11 @@ const SUSPECT_HIGHLIGHT_MS = 5_000;
   // providers no componente: estas instâncias pertencem a ESTA tela e somem com ela.
   providers: [TimingSession, TimingOutbox],
   // window:beforeunload: o navegador pergunta antes de fechar/recarregar a aba (só quando há pendentes).
-  host: { '(document:keydown.escape)': 'onEscape()', '(window:beforeunload)': 'onBeforeUnload($event)' },
+  host: {
+    '(document:keydown.escape)': 'onEscape()',
+    '(window:beforeunload)': 'onBeforeUnload($event)',
+    '(document:visibilitychange)': 'onVisibilityChange()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TimingBoard {
@@ -142,8 +146,15 @@ export class TimingBoard {
     // Abre a bateria do endereço (/cronometragem/:heatId): pacote e eventos vêm do IndexedDB, não da rede.
     const heatId = this.heatId;
     // Sem pacote salvo (endereço digitado, bateria nunca baixada) não há o que cronometrar: avisa e leva à lista.
-    if (heatId) void this.session.open(heatId).then((result) => this.noPack.set(result === 'NO_PACK'));
-    const body = inject(DOCUMENT).body;
+    if (heatId) {
+      void this.session.open(heatId).then((result) => {
+        this.noPack.set(result === 'NO_PACK');
+        if (result === 'OK') void this.keepScreenOn();
+      });
+    }
+    const doc = inject(DOCUMENT);
+    const body = doc.body;
+    this.doc = doc;
     let resize: ResizeObserver | undefined;
     // Avisos (toasts) aparecem acima da barra de ações, para não cobrir BANDEIRADA/Desfazer/Penalidade.
     // A altura é MEDIDA (muda com a largura e a orientação), não estimada.
@@ -157,11 +168,40 @@ export class TimingBoard {
     });
     // Ao sair da tela: a simulação é global (ConnectivityService é root) e o --toast-offset é do <body>.
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      void this.wakeLock?.release().catch(() => undefined);
       clearTimeout(this.suspectTimer);
       this.connectivity.simulateOffline.set(false);
       resize?.disconnect();
       body.style.removeProperty('--toast-offset');
     });
+  }
+
+  private doc!: Document;
+  private destroyed = false;
+  private wakeLock: WakeLockSentinel | null = null;
+
+  /**
+   * Tela sempre acesa enquanto a bateria está aberta (Screen Wake Lock API): tablet que apaga a tela no meio
+   * da prova perde toques. O navegador solta o pedido sozinho quando a aba fica oculta; por isso pede de
+   * novo ao voltar a ficar visível. Sem suporte ou recusado: segue normal, sem aviso (não é crítico).
+   */
+  private async keepScreenOn(): Promise<void> {
+    if (this.destroyed || !('wakeLock' in navigator)) return;
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      if (this.destroyed) void sentinel.release().catch(() => undefined); // saiu da tela enquanto pedia
+      else {
+        if (this.wakeLock && !this.wakeLock.released) void this.wakeLock.release().catch(() => undefined);
+        this.wakeLock = sentinel;
+      }
+    } catch {
+      /* sem permissão, bateria fraca, aba oculta: nada a fazer */
+    }
+  }
+
+  protected onVisibilityChange(): void {
+    if (this.doc.visibilityState === 'visible' && this.session.opened() && !this.noPack()) void this.keepScreenOn();
   }
 
   /** `key` identifica o cartão (inscrição do piloto, ou `#nº` no "fora da lista"). A gravação é assíncrona: o toque só aparece depois de salvo. */
