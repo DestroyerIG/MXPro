@@ -56,9 +56,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 | **Piloto** | Inscrição, pagamento via Pix, resultados, histórico e pontuação do campeonato |
 | **Público e equipes** | Classificação ao vivo no celular ou no telão, sem login |
 
-> **Estado atual:** fundação (API, banco, login por perfil, CI), eventos, regras do motocross, inscrição com Pix e
-> **cronometragem offline real** prontas. O telão ainda usa dados fictícios: resultados ao vivo são a próxima fase
-> (veja o [roadmap](#roadmap)).
+> **Estado atual:** fundação (API, banco, login por perfil, CI), eventos, regras do motocross, inscrição com Pix,
+> **cronometragem offline real** e **resultados ao vivo** (página pública e telão) prontos. Resultado oficial em PDF
+> e planilha é a próxima fase (veja o [roadmap](#roadmap)).
 
 ## Telas
 
@@ -134,10 +134,17 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 - **App instalável que abre sem internet:** service worker do Angular guarda o app inteiro no aparelho (inclusive a
   cronometragem). Versão nova aparece como aviso na tela de pista ("atualize entre baterias") e o app nunca
   recarrega sozinho. Ícones e cores do manifesto são provisórios até a identidade visual do contratante.
-- **Telão ao vivo** (dados fictícios até a fase 6):
-  - classificação com posição, voltas, melhor volta e diferença para o líder (ou "+N voltas");
-  - paginação automática para baterias grandes e tipografia proporcional à tela;
-  - aviso de dados desatualizados quando a conexão cai.
+- **Resultados ao vivo** ([ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)):
+  - cada lote aceito da pista recalcula a classificação **no servidor, com o motor de regras**, e ela chega ao
+    público em até ~2 s por **SSE** (Server-Sent Events). Se o SSE falhar, a tela pergunta a cada 3 s (polling);
+  - **página pública para celular** (`/ao-vivo/<evento>`), sem login: abas por categoria (e por dia, em evento de
+    vários dias), bateria em andamento com POS / Nº / PILOTO / VOLTAS / MELHOR / DIF. e "Volta 7/10", baterias
+    encerradas e **geral do dia** da categoria (provisório até a última bateria do dia terminar);
+  - **telão** (`/ao-vivo/<evento>/telao`): segue sozinho a bateria no ar, mostra "BANDEIRADA" no fim, alterna as
+    categorias de baterias mistas e pagina baterias grandes; `?bateria=<id>` fixa uma bateria;
+  - **patrocinadores** do evento (nome e URL do logo) em rodízio no rodapé do telão, cadastrados pelo organizador;
+  - sem conexão, aparece "Sem conexão. Classificação atualizada às HH:MM"; ao voltar, retoma sozinho;
+  - só nº, nome (completo ou iniciais, conforme a configuração) e equipe: nenhum dado pessoal nas rotas públicas.
 
 ### Planejadas
 
@@ -173,7 +180,7 @@ Detalhes em [`docs/arquitetura.md`](docs/arquitetura.md).
 | Testes | **Vitest** + Angular TestBed (`RouterTestingHarness`, testes de componente e de funções puras) |
 | Offline (planejado) | `@angular/service-worker` + IndexedDB (Dexie) |
 | Banco | **PostgreSQL 18** + **Prisma 7** (migrations versionadas, travas `CHECK` no banco), Docker Compose |
-| API (em construção) | Node.js + Fastify + Zod, sessão em cookie httpOnly, WebSocket |
+| API | Node.js + Fastify + Zod, sessão em cookie httpOnly, SSE (Server-Sent Events) para o ao vivo |
 
 ## Começando
 
@@ -259,6 +266,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/eventos` | Lista de eventos com filtro por status | Organizador / secretaria (só consulta) |
 | `/painel/eventos/novo` · `/painel/eventos/:id` | Criar e editar evento; publicar, encerrar/reabrir inscrições, cancelar e excluir rascunho | Organizador (secretaria vê sem editar) |
 | `/painel/eventos/:id?aba=categorias` · `?aba=baterias` | Categorias do evento (modalidade, valor em reais, vagas) e programação de baterias (uma ou mais categorias, horário no fuso do evento) | Organizador (secretaria vê sem editar) |
+| `/painel/eventos/:id?aba=patrocinadores` | Patrocinadores do telão: nome e URL do logo, com ordem | Organizador (secretaria vê sem editar) |
 | `/painel/eventos/:id/categorias/:eventCategoryId/regras` | Regras da prova da categoria: modelo pronto, largada, término, duração, baterias, volta mínima, penalidade, % mínimo para classificar, tabela de pontos e desempate. Depois da largada, mudar exige motivo e cria nova versão | Organizador (secretaria vê sem editar) |
 | `/painel/categorias` | Catálogo de categorias: criar, renomear, desativar e excluir as nunca usadas | Organizador (secretaria vê sem editar) |
 | `/painel/inscricoes` | Inscritos - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
@@ -269,7 +277,9 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" | Piloto |
 | `/cronometragem` | Baterias para cronometrar: baixa cada uma para uso offline ("Pronta para offline", "grid pendente"); offline, mostra só as já baixadas | Cronometrista / organizador |
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
-| `/ao-vivo/telao` | Classificação ao vivo em modo telão | Público (sem login) |
+| `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
+| `/ao-vivo/:eventId` | Página pública do evento para celular: abas por categoria e dia, bateria em andamento, encerradas e geral do dia | Público (sem login) |
+| `/ao-vivo/:eventId/telao` · `?bateria=<id>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
 A raiz (`/`) leva cada perfil para a sua área. Quem abre uma área sem estar logado vai para `/entrar` e volta
@@ -314,6 +324,12 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/timekeeping/heats/:heatId` | Pacote offline da bateria: pilotos do grid (nº, nome, inscrição, categoria), regras vigentes de cada categoria e `serverNow`. Sem grid → `409 GRID_PENDING` — cronometrista e organizador |
 | `POST /api/timekeeping/heats/:heatId/events` | Lote de até 200 lançamentos, idempotente pelo `id` gerado no aparelho. Responde aceitos, recusados (com código) e avisos; atualiza o status da bateria com auditoria. Limite por sessão — cronometrista e organizador |
 | `GET /api/timekeeping/heats/:heatId/events?since=` | Lançamentos da bateria recebidos depois do cursor, para mesclar aparelhos — cronometrista e organizador |
+| `GET`/`PUT /api/events/:id/sponsors` | Patrocinadores do evento (nome, URL `https` do logo, ordem; até 20). O `PUT` troca a lista inteira — leitura: organizador e secretaria; alteração: **somente organizador** |
+| `GET /api/public/live/current` | Evento publicado mais próximo de hoje (`{ eventId }`), para `/ao-vivo` sem evento — público |
+| `GET /api/public/live/events/:eventId` | Evento ao vivo: datas, local, fuso, categorias, dias, baterias com status e horário, patrocinadores e a bateria no ar. Só `PUBLISHED`/`FINISHED`; senão `404` — público |
+| `GET /api/public/live/heats/:heatId` | Classificação da bateria calculada pelo motor (também é o polling de reserva). Só nº, nome de exibição e equipe — público |
+| `GET /api/public/live/events/:eventId/categories/:categoryId/day?dia=AAAA-MM-DD` | Geral do dia da categoria (pontos por bateria e total; provisório até todas terminarem) — público |
+| `GET /api/public/live/events/:eventId/stream` | **SSE** do evento: `heat` (classificação), `on-air` (bateria no ar), `ping` a cada 20 s. Teto global de 2000 conexões (`503 LIVE_BUSY`) — público |
 | `GET /api/payments/mercadopago/callback` | Retorno do Mercado Pago (navegação do navegador): confere o `state`, troca o código pelos tokens e volta para `/painel/financeiro?mercadopago=<resultado>` |
 
 Autenticação por sessão em cookie `httpOnly` com senha **argon2id**, autorização por perfil no back-end e proteção
@@ -326,6 +342,10 @@ reiniciar.
 
 Todo erro da API segue o formato `{ code, message, details? }`, com mensagens em português.
 
+As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP (o stream não tem limite por IP, só o
+teto global). Atrás de proxy reverso, ligue `TRUST_PROXY=true` para o rate limit ver o IP real; o proxy precisa
+deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)).
+
 > Na tela de cronometragem, em modo de desenvolvimento, a opção **"Simular queda de internet"** permite testar o
 > fluxo offline sem desligar a rede. O service worker só existe no build de produção: para testar o app abrindo
 > sem internet, siga o [roteiro de teste offline](#roteiro-de-teste-offline-manual).
@@ -335,7 +355,7 @@ Todo erro da API segue o formato `{ code, message, details? }`, com mensagens em
 ```
 MXPro/
 ├─ apps/
-│  ├─ api/                      # Fastify: configuração validada, erros padronizados, health check
+│  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem e ao vivo (src/live: SSE)
 │  └─ web/                      # Angular: painel, cronometragem, ao vivo
 │     └─ src/
 │        ├─ styles/tokens.css   # design tokens (claro, escuro e telão)
@@ -345,7 +365,7 @@ MXPro/
 │           └─ features/        # uma pasta por área, cada uma com rotas lazy
 │              ├─ organizer/    #   painel do organizador
 │              ├─ timekeeping/  #   cronometragem offline (IndexedDB/Dexie, sincronização, tela de pista)
-│              ├─ live/         #   resultado ao vivo / telão
+│              ├─ live/         #   ao vivo: página pública para celular e telão (SSE + polling)
 │              └─ design-system/#   catálogo de componentes
 ├─ packages/
 │  ├─ db/                       # Prisma: schema, migrations, seed e cliente do banco
@@ -412,6 +432,28 @@ Executado na fase 5 no Chrome: 16 lançamentos, recarga offline no meio, 16 linh
     select status from heats where id = '<heatId>';   -- FINISHED
     ```
 
+### Roteiro de teste do resultado ao vivo (manual)
+
+Executado na fase 6a no Chrome com o build de produção: entre o envio do lote pela pista e a linha nova na página
+pública, 0,4 s a 1,2 s (12 medições); a tabela mostrada ficou igual ao `GET /api/public/live/heats/:id` em todas as
+conferências; sem rede e de volta, a página retomou sozinha em ~2 s; o telão mostrou "BANDEIRADA" em menos de 1 s.
+
+1. API e web no ar: banco com seed, `pnpm dev:api` e o build de produção servido como no
+   [roteiro offline](#roteiro-de-teste-offline-manual) (passo 3), ou `pnpm dev` em desenvolvimento.
+2. Como `cronometrista@mxpro.test`, abra em `/cronometragem` uma bateria da Etapa 2 com grid gerado e toque
+   **LARGADA**.
+3. Num celular (ou janela estreita) abra `/ao-vivo/<eventId>` e escolha a aba da categoria. Noutra aba, abra
+   `/ao-vivo/<eventId>/telao`. O id do evento está na URL do painel (`/painel/eventos/:id`).
+4. Lance voltas na tela de pista (a volta mínima do seed é 0:45.000: passagem mais rápida não conta volta). A
+   página e o telão atualizam em até ~2 s depois que o lote chega à API. A tabela deve bater com
+   `GET /api/public/live/heats/<heatId>`.
+5. No DevTools da aba pública, Network → **Offline**: aparece "Sem conexão. Classificação atualizada às HH:MM".
+   Lance mais uma volta. Volte para **Online**: o aviso some e a volta nova aparece, sem recarregar. Atenção: o modo
+   Offline do DevTools não corta um stream SSE já aberto (a volta pode aparecer mesmo "offline"). Para cortar de
+   verdade, desligue o Wi‑Fi do celular ou pare o servidor que entrega a página.
+6. **BANDEIRADA** na pista: o telão mostra "BANDEIRADA" e o geral do dia da categoria muda (pontos da bateria; sai
+   o "Provisório" quando era a última do dia).
+
 ## Roadmap
 
 - [x] **Front-end, primeira fatia:** app Angular, design system, painel do organizador, painel do evento,
@@ -428,7 +470,10 @@ Executado na fase 5 no Chrome: 16 lançamentos, recarga offline no meio, 16 linh
       ~~fila no IndexedDB e sincronização idempotente~~ ✓ • ~~relógio ancorado ao servidor~~ ✓ • ~~lista de baterias
       offline~~ ✓ • ~~mescla de aparelhos e duplicatas~~ ✓ • ~~app instalável (service worker)~~ ✓ • ~~auditoria~~ ✓.
       Regras decididas no [ADR 0006](docs/decisions/0006-cronometragem-offline.md)
-- [ ] **Resultados ao vivo:** WebSocket, página pública para celular, resultado oficial em PDF e planilha
+- [x] **Resultados ao vivo (fase 6a concluída):** ~~classificação no servidor com o motor~~ ✓ • ~~geral do dia com a
+      config de cada bateria~~ ✓ • ~~SSE com polling de reserva~~ ✓ • ~~página pública para celular~~ ✓ • ~~telão com
+      dados reais~~ ✓ • ~~patrocinadores~~ ✓. Regras decididas no [ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)
+- [ ] **Resultado oficial (fase 6b):** vincular passagens "fora da lista", fechar/oficializar, PDF e planilha
 - [ ] **Campeonato e área do piloto:** pontuação por etapa, descarte, perfil e histórico
 - [ ] **Demais modalidades:** Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
 - [ ] **Transponder, financeiro e acabamento:** integração com equipamento, LGPD, backups e testes E2E
@@ -450,8 +495,8 @@ Executado na fase 5 no Chrome: 16 lançamentos, recarga offline no meio, 16 linh
 - [`docs/design/direcao-visual.md`](docs/design/direcao-visual.md): paleta, tipografia, espaçamentos, estados e
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
-- [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) à cronometragem
-  offline (0006).
+- [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) ao resultado ao
+  vivo por SSE (0007).
 
 ## Licença
 

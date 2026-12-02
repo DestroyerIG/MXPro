@@ -87,7 +87,8 @@ Derrubar a internet do celular e voltar retoma sozinho, sem recarregar.
 - `computeLiveDay(db, eventId, categoryId)`: geral do dia da categoria com `computeDayStandings`, a partir dos
   resultados das baterias do dia (provisória enquanto alguma bateria não terminou).
 - **"Dia" da prova:** a data no fuso do evento do instante da largada (`HEAT_START`); bateria sem largada usa
-  `scheduledAt`; sem nenhum dos dois, fica fora de qualquer dia ("A definir"). Evento de um dia só tem um dia; evento
+  `scheduledAt`; sem nenhum dos dois, aparece em qualquer dia selecionado na página pública, como "Aguardando
+  largada · sem horário previsto" (ver §10). Evento de um dia só tem um dia; evento
   de vários dias ganha um seletor de dia na página pública (o padrão é hoje, ou o último dia com baterias). O endpoint
   do geral do dia recebe `?dia=AAAA-MM-DD` (padrão: o mesmo critério da página).
 - **Baterias que entram no geral do dia de uma categoria:** as do dia que têm a categoria, **já largadas** e **não
@@ -129,7 +130,9 @@ pessoal. Testes de API conferem que CPF/telefone/e-mail/nascimento **não** apar
 - `GET /api/public/live/events/:eventId/stream` → **SSE**. Mensagens:
   - `event: heat` com `LiveHeatDto` (qualquer bateria do evento que mudou);
   - `event: on-air` com `{ heatId }` quando a bateria "no ar" muda (largada/bandeirada);
-  - comentário `: ping` a cada 20 s (mantém proxies abertos e o front detecta conexão morta).
+  - `event: ping` com `data: {}` a cada 20 s (mantém proxies abertos e o front detecta conexão morta). É um evento
+    nomeado, e não um comentário `: ping`, porque o `EventSource` não entrega comentários ao JavaScript e o front
+    precisa ver o ping para zerar o contador de 45 s do aviso "Sem conexão" (ADR 0007).
   - `retry: 3000`. Ao conectar, envia o estado atual da bateria no ar (o cliente não precisa de GET separado).
   - Um stream por **evento** (não por bateria): a página pública troca de aba sem reconectar; o telão segue a
     bateria no ar.
@@ -154,7 +157,8 @@ pessoal. Testes de API conferem que CPF/telefone/e-mail/nascimento **não** apar
   - Sem dados ao vivo ainda: "Aguardando largada" com o horário previsto (no fuso do evento).
 - **Telão** `/ao-vivo/:eventId/telao` (e `/ao-vivo/:eventId/telao?bateria=<id>` para fixar):
   - Segue a bateria no ar (`on-air`); entre baterias mantém a última encerrada com "BANDEIRADA".
-  - Bateria com mais de uma categoria: alterna as categorias a cada ~15 s (paginação já existente no telão).
+  - Bateria com mais de uma categoria: alterna as categorias; cada uma fica `max(15 s, páginas × 10 s)`, para
+    toda página aparecer (ver §10).
   - Rodapé com logos dos patrocinadores em rodízio (some quando não há patrocinador).
   - A rota atual `/ao-vivo/telao` sem evento redireciona para o evento publicado mais próximo de hoje; sem nenhum,
     mostra "Nenhuma prova ao vivo".
@@ -185,7 +189,7 @@ pessoal. Testes de API conferem que CPF/telefone/e-mail/nascimento **não** apar
 - **API (Vitest, banco real):** `computeLiveHeat` com bateria do seed — mesma saída que `computeHeatResult` direto;
   config citada no `HEAT_START` prevalece sobre a vigente; sem largada; DSQ/penalidade; iniciais vs nome completo;
   nenhum dado pessoal no JSON; evento DRAFT → 404; ingestão de lote dispara uma notificação (e uma só para rajada);
-  SSE: conecta, recebe estado inicial, recebe `heat` após lote, recebe `ping`; limite por IP.
+  SSE: conecta, recebe estado inicial, recebe `heat` após lote, recebe `ping`; teto global de conexões (`503 LIVE_BUSY`).
 - **Web (Vitest do Angular):** `LiveFeed` com `EventSource` falso (mensagem, versão velha ignorada, queda → polling →
   volta ao SSE, `stale`); página pública (abas, DSQ/NC/DNS, aguardando largada); telão (segue `on-air`, fixado por
   `?bateria`, rodízio de patrocinadores); patrocinadores no formulário do evento.
@@ -216,3 +220,19 @@ pessoal. Testes de API conferem que CPF/telefone/e-mail/nascimento **não** apar
 - Tempo de rodízio das categorias e dos patrocinadores no telão.
 - Valores de rate limit e do limite de conexões SSE, dentro do razoável para um evento com ~500 espectadores.
 - Organização interna dos services da API e dos componentes do front.
+
+## 10. Ajustes feitos na implementação
+
+Decididos durante a construção e registrados na ADR 0007:
+
+- **Ping:** `event: ping` com `data: {}` a cada 20 s, e não o comentário `: ping` (§5.3).
+- **Versão da bateria:** semeada no servidor como `max(anterior + 1, relógio em ms)`. Continua crescendo depois de
+  reiniciar a API, e o front não descarta as mensagens novas.
+- **Cache do barramento:** validade de 2 s. Mudanças fora da pista (grid, patrocinadores, nome completo ou
+  iniciais, despublicar) aparecem em até ~2 s. O `hub.close()` roda no `preClose` do Fastify, para o desligamento
+  não travar nos streams abertos.
+- **Fallback:** um `503 LIVE_BUSY` no stream leva o front direto ao polling (o `EventSource` fica `CLOSED`). Nos
+  outros erros, 3 falhas seguidas → polling a cada 3 s, com nova tentativa de SSE a cada 60 s.
+- **Baterias sem dia** (sem horário e não largadas): aparecem em qualquer dia selecionado na página pública.
+- **Telão:** cada categoria fica `max(15 s, páginas × 10 s)` na tela. Bateria fixada ou carregada que falha no `GET`
+  é pedida de novo depois de 5 s.
