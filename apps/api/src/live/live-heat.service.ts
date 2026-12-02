@@ -6,11 +6,13 @@ import {
   type RaceConfig,
   type TimingEventInput,
   computeHeatResult,
+  effectiveTimingEvents,
   heatStart,
   raceConfigSchema,
+  resolveTimingEvents,
 } from '@mxpro/rules-engine';
 import { deriveHeatStatus } from '../timing/heat-status.ts';
-import { type LiveCategoryDto, type LiveHeatDto, type LiveHeatStatus, type LiveRowDto, eventDayKey, publicDisplayName } from '@mxpro/shared';
+import { type LiveCategoryDto, type LiveHeatDto, type LiveHeatStatus, type LiveRowDto, type UnresolvedGroupDto, eventDayKey, publicDisplayName } from '@mxpro/shared';
 
 /**
  * Classificação ao vivo de UMA bateria (spec §5.1 e §5.2). Só lê: o resultado é sempre derivado dos
@@ -66,7 +68,7 @@ export interface ResolvedCategory {
   eventCategoryId: string;
   categoryId: string;
   categoryName: string;
-  /** Inscritos do grid nesta categoria. */
+  /** Inscritos do grid nesta categoria, mais os de fora do grid que têm passagem (identificados pela pista ou por vínculo). */
   own: { id: string; raceNumber: string; team: string | null; eventCategoryId: string }[];
   /** null = sem versão de regras ou config inválida (a categoria fica `unavailable`). */
   config: RaceConfig | null;
@@ -79,8 +81,11 @@ export interface ResolvedHeat {
   status: LiveHeatStatus;
   /** Instante da largada efetiva (ms), ou null se ainda não largou. */
   startedAt: number | null;
-  people: Map<string, { displayName: string; raceNumber: string; team: string | null; eventCategoryId: string }>;
+  /** `fullName` e `bike` só servem à planilha oficial; nunca saem no DTO público. */
+  people: Map<string, { displayName: string; fullName: string; bike: string; raceNumber: string; team: string | null; eventCategoryId: string }>;
   categories: ResolvedCategory[];
+  /** Passagens, penalidades e DSQ efetivos de número ainda não identificado, agrupados por nº. */
+  unresolved: UnresolvedGroupDto[];
 }
 
 /**
@@ -104,35 +109,77 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
     db.gridPosition.findMany({
       where: { heatId },
       orderBy: { position: 'asc' },
-      select: { registration: { select: { id: true, raceNumber: true, team: true, eventCategoryId: true, pilot: { select: { name: true } } } } },
+      select: { registration: { select: { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } } } },
     }),
     db.timingEvent.findMany({ where: { heatId }, select: { id: true, type: true, registrationId: true, deviceTimestamp: true, payload: true } }),
   ]);
   const nameMode = settings?.publicNameDisplay ?? 'FULL_NAME';
-  const events = toEngineEvents(eventRows);
+  // Vínculos aplicados: a partir daqui, passagem "fora da lista" já vinculada tem o `registrationId` do vínculo.
+  const events = resolveTimingEvents(toEngineEvents(eventRows));
+  const effective = effectiveTimingEvents(events);
   // Status derivado dos lançamentos (mesma função da ingestão): não depende de a coluna já ter sido atualizada.
   const status = deriveHeatStatus(heat.status, events) as LiveHeatStatus;
   const start = heatStart(events);
   const startEvent = start ? events.find((e) => e.id === start.startEventId) : undefined;
   const citedIds = startEvent?.payload?.configVersionIds ?? [];
 
+  const heatEcIds = heat.categories.map((c) => c.eventCategoryId);
+  const gridRegs = grid.map((g) => g.registration);
+  // Inscritos de fora do grid com passagem efetiva (a pista identificou pelo nº ou houve vínculo): sem eles
+  // as voltas sumiriam do resultado. Entram depois do grid, em qualquer status de inscrição.
+  const gridIds = new Set(gridRegs.map((r) => r.id));
+  const offGridIds = [...new Set(effective.flatMap((e) => (e.registrationId && !gridIds.has(e.registrationId) ? [e.registrationId] : [])))];
+  const offGridRegs = offGridIds.length
+    ? (
+        await db.registration.findMany({
+          where: { id: { in: offGridIds }, eventCategoryId: { in: heatEcIds } },
+          select: { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } },
+        })
+      ).sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }) || a.id.localeCompare(b.id))
+    : [];
+  const allRegs = [...gridRegs, ...offGridRegs];
+
   const people = new Map(
-    grid.map(({ registration: r }) => [
+    allRegs.map((r) => [
       r.id,
-      { displayName: publicDisplayName(r.pilot.name, nameMode), raceNumber: r.raceNumber, team: r.team, eventCategoryId: r.eventCategoryId },
+      {
+        displayName: publicDisplayName(r.pilot.name, nameMode),
+        fullName: r.pilot.name,
+        bike: r.bike,
+        raceNumber: r.raceNumber,
+        team: r.team,
+        eventCategoryId: r.eventCategoryId,
+      },
     ]),
   );
 
+  const unresolvedByNumber = new Map<string, TimingEventInput[]>();
+  for (const e of effective) {
+    const n = e.payload?.raceNumber;
+    if (e.registrationId !== null || !n || (e.type !== 'LAP_PASS' && e.type !== 'PENALTY' && e.type !== 'DSQ')) continue;
+    unresolvedByNumber.set(n, [...(unresolvedByNumber.get(n) ?? []), e]);
+  }
+  const unresolved: UnresolvedGroupDto[] = [...unresolvedByNumber]
+    .map(([raceNumber, list]) => ({
+      heatId: heat.id,
+      heatName: heat.name,
+      raceNumber,
+      eventIds: list.map((e) => e.id),
+      firstAt: list[0]!.deviceTimestamp,
+      lastAt: list.at(-1)!.deviceTimestamp,
+    }))
+    .sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }));
+
   // Versões das regras: a citada na largada (congelada) ou, na falta dela, a de maior número.
   const versions = await db.raceConfigVersion.findMany({
-    where: { eventCategoryId: { in: heat.categories.map((c) => c.eventCategoryId) } },
+    where: { eventCategoryId: { in: heatEcIds } },
     orderBy: { version: 'desc' },
     select: { id: true, eventCategoryId: true, config: true },
   });
 
   const categories: ResolvedCategory[] = heat.categories.map((hc) => {
     const catalog = hc.eventCategory.category;
-    const own = grid.map((g) => g.registration).filter((r) => r.eventCategoryId === hc.eventCategoryId);
+    const own = allRegs.filter((r) => r.eventCategoryId === hc.eventCategoryId);
     const mine = versions.filter((v) => v.eventCategoryId === hc.eventCategoryId);
     const cited = mine.find((v) => citedIds.includes(v.id));
     const chosen = cited ?? mine[0];
@@ -164,6 +211,7 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
     startedAt: start?.startedAt ?? null,
     people,
     categories,
+    unresolved,
   };
 }
 

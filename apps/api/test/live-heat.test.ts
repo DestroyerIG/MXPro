@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
 import { MOTOCROSS_TEMPLATE, type TimingEventInput, computeHeatResult } from '@mxpro/rules-engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { computeLiveHeat } from '../src/live/live-heat.service.ts';
+import { computeLiveHeat, resolveHeat } from '../src/live/live-heat.service.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Classificação ao vivo de uma bateria (fase 6a, spec §5.1 e §5.2). Banco real. */
@@ -250,5 +250,76 @@ describe('computeLiveHeat', () => {
     await startHeat(s, at);
     const dto = (await computeLiveHeat(db, s.heat.id, 1, now))!;
     expect(dto.heat.day).toBe('2027-03-13');
+  });
+});
+
+describe('vínculos e inscritos fora do grid', () => {
+  const link = (s: S, at: number, reg: { id: string }, ids: string[]) => put(s, 'LINK', at, reg.id, { linkedEventIds: ids, reason: 'Número digitado errado' });
+  async function offGrid(s: S) {
+    return addPilot(s.ev.id, s.mx2.ec.id, '33', 'Carla Dias', 'Equipe Beta');
+  }
+  async function unidentified(s: S, at: number, number = '99') {
+    const id = uuid();
+    await db.timingEvent.create({
+      data: { id, heatId: s.heat.id, registrationId: null, type: 'LAP_PASS', deviceTimestamp: new Date(at), source: 'MANUAL', deviceId: 'tablet-1', createdById: s.tkId, payload: { raceNumber: number } },
+    });
+    return id;
+  }
+
+  it('inscrito da categoria fora do grid, identificado pela pista, aparece com as voltas', async () => {
+    const s = await setup();
+    const c = await offGrid(s);
+    await startHeat(s);
+    await put(s, 'LAP_PASS', T0 + 60_000, c.id, { raceNumber: '33' });
+    await put(s, 'LAP_PASS', T0 + 120_000, c.id, { raceNumber: '33' });
+    const rows = (await computeLiveHeat(db, s.heat.id, 1, now))!.categories[0]!.rows;
+    expect(rows).toHaveLength(3);
+    expect(rows.find((r) => r.raceNumber === '33')).toMatchObject({ laps: 2, displayName: 'Carla Dias', team: 'Equipe Beta' });
+  });
+
+  it('passagens #99 vinculadas a C (fora do grid): C aparece e unresolved fica vazio', async () => {
+    const s = await setup();
+    const c = await offGrid(s);
+    await startHeat(s);
+    const e1 = await unidentified(s, T0 + 60_000);
+    const e2 = await unidentified(s, T0 + 125_000);
+    await link(s, T0 + 200_000, c, [e1, e2]);
+    const resolved = (await resolveHeat(db, s.heat.id))!;
+    expect(resolved.unresolved).toEqual([]);
+    expect(resolved.people.get(c.id)).toMatchObject({ fullName: 'Carla Dias', bike: 'Honda CRF 250F', raceNumber: '33' });
+    const rows = (await computeLiveHeat(db, s.heat.id, 1, now))!.categories[0]!.rows;
+    expect(rows.find((r) => r.raceNumber === '33')).toMatchObject({ laps: 2 });
+  });
+
+  it('sem LINK: unresolved traz o grupo #99 com os eventIds', async () => {
+    const s = await setup();
+    await startHeat(s);
+    const e1 = await unidentified(s, T0 + 60_000);
+    const e2 = await unidentified(s, T0 + 125_000);
+    const resolved = (await resolveHeat(db, s.heat.id))!;
+    expect(resolved.unresolved).toEqual([
+      { heatId: s.heat.id, heatName: 'Bateria 1', raceNumber: '99', eventIds: [e1, e2], firstAt: T0 + 60_000, lastAt: T0 + 125_000 },
+    ]);
+  });
+
+  it('UNDO de todas as passagens #99 (descarte): unresolved vazio', async () => {
+    const s = await setup();
+    await startHeat(s);
+    const e1 = await unidentified(s, T0 + 60_000);
+    const e2 = await unidentified(s, T0 + 125_000);
+    await put(s, 'UNDO', T0 + 200_000, null, { undoneEventId: e1 });
+    await put(s, 'UNDO', T0 + 200_001, null, { undoneEventId: e2 });
+    expect((await resolveHeat(db, s.heat.id))!.unresolved).toEqual([]);
+  });
+
+  it('o DTO público não traz fullName nem bike', async () => {
+    const s = await setup();
+    const c = await offGrid(s);
+    await startHeat(s);
+    await put(s, 'LAP_PASS', T0 + 60_000, c.id, { raceNumber: '33' });
+    const json = JSON.stringify((await computeLiveHeat(db, s.heat.id, 1, now))!);
+    expect(json).not.toContain('fullName');
+    expect(json).not.toContain('bike');
+    expect(json).not.toContain('Honda CRF 250F');
   });
 });
