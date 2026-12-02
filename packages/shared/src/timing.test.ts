@@ -34,9 +34,11 @@ describe('timingEventSchema', () => {
     expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: 1.5 }).success).toBe(false);
   });
 
-  it('recusa deviceTimestamp acima do limite de Date (8.64e15)', () => {
-    expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: 8_640_000_000_000_000 }).success).toBe(true);
-    expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: 8_640_000_000_000_001 }).success).toBe(false);
+  it('recusa deviceTimestamp depois de 31/12/9999 (o banco não guarda ano de 5 dígitos)', () => {
+    const max = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+    expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: max }).success).toBe(true);
+    expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: max + 1 }).success).toBe(false);
+    expect(timingEventSchema.safeParse({ ...LAP, deviceTimestamp: 8_640_000_000_000_000 }).success).toBe(false);
   });
 
   it('aceita LAP_PASS sem inscrição se trouxer o número de largada', () => {

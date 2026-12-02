@@ -16,6 +16,9 @@ export const TIMING_EVENT_SOURCES = ['MANUAL', 'TRANSPONDER'] as const;
 /** Máximo de eventos por lote de sincronização. */
 export const TIMING_BATCH_MAX = 200;
 
+/** Maior horário aceito num evento (ano 9999). */
+export const MAX_DEVICE_TIMESTAMP = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
 export const timingEventSchema = z
   .object({
     /** UUID gerado no cliente: é a chave de idempotência do servidor. */
@@ -23,8 +26,11 @@ export const timingEventSchema = z
     heatId: z.uuid('Bateria inválida.'),
     registrationId: z.uuid('Inscrição inválida.').nullable(),
     type: z.enum(TIMING_EVENT_TYPES),
-    /** Momento do toque em ms desde 1970 (inteiro). O teto é o maior valor que `new Date()` aceita. */
-    deviceTimestamp: z.number().int('O tempo deve ser inteiro (ms).').min(0).max(8_640_000_000_000_000, 'Tempo fora do intervalo válido.'),
+    /**
+     * Momento do toque em ms desde 1970 (inteiro). Teto: 31/12/9999 23:59:59.999 UTC. Acima disso o ano tem
+     * 5 dígitos e o Postgres/Prisma falham (500), o que travaria a fila inteira da bateria no tablet.
+     */
+    deviceTimestamp: z.number().int('O tempo deve ser inteiro (ms).').min(0).max(MAX_DEVICE_TIMESTAMP, 'Tempo fora do intervalo válido.'),
     source: z.enum(TIMING_EVENT_SOURCES),
     deviceId: z.string().min(1).max(64),
     createdById: z.uuid(),
