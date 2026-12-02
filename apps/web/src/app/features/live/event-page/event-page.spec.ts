@@ -342,6 +342,96 @@ describe('EventPage (página pública ao vivo)', () => {
     ]);
   });
 
+  it('passagem, penalidade ou DSQ depois da bandeirada busca a geral do dia de novo; volta de bateria em prova não', async () => {
+    // Bandeirada já dada (FINISHED), mas o pelotão ainda completa a última volta.
+    const flagged = (version: number, row: LiveRowDto) => liveHeat('h1', version, { rows: [row], finished: true });
+    const { fixture } = await setup(
+      liveEvent('h1', {
+        heats: [summary('h1', { status: 'FINISHED', startedAt: 1 }), summary('h2', { status: 'IN_PROGRESS', startedAt: 2 })],
+      }),
+      [flagged(1, liveRow('27', 1)), liveHeat('h2', 1)],
+    );
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+
+    // Uma passagem depois da bandeirada: mais uma volta para o 27.
+    feed.setHeats(flagged(2, { ...liveRow('27', 1), laps: 4 }), liveHeat('h2', 1));
+    await fixture.whenStable();
+    expect(feed.loadDay).toHaveBeenCalledTimes(2);
+
+    // Penalidade e depois DSQ lançadas depois da bandeirada.
+    feed.setHeats(flagged(3, { ...liveRow('27', 1), laps: 4, penaltyMs: 10_000 }), liveHeat('h2', 1));
+    await fixture.whenStable();
+    expect(feed.loadDay).toHaveBeenCalledTimes(3);
+    feed.setHeats(flagged(4, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
+    await fixture.whenStable();
+    expect(feed.loadDay).toHaveBeenCalledTimes(4);
+
+    // Só a versão subiu (TTL no polling), conteúdo igual: não busca.
+    feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
+    await fixture.whenStable();
+    // Uma volta da bateria em prova: também não (seria um GET por espectador a cada lote).
+    feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 2, { leaderLaps: 4 }));
+    await fixture.whenStable();
+    expect(feed.loadDay).toHaveBeenCalledTimes(4);
+  });
+
+  it('a geral do dia continua na tela enquanto recarrega (não pisca)', async () => {
+    const flagged = (version: number, laps: number) =>
+      liveHeat('h1', version, { rows: [{ ...liveRow('27', 1), laps }], finished: true });
+    const { el, fixture } = await setup(
+      liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] }),
+      [flagged(1, 3)],
+    );
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    await fixture.whenStable();
+    expect(el.querySelector('[data-testid="day-standings"]')).not.toBeNull();
+
+    let resolve: (dto: LiveDayDto) => void = () => undefined;
+    feed.loadDay.mockImplementationOnce(() => new Promise<LiveDayDto>((r) => (resolve = r)));
+    feed.setHeats(flagged(2, 4));
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(2));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="day-standings"]')?.textContent).toContain('Piloto 27');
+
+    resolve({ ...DAY, rows: [{ ...DAY.rows[0], displayName: 'Piloto Novo' }] });
+    await fixture.whenStable();
+    expect(el.querySelector('[data-testid="day-standings"]')?.textContent).toContain('Piloto Novo');
+  });
+
+  it('a geral do dia de outra categoria não fica na tela enquanto a nova carrega', async () => {
+    const event = liveEvent('h1', {
+      categories: [
+        { id: 'mx1', name: 'MX1' },
+        { id: 'mx2', name: 'MX2' },
+      ],
+      heats: [summary('h1', { status: 'IN_PROGRESS', startedAt: 1, categoryIds: ['mx1', 'mx2'] })],
+    });
+    const { el, fixture, tabs } = await setup(event, [twoCategoryHeat('h1', 1, [liveRow('11', 1)], [liveRow('27', 1)])]);
+    feed.loadDay.mockImplementation(async (categoryId: string) => ({ ...DAY, categoryId }));
+    tabs('Categorias')[1].click();
+    await fixture.whenStable();
+    feed.loadDay.mockImplementationOnce(() => new Promise<LiveDayDto>(() => undefined)); // nunca chega
+    tabs('Categorias')[0].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="day-standings"]')).toBeNull();
+  });
+
+  it('em polling, o status do resumo (mais novo) vence o da classificação guardada', async () => {
+    // A bandeirada veio pelo GET do evento; a classificação guardada de h1 ainda é de antes.
+    const event = liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] });
+    const polling = await setup(event, [liveHeat('h1', 1)]);
+    feed.mode.set('polling');
+    await polling.fixture.whenStable();
+    expect(polling.el.querySelector('[data-testid="main-heat"]')?.textContent).toContain('Encerrada');
+    expect(polling.text()).not.toContain('AO VIVO');
+    TestBed.resetTestingModule();
+
+    // Em SSE, a classificação do stream é a mais nova: ela vence.
+    const sse = await setup(event, [liveHeat('h1', 1)]);
+    expect(sse.el.querySelector('[data-testid="main-heat"]')?.textContent).toContain('Em prova');
+  });
+
   it('avisa quando os dados podem estar desatualizados', async () => {
     const dto = liveHeat('h1', 1);
     dto.updatedAt = Date.UTC(2026, 11, 5, 13, 4, 5); // 10:04:05 em São Paulo

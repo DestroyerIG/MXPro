@@ -11,7 +11,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import type { LiveCategoryDto, LiveDayRowDto, LiveHeatDto, LiveHeatStatus, LiveHeatSummaryDto } from '@mxpro/shared';
+import type { LiveCategoryDto, LiveDayDto, LiveDayRowDto, LiveHeatDto, LiveHeatStatus, LiveHeatSummaryDto } from '@mxpro/shared';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
 import { formatCalendarDay, formatEventClock, formatEventTime } from '../../../shared/format/date-time';
 import { plural } from '../../../shared/format/plural';
@@ -24,8 +24,9 @@ import { LiveTable } from '../live-table/live-table';
 
 /**
  * Bateria vista pela página: o resumo do GET do evento + a classificação mais nova que chegou (se chegou).
- * Em SSE, o resumo do evento NÃO é atualizado depois do primeiro GET; por isso o status vem primeiro
- * da classificação recebida pelo stream e só depois do resumo.
+ * O status vem da fonte mais nova: em SSE, a classificação empurrada pelo stream (o resumo só é relido de
+ * tempos em tempos); em polling, o resumo, relido a cada 3 s (a classificação guardada de uma bateria fora
+ * do ar pode ser velha).
  */
 interface HeatView {
   summary: LiveHeatSummaryDto;
@@ -74,9 +75,11 @@ export class EventPage {
 
   private readonly heatViews = computed<HeatView[]>(() => {
     const received = this.feed.heats();
+    const polling = this.feed.mode() === 'polling';
     return (this.event()?.heats ?? []).map((summary) => {
       const dto = received.get(summary.id) ?? null;
-      return { summary, dto, status: dto?.heat.status ?? summary.status, day: dto?.heat.day ?? summary.day };
+      const status = polling ? summary.status : (dto?.heat.status ?? summary.status);
+      return { summary, dto, status, day: dto?.heat.day ?? summary.day };
     });
   });
 
@@ -140,17 +143,21 @@ export class EventPage {
 
   // --- geral do dia ---
   /**
-   * Chave da busca da geral do dia: categoria, dia e o status de cada bateria. Só busca de novo quando
-   * uma bateria larga ou termina (não a cada volta), para não gerar um GET por espectador a cada lote.
-   * O `equal` compara pela chave, então um signal novo com o mesmo conteúdo não dispara a busca.
+   * Chave da busca da geral do dia: categoria, dia, o status de cada bateria e o CONTEÚDO das encerradas.
+   * Depois da bandeirada o pelotão ainda completa a última volta, e penalidade ou DSQ podem chegar: isso
+   * muda a geral, então a assinatura das linhas das encerradas entra na chave. As voltas de uma bateria em
+   * prova não entram (seria um GET por espectador a cada lote), nem a `version` (sobe sem mudar nada no
+   * polling). O `equal` compara pela chave, então um signal novo com o mesmo conteúdo não dispara a busca.
    */
   private readonly dayRequest = computed(
     () => {
       const category = this.category();
       const day = this.day();
       if (!this.event() || !category || !day) return undefined;
-      const statuses = this.categoryHeats().map((h) => `${h.summary.id}:${h.status}`).join(',');
-      return { category, day, key: `${category}|${day}|${statuses}` };
+      const heats = this.categoryHeats()
+        .map((h) => `${h.summary.id}:${h.status}${h.status === 'FINISHED' ? ':' + rowsSignature(h.dto, category) : ''}`)
+        .join(',');
+      return { category, day, key: `${category}|${day}|${heats}` };
     },
     { equal: (a, b) => a?.key === b?.key },
   );
@@ -162,9 +169,19 @@ export class EventPage {
     params: () => this.dayRequest(),
     loader: ({ params }) => this.feed.loadDay(params.category, params.day),
   });
+  /**
+   * Ao mudar a chave, o `resource` volta a "carregando" e perde o valor; a geral sumiria e voltaria a cada
+   * passagem depois da bandeirada. O linkedSignal guarda a última geral que chegou até a nova vir.
+   */
+  private readonly lastDayStandings = linkedSignal<LiveDayDto | undefined, LiveDayDto | undefined>({
+    source: () => (this.dayStandings.hasValue() ? this.dayStandings.value() : undefined),
+    computation: (next, previous) => next ?? previous?.value,
+  });
   protected readonly dayTable = computed(() => {
-    const standings = this.dayStandings.hasValue() ? this.dayStandings.value() : null;
-    if (!standings || standings.rows.length === 0) return null;
+    const standings = this.lastDayStandings();
+    // A última geral só vale para a mesma categoria e o mesmo dia (ao trocar de aba, não mostra a de outra).
+    if (!standings || standings.categoryId !== this.category() || standings.day !== this.day()) return null;
+    if (standings.rows.length === 0) return null;
     const names = new Map(this.heatViews().map((h) => [h.summary.id, h.summary.name]));
     return {
       provisional: standings.provisional,
@@ -250,6 +267,12 @@ export class EventPage {
         : `Volta ${category.leaderLaps}/${category.totalLaps}`;
     return { kind: 'table', category, lapLabel };
   }
+}
+
+/** Assinatura das linhas de uma categoria na bateria: muda quando volta, posição, status ou penalidade mudam. */
+function rowsSignature(dto: LiveHeatDto | null, categoryId: string): string {
+  const rows = dto?.categories.find((c) => c.categoryId === categoryId)?.rows ?? [];
+  return rows.map((r) => `${r.raceNumber}/${r.laps}/${r.position ?? '-'}/${r.status}/${r.penaltyMs}`).join(';');
 }
 
 /** Uma célula por bateria do dia: os pontos, ou DSQ/NC/DNS; "-" se o piloto não correu essa bateria. */

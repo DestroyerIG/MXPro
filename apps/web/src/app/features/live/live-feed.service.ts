@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import type { LiveDayDto, LiveEventDto, LiveHeatDto } from '@mxpro/shared';
+import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto } from '@mxpro/shared';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { LiveApi } from './live-api';
 
@@ -14,6 +14,8 @@ export const STALE_MS = 45_000;
 const STALE_CHECK_MS = 1_000;
 /** Uma bateria que a tela pediu por GET e não veio: as telas tentam de novo depois deste tempo. */
 export const HEAT_RETRY_MS = 5_000;
+/** Em SSE, de quanto em quanto tempo relê o resumo do evento (baterias novas, horários, patrocinadores). */
+export const EVENT_REFRESH_MS = 60_000;
 
 /**
  * Fonte da classificação ao vivo (spec §5.4), usada pela página pública e pelo telão.
@@ -22,6 +24,11 @@ export const HEAT_RETRY_MS = 5_000;
  * empurra mensagens (`heat`, `on-air`) por ela. É só servidor → cliente, que é tudo o que o ao vivo precisa,
  * e o navegador já reconecta sozinho. Se ele cair 3 vezes seguidas (ou não existir), o feed passa a perguntar
  * por GET a cada 3 s e tenta o SSE de novo a cada 60 s.
+ *
+ * Mensagens perdidas (queda curta, API reiniciando, polling) se recuperam assim: a cada reconexão o feed relê
+ * o evento e busca de novo as baterias guardadas que divergem do resumo; em SSE, o resumo é relido a cada 60 s
+ * e quando o stream cita uma bateria que ele não conhece; em polling, cada ciclo busca também as baterias
+ * guardadas que mudaram de status ou seguem em prova.
  *
  * `@Injectable()` SEM `providedIn`: cada tela o coloca no próprio `providers`, então nasce com a tela e
  * morre com ela (o `DestroyRef` fecha a conexão e os timers). Um service de root ficaria com o stream aberto
@@ -55,11 +62,17 @@ export class LiveFeed {
   /** O stream já disse qual bateria está no ar: o GET do evento (que pode vir de cache) não sobrescreve. */
   private onAirFromStream = false;
   private lastMessageAt = 0;
+  /** O stream já abriu uma vez nesta conexão: o próximo `onopen` é uma reconexão (pode ter perdido mensagens). */
+  private opened = false;
+  private eventInFlight = false;
+  /** Baterias fora do resumo que já motivaram uma releitura do evento (não relê a cada mensagem). */
+  private readonly unknownHeats = new Set<string>();
   private pollInFlight = false;
   private destroyed = false;
   private staleTimer?: ReturnType<typeof setInterval>;
   private pollTimer?: ReturnType<typeof setInterval>;
   private retryTimer?: ReturnType<typeof setInterval>;
+  private refreshTimer?: ReturnType<typeof setInterval>;
 
   constructor() {
     // DestroyRef: avisa quando o injetor da tela que forneceu o feed é destruído. É a hora de fechar o
@@ -76,6 +89,8 @@ export class LiveFeed {
     this.stop();
     this.eventId = eventId;
     this.onAirFromStream = false;
+    this.opened = false;
+    this.unknownHeats.clear();
     this._mode.set('sse');
     this.touch();
     // O "silêncio" é medido pela última mensagem (`heat`, `on-air` ou o `ping` de 20 s) ou pelo último `onopen`.
@@ -84,6 +99,10 @@ export class LiveFeed {
       () => this.silent.set(Date.now() - this.lastMessageAt > STALE_MS),
       STALE_CHECK_MS,
     );
+    // Em SSE o resumo do evento não vem pelo stream: relê de tempos em tempos (no polling, cada ciclo já relê).
+    this.refreshTimer = setInterval(() => {
+      if (this._mode() === 'sse') void this.resync(false);
+    }, EVENT_REFRESH_MS);
     void this.loadEvent(eventId);
     this.openStream();
   }
@@ -102,15 +121,71 @@ export class LiveFeed {
     return this.api.day(this.eventId, categoryId, day);
   }
 
-  private async loadEvent(eventId: string): Promise<void> {
+  /** Relê o evento. Devolve o resumo novo, ou null se falhou (ou a tela trocou de evento no meio). */
+  private async loadEvent(eventId: string): Promise<LiveEventDto | null> {
+    this.eventInFlight = true;
     try {
       const dto = await this.api.event(eventId);
-      if (eventId !== this.eventId) return;
-      this._event.set(dto);
+      if (eventId !== this.eventId) return null;
+      // O stream é mais novo que o GET (que pode vir do cache de 2 s): depois de um `on-air`, o "no ar" é dele.
+      this._event.set(this.onAirFromStream ? { ...dto, onAirHeatId: this._onAirHeatId() } : dto);
       if (!this.onAirFromStream) this._onAirHeatId.set(dto.onAirHeatId);
+      return dto;
     } catch {
       // Sem o evento agora: o stream e o polling continuam tentando trazer dados.
+      return null;
+    } finally {
+      this.eventInFlight = false;
     }
+  }
+
+  /**
+   * Relê o evento e busca de novo as baterias guardadas que divergem do resumo novo.
+   * `afterGap`: veio de uma reconexão; o "no ar" volta a valer pelo GET (o stream reenvia o dele ao conectar)
+   * e as baterias em prova também são buscadas, porque podem ter perdido voltas durante a queda.
+   */
+  private async resync(afterGap: boolean): Promise<void> {
+    const id = this.eventId;
+    if (id === null) return;
+    if (afterGap) this.onAirFromStream = false;
+    const dto = await this.loadEvent(id);
+    if (!dto) return;
+    await this.refreshHeats(this.staleHeats(dto.heats, afterGap));
+  }
+
+  /**
+   * Baterias guardadas que o resumo diz estarem diferentes: status mudou, ou (com `includeRunning`) seguem em
+   * prova e podem ter mudado desde a última classificação recebida.
+   */
+  private staleHeats(summaries: readonly LiveHeatSummaryDto[], includeRunning: boolean): string[] {
+    const stored = this._heats();
+    return summaries
+      .filter((s) => {
+        const dto = stored.get(s.id);
+        return dto !== undefined && (dto.heat.status !== s.status || (includeRunning && s.status === 'IN_PROGRESS'));
+      })
+      .map((s) => s.id);
+  }
+
+  /** Busca as baterias em paralelo; uma que falha não impede as outras (o próximo ciclo tenta de novo). */
+  private async refreshHeats(ids: Iterable<string>): Promise<void> {
+    const eventId = this.eventId;
+    await Promise.allSettled(
+      [...new Set(ids)].map(async (heatId) => {
+        const dto = await this.api.heat(heatId);
+        if (eventId === this.eventId) this.mergeHeat(dto);
+      }),
+    );
+  }
+
+  /** O stream citou uma bateria fora do resumo (criada depois que a página abriu): relê o evento. */
+  private ensureKnown(heatId: string | null): void {
+    const id = this.eventId;
+    if (heatId === null || id === null || this.eventInFlight || this.unknownHeats.has(heatId)) return;
+    if (this._event()?.heats.some((h) => h.id === heatId)) return;
+    // Uma vez por bateria: se nem o resumo novo a conhece, não vira um GET por mensagem (a releitura de 60 s cobre).
+    this.unknownHeats.add(heatId);
+    void this.loadEvent(id);
   }
 
   private openStream(): void {
@@ -127,8 +202,12 @@ export class LiveFeed {
     es.onopen = () => {
       this.errors = 0;
       this.touch();
+      // Reconexão (o navegador reabriu sozinho) ou volta do polling: o que mudou no intervalo pode ter se perdido.
+      const afterGap = this.opened || this._mode() === 'polling';
+      this.opened = true;
       if (this._mode() === 'polling') this.stopPolling();
       this._mode.set('sse');
+      if (afterGap) void this.resync(true);
     };
     es.onerror = () => {
       // Já em polling, esta era a nova tentativa de SSE: desiste e espera a próxima (60 s).
@@ -144,7 +223,9 @@ export class LiveFeed {
     es.addEventListener('ping', () => this.touch());
     es.addEventListener('heat', (e) => {
       this.touch();
-      this.mergeHeat(JSON.parse((e as MessageEvent<string>).data) as LiveHeatDto);
+      const dto = JSON.parse((e as MessageEvent<string>).data) as LiveHeatDto;
+      this.mergeHeat(dto);
+      this.ensureKnown(dto.heat.id);
     });
     es.addEventListener('on-air', (e) => {
       this.touch();
@@ -152,6 +233,7 @@ export class LiveFeed {
       this.onAirFromStream = true;
       this._onAirHeatId.set(heatId);
       this._event.update((ev) => (ev ? { ...ev, onAirHeatId: heatId } : ev));
+      this.ensureKnown(heatId);
     });
   }
 
@@ -170,7 +252,10 @@ export class LiveFeed {
     this.pollTimer = this.retryTimer = undefined;
   }
 
-  /** Um ciclo do polling: o evento (diz qual bateria está no ar) e, se houver, essa bateria. */
+  /**
+   * Um ciclo do polling: o evento (diz qual bateria está no ar) e as baterias que podem ter mudado: a no ar
+   * e as guardadas (as que a tela mostra, ex.: o telão fixado) que mudaram de status ou seguem em prova.
+   */
   private async poll(): Promise<void> {
     const id = this.eventId;
     if (id === null || this.pollInFlight) return;
@@ -181,7 +266,8 @@ export class LiveFeed {
       this.touch();
       this._event.set(dto);
       this._onAirHeatId.set(dto.onAirHeatId);
-      if (dto.onAirHeatId) this.mergeHeat(await this.api.heat(dto.onAirHeatId));
+      const ids = this.staleHeats(dto.heats, true);
+      await this.refreshHeats(dto.onAirHeatId ? [dto.onAirHeatId, ...ids] : ids);
     } catch {
       // Sem resposta: tenta de novo no próximo ciclo; o `stale` avisa se demorar.
     } finally {
@@ -210,7 +296,8 @@ export class LiveFeed {
     this.closeSource();
     this.stopPolling();
     clearInterval(this.staleTimer);
-    this.staleTimer = undefined;
+    clearInterval(this.refreshTimer);
+    this.staleTimer = this.refreshTimer = undefined;
     this.eventId = null;
     this.errors = 0;
   }
