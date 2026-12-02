@@ -219,6 +219,7 @@ export class TimingBoard {
       resize?.disconnect();
       notices?.disconnect();
       body.style.removeProperty('--toast-offset');
+      body.style.removeProperty('--toast-inset-right');
     });
   }
 
@@ -251,7 +252,7 @@ export class TimingBoard {
 
   /**
    * Avisos (toasts) aparecem acima de tudo que está docado no rodapé: a barra de ações e, em pé, o teclado
-   * fora da lista (que fica logo acima dela). Deitado, o teclado vai para o lado e não entra na conta.
+   * fora da lista (que fica logo acima dela). Deitado, o teclado vai para o lado: entra na margem direita.
    */
   private updateToastOffset(body: HTMLElement): void {
     const bar = this.actionBar()?.nativeElement;
@@ -260,6 +261,8 @@ export class TimingBoard {
     const portrait = typeof matchMedia === 'function' && matchMedia('(orientation: portrait)').matches;
     const keypadHeight = keypad && portrait ? keypad.offsetHeight : 0;
     body.style.setProperty('--toast-offset', `${bar.offsetHeight + keypadHeight}px`);
+    // Deitado, o teclado é uma coluna à direita: os avisos ficam na área à esquerda dele.
+    body.style.setProperty('--toast-inset-right', `${keypad && !portrait ? keypad.offsetWidth : 0}px`);
   }
 
   /** Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). */

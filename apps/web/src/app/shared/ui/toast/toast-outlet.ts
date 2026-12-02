@@ -11,7 +11,8 @@ const TONE_BORDER: Record<ToastTone, string> = {
 /**
  * Onde os toasts aparecem. Fica uma única vez no componente raiz (App).
  * A região `aria-live` existe sempre na página, para leitores de tela anunciarem cada toast novo.
- * Telas com barra fixa no rodapé (pista) definem `--toast-offset` para os avisos não a cobrirem.
+ * Telas com barra fixa no rodapé (pista) definem `--toast-offset` para os avisos não a cobrirem, e
+ * `--toast-inset-right` quando há um painel docado à direita (teclado fora da lista, deitado).
  */
 @Component({
   selector: 'ui-toast-outlet',
@@ -19,7 +20,7 @@ const TONE_BORDER: Record<ToastTone, string> = {
     <div
       role="status"
       aria-live="polite"
-      class="pointer-events-none fixed inset-x-0 bottom-[var(--toast-offset,0px)] z-50 flex flex-col items-center gap-2 p-4"
+      class="pointer-events-none fixed right-[var(--toast-inset-right,0px)] bottom-[var(--toast-offset,0px)] left-0 z-50 flex flex-col items-center gap-2 p-4"
     >
       @for (toast of toasts(); track toast.id) {
         <div

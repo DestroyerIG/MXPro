@@ -763,14 +763,17 @@ describe('TimingBoard (tela de pista)', () => {
           watch!.cb([], {} as ResizeObserver);
           expect(offset()).toBe('373px');
 
-          portrait = false; // deitado: o teclado vai para o lado, não empurra os avisos
+          portrait = false; // deitado: o teclado vai para o lado; os avisos encolhem para a esquerda dele
+          Object.defineProperty(keypad, 'offsetWidth', { configurable: true, value: 320 });
           watch!.cb([], {} as ResizeObserver);
           expect(offset()).toBe('153px');
+          expect(document.body.style.getPropertyValue('--toast-inset-right')).toBe('320px');
 
           portrait = true;
           Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === 'Cancelar')!.click();
           await until(() => expect(el.querySelector('app-off-list-keypad')).toBeNull());
           expect(offset()).toBe('153px');
+          expect(document.body.style.getPropertyValue('--toast-inset-right')).toBe('0px');
         } finally {
           vi.unstubAllGlobals();
         }
