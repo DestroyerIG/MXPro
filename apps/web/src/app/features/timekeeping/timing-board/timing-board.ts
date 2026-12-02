@@ -6,9 +6,11 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   isDevMode,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -105,6 +107,7 @@ export class TimingBoard {
   private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
   private readonly offListButton = viewChild('offListButton', { read: ElementRef<HTMLButtonElement> });
   private readonly noticesStrip = viewChild<ElementRef<HTMLElement>>('notices');
+  private readonly keypadElement = viewChild(OffListKeypad, { read: ElementRef<HTMLElement> });
   /** Avisos que não cabem na faixa (altura fixa) e ficaram abaixo da parte visível. */
   protected readonly hiddenNotices = signal(0);
 
@@ -189,8 +192,23 @@ export class TimingBoard {
       }
       const bar = this.actionBar()?.nativeElement;
       if (!bar || typeof ResizeObserver === 'undefined') return;
-      resize = new ResizeObserver(() => body.style.setProperty('--toast-offset', `${bar.offsetHeight}px`));
+      resize = new ResizeObserver(() => {
+        this.updateToastOffset(body);
+        this.measureNotices(); // girar o aparelho muda a quebra de linha dos avisos
+      });
       resize.observe(bar);
+      if (strip) resize.observe(strip);
+      const keypad = this.keypadElement()?.nativeElement;
+      if (keypad) resize.observe(keypad);
+    });
+    // Teclado fora da lista abriu/fechou: passa a medir (ou deixa de somar) a altura dele no --toast-offset.
+    // `untracked`: só o teclado é dependência deste effect; o resto é leitura de DOM.
+    effect(() => {
+      const keypad = this.keypadElement()?.nativeElement;
+      untracked(() => {
+        if (keypad) resize?.observe(keypad);
+        this.updateToastOffset(body);
+      });
     });
     // Ao sair da tela: a simulação é global (ConnectivityService é root) e o --toast-offset é do <body>.
     inject(DestroyRef).onDestroy(() => {
@@ -229,6 +247,19 @@ export class TimingBoard {
 
   protected onVisibilityChange(): void {
     if (this.doc.visibilityState === 'visible' && this.session.opened() && !this.noPack()) void this.keepScreenOn();
+  }
+
+  /**
+   * Avisos (toasts) aparecem acima de tudo que está docado no rodapé: a barra de ações e, em pé, o teclado
+   * fora da lista (que fica logo acima dela). Deitado, o teclado vai para o lado e não entra na conta.
+   */
+  private updateToastOffset(body: HTMLElement): void {
+    const bar = this.actionBar()?.nativeElement;
+    if (!bar) return;
+    const keypad = this.keypadElement()?.nativeElement;
+    const portrait = typeof matchMedia === 'function' && matchMedia('(orientation: portrait)').matches;
+    const keypadHeight = keypad && portrait ? keypad.offsetHeight : 0;
+    body.style.setProperty('--toast-offset', `${bar.offsetHeight + keypadHeight}px`);
   }
 
   /** Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). */

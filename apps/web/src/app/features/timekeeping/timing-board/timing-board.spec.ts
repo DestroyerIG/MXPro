@@ -731,6 +731,50 @@ describe('TimingBoard (tela de pista)', () => {
           vi.unstubAllGlobals();
         }
       });
+
+      it('em pé, com o teclado fora da lista aberto, --toast-offset soma a altura do teclado (aviso não cobre os dígitos)', async () => {
+        const observed: { target: Element; cb: ResizeObserverCallback }[] = [];
+        class FakeResizeObserver {
+          constructor(private readonly cb: ResizeObserverCallback) {}
+          observe(target: Element) {
+            observed.push({ target, cb: this.cb });
+          }
+          unobserve() {}
+          disconnect() {}
+        }
+        let portrait = true;
+        vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+        vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('portrait') ? portrait : false }));
+        try {
+          const { el, stable, until, button } = await setup();
+          await stable();
+          const footer = el.querySelector('footer')!;
+          Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 153 });
+          const offset = () => document.body.style.getPropertyValue('--toast-offset');
+          observed.find((o) => o.target === footer)!.cb([], {} as ResizeObserver);
+          expect(offset()).toBe('153px');
+
+          button('Piloto fora da lista').click();
+          await until(() => expect(el.querySelector('app-off-list-keypad')).not.toBeNull());
+          const keypad = el.querySelector('app-off-list-keypad')!;
+          Object.defineProperty(keypad, 'offsetHeight', { configurable: true, value: 220 });
+          const watch = observed.find((o) => o.target === keypad);
+          expect(watch).toBeDefined(); // o tamanho do teclado também é medido
+          watch!.cb([], {} as ResizeObserver);
+          expect(offset()).toBe('373px');
+
+          portrait = false; // deitado: o teclado vai para o lado, não empurra os avisos
+          watch!.cb([], {} as ResizeObserver);
+          expect(offset()).toBe('153px');
+
+          portrait = true;
+          Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === 'Cancelar')!.click();
+          await until(() => expect(el.querySelector('app-off-list-keypad')).toBeNull());
+          expect(offset()).toBe('153px');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
     });
 
     it('desfazer a largada depois de uma passagem avisa o motivo', async () => {
