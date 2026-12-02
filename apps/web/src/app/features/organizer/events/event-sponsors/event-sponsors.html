@@ -1,0 +1,73 @@
+<p class="mb-4 text-sm text-ink-2">
+  Os logos aparecem no rodapé do telão. Use o endereço (https://) de uma imagem já publicada.
+</p>
+
+<div class="mb-4 flex flex-wrap gap-2">
+  <a uiButton variant="secondary" size="sm" [href]="'/ao-vivo/' + eventId()" target="_blank" rel="noopener">Abrir página ao vivo</a>
+  <a uiButton variant="secondary" size="sm" [href]="'/ao-vivo/' + eventId() + '/telao'" target="_blank" rel="noopener">Abrir telão</a>
+</div>
+
+@if (error(); as message) {
+  <p role="alert" class="mb-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+}
+
+@if (sponsors.hasValue()) {
+  @if (rows().length) {
+    <ul class="grid gap-3">
+      @for (row of rows(); track row.key; let i = $index; let first = $first; let last = $last) {
+        <li class="grid items-center gap-3 rounded-lg border border-line bg-surface p-3 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,2fr)_auto]">
+          <!-- Prévia: só renderiza se for https (a API também rejeita o resto). -->
+          @if (row.logoUrl.startsWith('https://') && row.logoUrl.length > 8) {
+            <img [src]="row.logoUrl" [alt]="'Logo de ' + (row.name || 'patrocinador')" class="h-12 w-16 rounded bg-line object-contain" />
+          } @else {
+            <span class="h-12 w-16 rounded bg-line" aria-hidden="true"></span>
+          }
+          <input
+            type="text"
+            class="h-10 rounded-md border border-control bg-surface px-3 text-sm"
+            [attr.aria-label]="'Nome do patrocinador ' + (i + 1)"
+            placeholder="Nome"
+            maxlength="80"
+            [value]="row.name"
+            [disabled]="!editable()"
+            (input)="set(row.key, 'name', $any($event.target).value)"
+          />
+          <input
+            type="url"
+            class="h-10 rounded-md border border-control bg-surface px-3 text-sm"
+            [attr.aria-label]="'Endereço do logo ' + (i + 1)"
+            placeholder="https://..."
+            maxlength="500"
+            [value]="row.logoUrl"
+            [disabled]="!editable()"
+            (input)="set(row.key, 'logoUrl', $any($event.target).value)"
+          />
+          @if (editable()) {
+            <span class="flex gap-2">
+              <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Subir patrocinador ' + (i + 1)" [disabled]="first" (click)="move(i, -1)">Subir</button>
+              <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Descer patrocinador ' + (i + 1)" [disabled]="last" (click)="move(i, 1)">Descer</button>
+              <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover patrocinador ' + (i + 1)" (click)="remove(row.key)">Remover</button>
+            </span>
+          }
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhum patrocinador cadastrado.</p>
+  }
+
+  @if (editable()) {
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <button uiButton type="button" variant="secondary" [disabled]="rows().length >= max" (click)="add()">Adicionar patrocinador</button>
+      <button uiButton type="button" [disabled]="busy()" (click)="save()">Salvar patrocinadores</button>
+      <span class="text-xs text-ink-2">{{ rows().length }} de {{ max }}</span>
+    </div>
+  }
+} @else if (sponsors.error()) {
+  <div role="alert" class="rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar os patrocinadores.</p>
+    <button uiButton class="mt-4" (click)="sponsors.reload()">Tentar de novo</button>
+  </div>
+} @else {
+  <div aria-busy="true" class="h-40 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando os patrocinadores…</span></div>
+}
