@@ -174,6 +174,9 @@ export async function generateHeatGrid(
   await db.$transaction(async (tx) => {
     // Trava a bateria: dois cliques em "Gerar grid" ao mesmo tempo não misturam as posições.
     await tx.$executeRaw`SELECT 1 FROM "heats" WHERE "id" = ${heatId}::uuid FOR UPDATE`;
+    // De novo, já com a trava: o 1º lote do cronometrista pode ter largado a bateria depois da checagem de cima.
+    const locked = await tx.heat.findUnique({ where: { id: heatId }, select: { status: true } });
+    if (locked?.status !== 'SCHEDULED') throw new AppError(409, 'HEAT_STARTED', 'Esta bateria já largou: o grid não muda mais.');
     const paid = await paidEntries(tx, heat);
     if (paid.length === 0) {
       throw new AppError(409, 'NO_PAID_ENTRIES', 'Nenhum inscrito pago nas categorias desta bateria ainda.');
