@@ -64,17 +64,18 @@ describe('Rotas do app', () => {
     expect((await open('/entrar')).url).toBe('/painel');
   });
 
-  it.each([
-    ['/cronometragem', 'Cronometrista: Ana Souza', 'TIMEKEEPER'],
-    ['/ao-vivo', 'MX2 - Bateria 1', null],
-  ] as const)('carrega a área %s sob demanda', async (url, heading, role) => {
-    if (role) await signInAs(role);
-    expect((await open(url)).root.textContent).toContain(heading);
+  it('carrega a área /cronometragem sob demanda', async () => {
+    await signInAs('TIMEKEEPER');
+    expect((await open('/cronometragem')).root.textContent).toContain('Cronometrista: Ana Souza');
   });
 
-  it('páginas públicas (ao vivo) abrem sem consultar a sessão', async () => {
-    await open('/ao-vivo');
-    TestBed.inject(HttpTestingController).expectNone(ME_URL);
+  it('carrega a área /ao-vivo sob demanda, sem consultar a sessão', async () => {
+    const navigation = open('/ao-vivo');
+    const http = TestBed.inject(HttpTestingController);
+    // A área é baixada sob demanda; só depois o guard pergunta o evento atual.
+    (await vi.waitFor(() => http.expectOne('/api/public/live/current'))).flush({ eventId: null });
+    expect((await navigation).root.textContent).toContain('Nenhuma prova ao vivo agora');
+    http.expectNone(ME_URL);
   });
 
   it('mostra a página 404 em endereço desconhecido', async () => {

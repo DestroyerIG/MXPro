@@ -1,5 +1,7 @@
 import {
+  formatCalendarDay,
   formatDateRange,
+  formatEventClock,
   formatEventDay,
   formatEventDayTime,
   formatEventTime,
@@ -73,5 +75,18 @@ describe('formatDateRange', () => {
     ['2027-12-31', '2028-01-01', '31/12/2027 a 01/01/2028'],
   ])('%s → %s = %s', (start, end, expected) => {
     expect(formatDateRange(start, end)).toBe(expected);
+  });
+});
+
+describe('formatEventClock', () => {
+  it('hora com segundos no fuso do evento, a partir de ms em UTC', () => {
+    expect(formatEventClock(Date.UTC(2026, 11, 5, 13, 4, 5), SP)).toBe('10:04:05');
+  });
+});
+
+describe('formatCalendarDay', () => {
+  it('dia da semana e dd/mm de uma data do calendário', () => {
+    expect(formatCalendarDay('2026-12-05')).toBe('Sábado, 05/12');
+    expect(formatCalendarDay('2026-12-06')).toBe('Domingo, 06/12');
   });
 });

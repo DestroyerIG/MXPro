@@ -1,12 +1,17 @@
 import { type Routes } from '@angular/router';
+import { NoLiveEvent, redirectToCurrentEvent } from './current-event';
+import { EventPage } from './event-page/event-page';
 import { LiveBoard } from './live-board/live-board';
 
 /**
  * Resultados ao vivo (públicos, sem login). Bundle separado e leve.
- * /ao-vivo/telao: modo telão (este passo). A página pública para celular, com abas por categoria,
- * virá em /ao-vivo; até lá, /ao-vivo leva ao telão.
+ * /ao-vivo/:eventId: página do evento para celular; /ao-vivo/:eventId/telao: modo telão.
+ * Sem evento na URL, o guard leva ao evento publicado mais próximo de hoje.
+ * 'telao' vem antes de ':eventId' porque o router usa a primeira rota que casar.
  */
 export default [
-  { path: '', pathMatch: 'full', redirectTo: 'telao' },
-  { path: 'telao', component: LiveBoard, title: 'Telão ao vivo | MXPro' },
+  { path: '', pathMatch: 'full', canActivate: [redirectToCurrentEvent()], component: NoLiveEvent, title: 'Ao vivo | MXPro' },
+  { path: 'telao', canActivate: [redirectToCurrentEvent('telao')], component: NoLiveEvent, title: 'Telão ao vivo | MXPro' },
+  { path: ':eventId', component: EventPage, title: 'Ao vivo | MXPro' },
+  { path: ':eventId/telao', component: LiveBoard, title: 'Telão ao vivo | MXPro' },
 ] satisfies Routes;

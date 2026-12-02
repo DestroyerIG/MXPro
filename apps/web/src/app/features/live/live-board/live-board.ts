@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
-import type { LiveGap, LiveRowDto } from '@mxpro/shared';
+import type { LiveRowDto } from '@mxpro/shared';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
-import { formatGap, msToDisplay } from '../../../shared/format/race-time';
+import { msToDisplay } from '../../../shared/format/race-time';
 import { LiveApi } from '../live-api';
 import { LiveFeed } from '../live-feed.service';
-import { withMovement } from '../live.model';
+import { gapText, withMovement } from '../live.model';
 
 /** Linhas por página do telão. Mais que isso fica pequeno demais para ler de longe. */
 export const ROWS_PER_PAGE = 10;
@@ -12,12 +12,6 @@ export const PAGE_ROTATION_MS = 10_000;
 const CONTROLS_IDLE_MS = 3_000;
 
 const clockFormat = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' });
-
-/** Diferença no formato do servidor → texto ("-", "+2.8", "+1 volta"). */
-function gapText(gap: LiveGap | null): string {
-  if (gap === null || gap.type === 'LEADER') return '-';
-  return gap.type === 'LAPS' ? formatGap({ kind: 'laps', laps: gap.laps }) : formatGap({ kind: 'time', ms: gap.ms });
-}
 
 /**
  * Telão de resultado ao vivo (docs/arquitetura.md §4.4, PDF p. 7). Somente leitura, sem login.
