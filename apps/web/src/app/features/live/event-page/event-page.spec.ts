@@ -44,6 +44,7 @@ const DAY: LiveDayDto = {
   day: '2026-12-05',
   heatIds: ['h1'],
   provisional: true,
+  official: null,
   rows: [
     {
       position: 1,

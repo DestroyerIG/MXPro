@@ -29,29 +29,31 @@ enum PublicNameDisplay {
 }
 
 model User {
-  id                 String               @id @default(uuid(7)) @db.Uuid
+  id                  String               @id @default(uuid(7)) @db.Uuid
   /// Sempre gravado em minúsculas (normalizado pela API).
-  email              String               @unique
-  name               String
+  email               String               @unique
+  name                String
   /// Hash argon2id. A senha em texto nunca é armazenada.
-  passwordHash       String               @map("password_hash")
-  role               Role
+  passwordHash        String               @map("password_hash")
+  role                Role
   /// Usuário desativado não consegue logar e perde as sessões abertas.
-  active             Boolean              @default(true)
-  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
-  sessions           Session[]
-  raceConfigVersions RaceConfigVersion[]
-  mercadoPagoAccount MercadoPagoAccount[]
-  auditLogs          AuditLog[]
-  gridsGenerated     Heat[]
-  oauthStates        OAuthState[]
+  active              Boolean              @default(true)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions            Session[]
+  raceConfigVersions  RaceConfigVersion[]
+  mercadoPagoAccount  MercadoPagoAccount[]
+  auditLogs           AuditLog[]
+  gridsGenerated      Heat[]
+  oauthStates         OAuthState[]
   /// Inscrições do usuário como PILOTO.
-  registrations      Registration[]       @relation("RegistrationPilot")
+  registrations       Registration[]       @relation("RegistrationPilot")
   /// Vistorias feitas pelo usuário (secretaria/organizador).
-  inspections        Registration[]       @relation("RegistrationInspector")
-  consents           Consent[]
-  timingEvents       TimingEvent[]
+  inspections         Registration[]       @relation("RegistrationInspector")
+  consents            Consent[]
+  timingEvents        TimingEvent[]
+  officializedResults OfficialResult[]     @relation("OfficialResultOfficializedBy")
+  reopenedResults     OfficialResult[]     @relation("OfficialResultReopenedBy")
 
   @@map("users")
 }
@@ -136,35 +138,36 @@ model Championship {
 
 /// Evento = um dia (ou mais) de prova. Pode ser uma etapa de campeonato ou avulso.
 model Event {
-  id                      String          @id @default(uuid(7)) @db.Uuid
+  id                      String           @id @default(uuid(7)) @db.Uuid
   /// Nulo = evento avulso (fora de campeonato).
-  championshipId          String?         @map("championship_id") @db.Uuid
-  championship            Championship?   @relation(fields: [championshipId], references: [id], onDelete: Restrict)
+  championshipId          String?          @map("championship_id") @db.Uuid
+  championship            Championship?    @relation(fields: [championshipId], references: [id], onDelete: Restrict)
   /// Número da etapa no campeonato (1, 2, 3…). Só existe quando há campeonato.
-  stageNumber             Int?            @map("stage_number")
+  stageNumber             Int?             @map("stage_number")
   name                    String
   /// Datas do calendário no fuso do evento (sem hora). Evento de vários dias: start < end.
-  startDate               DateTime        @map("start_date") @db.Date
-  endDate                 DateTime        @map("end_date") @db.Date
+  startDate               DateTime         @map("start_date") @db.Date
+  endDate                 DateTime         @map("end_date") @db.Date
   /// Fuso IANA usado para exibir horários (datas no banco sempre em UTC).
-  timeZone                String          @default("America/Sao_Paulo") @map("time_zone")
+  timeZone                String           @default("America/Sao_Paulo") @map("time_zone")
   /// Local da prova (ex.: "Pista Terra Vermelha").
   venue                   String
   city                    String
   /// UF com 2 letras maiúsculas.
-  state                   String          @db.Char(2)
-  status                  EventStatus     @default(DRAFT)
+  state                   String           @db.Char(2)
+  status                  EventStatus      @default(DRAFT)
   /// Janela de inscrições. Fora dela (ou fechada manualmente) ninguém se inscreve.
-  registrationOpensAt     DateTime?       @map("registration_opens_at") @db.Timestamptz(3)
-  registrationClosesAt    DateTime?       @map("registration_closes_at") @db.Timestamptz(3)
+  registrationOpensAt     DateTime?        @map("registration_opens_at") @db.Timestamptz(3)
+  registrationClosesAt    DateTime?        @map("registration_closes_at") @db.Timestamptz(3)
   /// "Fechar inscrições agora" (ex.: vagas esgotadas), mesmo dentro da janela.
-  registrationClosedEarly Boolean         @default(false) @map("registration_closed_early")
-  createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt               DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  registrationClosedEarly Boolean          @default(false) @map("registration_closed_early")
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   categories              EventCategory[]
   heats                   Heat[]
   registrations           Registration[]
   sponsors                EventSponsor[]
+  officialResults         OfficialResult[]
 
   @@unique([championshipId, stageNumber])
   @@index([startDate])
@@ -205,21 +208,22 @@ model Category {
 
 /// Categoria disputada num evento: modalidade, valor da inscrição e vagas.
 model EventCategory {
-  id            String              @id @default(uuid(7)) @db.Uuid
-  eventId       String              @map("event_id") @db.Uuid
-  event         Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  categoryId    String              @map("category_id") @db.Uuid
-  category      Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  modality      Modality
+  id              String              @id @default(uuid(7)) @db.Uuid
+  eventId         String              @map("event_id") @db.Uuid
+  event           Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  categoryId      String              @map("category_id") @db.Uuid
+  category        Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  modality        Modality
   /// Valor da inscrição em CENTAVOS (dinheiro nunca em float).
-  entryFeeCents Int                 @map("entry_fee_cents")
+  entryFeeCents   Int                 @map("entry_fee_cents")
   /// Limite de inscritos. Nulo = sem limite.
-  maxEntries    Int?                @map("max_entries")
-  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  heats         HeatCategory[]
-  raceConfigs   RaceConfigVersion[]
-  registrations Registration[]
+  maxEntries      Int?                @map("max_entries")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  heats           HeatCategory[]
+  raceConfigs     RaceConfigVersion[]
+  registrations   Registration[]
+  officialResults OfficialResult[]
 
   @@unique([eventId, categoryId])
   /// Alvo da FK composta de HeatCategory (garante categoria e bateria do mesmo evento).
@@ -560,4 +564,33 @@ model TimingEvent {
   @@index([heatId, deviceTimestamp])
   @@index([heatId, serverReceivedAt, id])
   @@map("timing_events")
+}
+
+/// Resultado oficial de uma categoria em um dia (spec §5.4). O `snapshot` é congelado ao oficializar; reabrir
+/// só preenche os campos `reopened*` (uma vez) e a correção seguinte gera uma nova `revision`.
+model OfficialResult {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  eventId             String        @map("event_id") @db.Uuid
+  event               Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  eventCategoryId     String        @map("event_category_id") @db.Uuid
+  /// FK composta: o BANCO garante que a categoria é deste evento.
+  eventCategory       EventCategory @relation(fields: [eventCategoryId, eventId], references: [id, eventId], onDelete: Restrict)
+  /// Dia local do evento (AAAA-MM-DD).
+  day                 String        @db.VarChar(10)
+  revision            Int
+  officializedAt      DateTime      @map("officialized_at") @db.Timestamptz(3)
+  officializedById    String        @map("officialized_by_id") @db.Uuid
+  officializedBy      User          @relation("OfficialResultOfficializedBy", fields: [officializedById], references: [id], onDelete: Restrict)
+  reopenedAt          DateTime?     @map("reopened_at") @db.Timestamptz(3)
+  reopenedById        String?       @map("reopened_by_id") @db.Uuid
+  reopenedBy          User?         @relation("OfficialResultReopenedBy", fields: [reopenedById], references: [id], onDelete: Restrict)
+  reopenReason        String?       @map("reopen_reason")
+  /// Chegada do último evento de tempo considerado (detecta passagens tardias depois de oficializar).
+  lastEventReceivedAt DateTime?     @map("last_event_received_at") @db.Timestamptz(3)
+  eventCount          Int           @map("event_count")
+  snapshot            Json
+
+  @@unique([eventCategoryId, day, revision])
+  @@index([eventId, day])
+  @@map("official_results")
 }

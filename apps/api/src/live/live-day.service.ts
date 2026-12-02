@@ -61,5 +61,5 @@ export async function computeLiveDay(
     ];
   });
 
-  return { categoryId, day, heatIds: played.map((p) => p.heatId), provisional, rows };
+  return { categoryId, day, heatIds: played.map((p) => p.heatId), provisional, official: null, rows };
 }

@@ -11,7 +11,7 @@ import { type LiveLogger, computeLiveHeat } from './live-heat.service.ts';
  * Só lê `timing_events`; nunca grava.
  */
 
-export type LiveStreamEvent = 'heat' | 'on-air';
+export type LiveStreamEvent = 'heat' | 'on-air' | 'official';
 export type LiveSend = (event: LiveStreamEvent, data: unknown) => void;
 
 export interface LiveHubOptions {

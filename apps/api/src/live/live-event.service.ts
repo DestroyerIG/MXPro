@@ -52,6 +52,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
       startedAt,
       day: base === null ? null : eventDayKey(base, event.timeZone),
       categoryIds: h.categories.map((c) => c.eventCategory.categoryId),
+      version: 0, // a Task 7 preenche
     };
     return { dto, flagAt: flags.length ? Math.max(...flags) : null };
   });
@@ -81,6 +82,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
     days,
     onAirHeatId: onAir?.dto.id ?? null,
     sponsors,
+    officials: [], // a Task 5 preenche
   };
 }
 

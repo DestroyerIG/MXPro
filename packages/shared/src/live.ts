@@ -57,6 +57,8 @@ export interface LiveHeatSummaryDto {
   startedAt: number | null;
   day: string | null;
   categoryIds: string[];
+  /** Sobe a cada recálculo da bateria (o front ignora versão menor ou igual). */
+  version: number;
 }
 
 export interface LiveSponsorDto {
@@ -80,6 +82,8 @@ export interface LiveEventDto {
   days: string[];
   onAirHeatId: string | null;
   sponsors: LiveSponsorDto[];
+  /** Categorias/dias com resultado oficial vigente (`categoryId` do catálogo). */
+  officials: { categoryId: string; day: string; revision: number }[];
 }
 
 export interface LiveDayRowDto {
@@ -96,6 +100,8 @@ export interface LiveDayDto {
   day: string;
   heatIds: string[];
   provisional: boolean;
+  /** Revisão oficial vigente desta categoria no dia; nulo = provisório. */
+  official: { revision: number; officializedAt: number } | null;
   rows: LiveDayRowDto[];
 }
 
