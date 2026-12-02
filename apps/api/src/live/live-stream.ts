@@ -1,0 +1,66 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { AppError } from '../errors.ts';
+import type { LiveHub, LiveStreamEvent } from './live-bus.ts';
+
+/** Uma mensagem SSE: nome + JSON numa linha só (JSON.stringify nunca quebra linha), terminada por linha vazia. */
+export function sseMessage(event: LiveStreamEvent, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/** Cliente que não lê (rede ruim) não pode acumular memória sem fim no servidor. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+/**
+ * Stream do evento ao vivo (spec §5.3).
+ * SSE (Server-Sent Events) é uma resposta HTTP que nunca termina: o servidor vai escrevendo mensagens de texto e o
+ * navegador (`EventSource`) as entrega e reconecta sozinho. Usamos `reply.hijack()` porque o Fastify, por padrão,
+ * fecha a resposta quando o handler devolve; com hijack assumimos o `reply.raw` (o `http.ServerResponse` do Node).
+ */
+export async function streamLiveEvent(hub: LiveHub, eventId: string, request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const event = await hub.getEvent(eventId);
+  if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  const onAir = event.onAirHeatId ? await hub.getHeat(event.onAirHeatId) : null;
+  // Conferido depois dos awaits e antes de assinar (sem await no meio): o teto não estoura por corrida.
+  if (hub.isFull()) throw new AppError(503, 'LIVE_BUSY', 'Muita gente acompanhando agora. Tente de novo em instantes.');
+
+  reply.hijack();
+  const raw = reply.raw;
+  // Cliente que desistiu durante os awaits: o 'close' já passou e nunca descontaríamos a conexão.
+  if (raw.destroyed || !raw.socket || raw.socket.destroyed) {
+    raw.destroy();
+    return;
+  }
+  // Depois do hijack o Fastify não manda os cabeçalhos que os hooks (CORS, helmet) puseram no reply: levamos à mão.
+  const fromHooks = Object.entries(reply.getHeaders()).filter((entry): entry is [string, string | number | string[]] => entry[1] !== undefined);
+  raw.writeHead(200, {
+    ...Object.fromEntries(fromHooks),
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no', // proxy (nginx) não pode segurar as mensagens em buffer
+  });
+
+  let closed = false;
+  const write = (chunk: string) => {
+    if (closed || raw.writableEnded || raw.destroyed) return;
+    raw.write(chunk);
+    if (raw.writableLength > MAX_BUFFERED_BYTES) cleanup();
+  };
+
+  const unsubscribe = hub.subscribe(eventId, (name, data) => write(sseMessage(name, data)), () => cleanup());
+  const ping = setInterval(() => write(': ping\n\n'), hub.pingMs);
+
+  // Uma só limpeza, venha de onde vier (cliente saiu, buffer cheio, API desligando): desconta o contador uma vez.
+  function cleanup(): void {
+    if (closed) return;
+    closed = true;
+    clearInterval(ping);
+    unsubscribe();
+    if (!raw.writableEnded) raw.end();
+  }
+  request.raw.on('close', cleanup);
+  raw.on('close', cleanup);
+
+  write('retry: 3000\n\n');
+  if (onAir) write(sseMessage('heat', onAir));
+}

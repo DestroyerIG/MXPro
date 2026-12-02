@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../errors.ts';
-import { computeLiveDay } from '../live/live-day.service.ts';
-import { computeLiveEvent, findCurrentLiveEventId } from '../live/live-event.service.ts';
-import { computeLiveHeat } from '../live/live-heat.service.ts';
+import { findCurrentLiveEventId } from '../live/live-event.service.ts';
+import { streamLiveEvent } from '../live/live-stream.ts';
 import { eventDayKey } from '@mxpro/shared';
 import { idParam } from './params.ts';
 
@@ -19,7 +18,7 @@ function validDay(value: string): boolean {
 
 /**
  * Rotas públicas do ao vivo (spec §5.3): só GET, sem login, só leitura. O rate limit é folgado (300/min por IP)
- * porque muita gente na pista sai pelo mesmo IP; o cache de 2 s absorve o resto.
+ * porque muita gente na pista sai pelo mesmo IP; o cache do barramento (`app.live`) absorve o resto.
  */
 export async function liveRoutes(app: FastifyInstance): Promise<void> {
   const opts = { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } };
@@ -32,15 +31,14 @@ export async function liveRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/public/live/events/:eventId', opts, async (request, reply) => {
     cache(reply);
-    const dto = await computeLiveEvent(app.db, eventId(request.params), app.now());
+    const dto = await app.live.getEvent(eventId(request.params));
     if (!dto) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
     return dto;
   });
 
   app.get('/public/live/heats/:heatId', opts, async (request, reply) => {
     cache(reply);
-    // Versão 0 até o cache da bateria (Task 6) assumir a numeração.
-    const dto = await computeLiveHeat(app.db, heatId(request.params), 0, app.now(), request.log);
+    const dto = await app.live.getHeat(heatId(request.params));
     if (!dto) throw new AppError(404, 'HEAT_NOT_FOUND', 'Bateria não encontrada.');
     return dto;
   });
@@ -52,7 +50,7 @@ export async function liveRoutes(app: FastifyInstance): Promise<void> {
     const { dia } = request.query as { dia?: string };
     if (dia !== undefined && !validDay(dia)) throw new AppError(400, 'INVALID_DAY', 'Dia inválido. Use o formato AAAA-MM-DD.');
 
-    const event = await computeLiveEvent(app.db, evId, app.now());
+    const event = await app.live.getEvent(evId);
     if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
     if (!event.categories.some((c) => c.id === catId)) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.');
 
@@ -61,8 +59,13 @@ export async function liveRoutes(app: FastifyInstance): Promise<void> {
     const day = dia ?? (event.days.includes(today) ? today : event.days.at(-1));
     if (!day) throw new AppError(404, 'DAY_NOT_FOUND', 'Este evento ainda não tem dia com baterias.');
 
-    const dto = await computeLiveDay(app.db, evId, catId, day, app.now(), request.log);
+    const dto = await app.live.getDay(evId, catId, day);
     if (!dto) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.');
     return dto;
+  });
+
+  // Sem rate limit por IP de propósito (spec §5.3): o teto é global, de conexões abertas (`LIVE_BUSY`).
+  app.get('/public/live/events/:eventId/stream', async (request, reply) => {
+    await streamLiveEvent(app.live, eventId(request.params), request, reply);
   });
 }

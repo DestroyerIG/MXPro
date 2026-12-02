@@ -23,6 +23,8 @@ const schema = z
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     /** Duração da sessão sem uso. Renova sozinha enquanto o usuário usa o sistema. */
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+    /** "true" = atrás de proxy reverso: o IP real (rate limit) vem do X-Forwarded-For. Padrão: só em produção. */
+    TRUST_PROXY: z.enum(['true', 'false']).optional(),
     // ─── Mercado Pago (ADR 0005). Credenciais do APLICATIVO em "Suas integrações"; a conta que
     // recebe é a do contratante, conectada pela tela Financeiro (OAuth). Opcionais em desenvolvimento.
     MP_CLIENT_ID: z.string().trim().min(1).optional(),
@@ -75,6 +77,8 @@ export interface AppConfig {
   sessionTtlMs: number;
   /** Cookie só por HTTPS (produção). Em desenvolvimento o front roda em http://localhost. */
   cookieSecure: boolean;
+  /** Confiar no X-Forwarded-For (IP real atrás do proxy reverso). */
+  trustProxy: boolean;
   mercadoPago: MercadoPagoConfig | null;
 }
 
@@ -94,6 +98,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     logLevel: e.LOG_LEVEL,
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
     cookieSecure: e.NODE_ENV === 'production',
+    trustProxy: e.TRUST_PROXY ? e.TRUST_PROXY === 'true' : e.NODE_ENV === 'production',
     mercadoPago:
       e.MP_CLIENT_ID && e.MP_CLIENT_SECRET && e.MP_REDIRECT_URI && e.MP_WEBHOOK_SECRET && e.PAYMENT_TOKEN_KEY
         ? {

@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config.ts';
 import { registerAuth } from './auth/auth.plugin.ts';
 import { registerErrorHandling } from './errors.ts';
+import { type LiveHub, type LiveHubOptions, createLiveHub } from './live/live-bus.ts';
 import { type MercadoPagoOAuth, createMercadoPagoOAuth } from './payments/mercadopago/oauth-client.ts';
 import { type MercadoPagoOrders, createMercadoPagoOrders } from './payments/mercadopago/orders-client.ts';
 import { categoryRoutes } from './routes/categories.ts';
@@ -28,6 +29,8 @@ declare module 'fastify' {
     now: () => Date;
     /** Integração com o Mercado Pago (null = não configurada). */
     mercadoPago: { config: AppConfig['mercadoPago']; oauth: MercadoPagoOAuth | null; orders: MercadoPagoOrders | null };
+    /** Barramento do ao vivo: cache da classificação e streams SSE. */
+    live: LiveHub;
   }
 }
 
@@ -41,13 +44,15 @@ export interface AppDeps {
   mercadoPagoOrders?: MercadoPagoOrders;
   /** Relógio (os testes fixam a hora). */
   now?: () => Date;
+  /** Ajustes do ao vivo (os testes encurtam coalescência e ping). */
+  liveOptions?: LiveHubOptions;
 }
 
 /**
  * Monta a aplicação SEM abrir porta: o server.ts chama listen(); os testes usam app.inject().
  * Rotas finas: validam entrada e chamam services (docs/arquitetura.md §6).
  */
-export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders, now }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders, now, liveOptions }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       config.nodeEnv === 'test'
@@ -59,7 +64,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
             ...(config.nodeEnv === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
           },
     // Atrás de proxy reverso (HTTPS) o IP real vem do cabeçalho; necessário para limitar tentativas por IP.
-    trustProxy: config.nodeEnv === 'production',
+    trustProxy: config.trustProxy,
   });
 
   app.decorate('db', db);
@@ -69,6 +74,13 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
     orders: config.mercadoPago ? (mercadoPagoOrders ?? createMercadoPagoOrders()) : null,
   });
   app.decorate('now', now ?? (() => new Date()));
+  app.decorate('live', createLiveHub({ db, now: () => app.now(), log: app.log, ...liveOptions }));
+  // preClose (e não onClose): o Fastify só termina de fechar quando as conexões acabam, e um stream SSE
+  // nunca acaba sozinho. Encerramos os streams antes de o servidor parar de aceitar conexões.
+  app.addHook('preClose', (done) => {
+    app.live.close();
+    done();
+  });
   registerErrorHandling(app);
 
   await app.register(helmet);

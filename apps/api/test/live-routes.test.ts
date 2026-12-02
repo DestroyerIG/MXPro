@@ -23,7 +23,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await app?.close();
   await resetDb(db);
-  app = await integrationApp(db, {}, { now: () => now });
+  // Sem cache: estes testes gravam direto no banco (sem passar pela ingestão que invalida o cache).
+  app = await integrationApp(db, {}, { now: () => now, liveOptions: { cacheTtlMs: 0 } });
   org = await actingAs(app, db, 'ORGANIZER');
 });
 
@@ -107,7 +108,7 @@ describe('rotas públicas do ao vivo', () => {
     const heat = await get(`/api/public/live/heats/${h1.id}`);
     expect(heat.statusCode).toBe(200);
     expect(heat.headers['cache-control']).toBe('public, max-age=2');
-    expect(heat.json()).toMatchObject({ heat: { id: h1.id, status: 'FINISHED', finished: true }, version: 0 });
+    expect(heat.json()).toMatchObject({ heat: { id: h1.id, status: 'FINISHED', finished: true }, version: 1 });
     expect(heat.json().categories[0].rows.map((r: { raceNumber: string }) => r.raceNumber)).toEqual(['14', '22']);
 
     const day = await get(`/api/public/live/events/${s.ev.id}/categories/${s.cat.id}/day`);

@@ -30,7 +30,10 @@ export async function timekeepingRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: timekeeping, bodyLimit: 512 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: sessionKey } } },
     async (request): Promise<TimingSyncResponse> => {
       const heatId = idParam(request.params, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
-      return ingestTimingBatch(app.db, heatId, request.user!.id, request.body, () => app.now());
+      const result = await ingestTimingBatch(app.db, heatId, request.user!.id, request.body, () => app.now());
+      // Depois do commit: avisa o ao vivo (não espera o recálculo; o lote é sempre de UMA bateria).
+      if (result.accepted.length > 0) app.live.notifyHeatChanged(heatId);
+      return result;
     },
   );
 
