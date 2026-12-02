@@ -207,8 +207,14 @@ export class TimingSession {
     return this.append('LAP_PASS', null, { raceNumber }, at);
   }
 
+  /** Alguma categoria da bateria tem penalidade padrão? Sem nenhuma, a ação Penalidade fica indisponível. */
+  readonly canPenalize = computed(() => (this.pack()?.categories ?? []).some((c) => c.config.defaultPenaltyMs > 0));
+
+  /** Penalidade padrão da categoria do piloto. Valor 0 (sem penalidade configurada) não grava: a API recusaria. */
   applyPenalty(key: string): Promise<TimingEvent | undefined> {
-    return this.appendFor('PENALTY', key, { penaltyMs: this.defaultPenaltyMsOf(key) });
+    const penaltyMs = this.defaultPenaltyMsOf(key);
+    if (penaltyMs <= 0) return Promise.resolve(undefined);
+    return this.appendFor('PENALTY', key, { penaltyMs });
   }
 
   disqualify(key: string): Promise<TimingEvent | undefined> {

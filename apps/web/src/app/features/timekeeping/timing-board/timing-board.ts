@@ -214,6 +214,11 @@ export class TimingBoard {
     }
     const number = this.session.raceNumberOf(key);
     this.mode.set('lap');
+    if (mode === 'penalty' && this.session.defaultPenaltyMsOf(key) <= 0) {
+      // Bateria com categorias misturadas: a do piloto tocado não tem penalidade padrão.
+      this.toasts.show(`A categoria do #${number} não tem penalidade padrão configurada. Nada foi registrado.`, { tone: 'warn' });
+      return;
+    }
     const event = mode === 'penalty' ? await this.session.applyPenalty(key) : await this.session.disqualify(key);
     if (!event) return;
     this.notifyWithUndo(

@@ -210,9 +210,10 @@
     #actions: a altura medida desta barra vira o --toast-offset (avisos aparecem acima dela).
   -->
   <footer #actions class="grid shrink-0 grid-cols-2 gap-2 border-t border-line bg-canvas p-2 sm:px-6 landscape:grid-cols-4 md:grid-cols-4 tall:gap-3 tall:py-4">
+    <!-- Sem penalidade padrão em nenhuma categoria (0), não há o que aplicar: o servidor recusaria o evento. -->
     <button uiButton size="track" variant="secondary" [attr.aria-pressed]="mode() === 'penalty'"
             [class.outline-3]="mode() === 'penalty'" [class.outline-warn]="mode() === 'penalty'"
-            (click)="toggleMode('penalty')">
+            [disabled]="!session.canPenalize()" (click)="toggleMode('penalty')">
       Penalidade
     </button>
     <button uiButton size="track" variant="danger" [attr.aria-pressed]="mode() === 'dsq'"

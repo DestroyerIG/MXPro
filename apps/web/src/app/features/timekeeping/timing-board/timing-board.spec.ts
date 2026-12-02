@@ -168,6 +168,13 @@ describe('TimingBoard (tela de pista)', () => {
     expect(el.textContent).not.toContain('Toque no piloto que recebe'); // desarmou
   });
 
+  it('categoria sem penalidade padrão (0): Penalidade fica indisponível e nada é gravado', async () => {
+    const { action, session } = await setup({ pack: buildTestPack({ defaultPenaltyMs: 0 }) });
+    expect(action('Penalidade').disabled).toBe(true);
+    expect(await session.applyPenalty(regId('14'))).toBeUndefined(); // nem pela sessão: o servidor recusaria
+    expect(session.events().some((e) => e.type === 'PENALTY')).toBe(false);
+  });
+
   it('Desfazer última anula a última ação sem apagar nada', async () => {
     const { card, action, until } = await setup();
     card('88').click();
