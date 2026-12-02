@@ -40,7 +40,7 @@ function lapsByPilot(events: readonly TimingEventDto[], heatStartedAt: number): 
     const key = entryKeyOf({ registrationId: e.registrationId, payload: e.payload ?? {} });
     const list = result.get(key) ?? [];
     const previousAt = lastPassAt.get(key) ?? heatStartedAt; // 1ª volta conta da largada
-    list.push({ eventId: e.id, raceNumber: '', lap: list.length + 1, lapMs: e.deviceTimestamp - previousAt });
+    list.push({ eventId: e.id, raceNumber: e.payload?.raceNumber ?? '', lap: list.length + 1, lapMs: e.deviceTimestamp - previousAt });
     result.set(key, list);
     lastPassAt.set(key, e.deviceTimestamp);
   }
@@ -78,7 +78,8 @@ export function recentPasses(
   const numberOf = new Map(entries.map((e) => [e.key, e.raceNumber]));
   const at = new Map(events.map((e) => [e.id, e.deviceTimestamp]));
   return [...lapsByPilot(events, heatStartedAt)]
-    .flatMap(([key, passes]) => passes.map((p) => ({ ...p, raceNumber: numberOf.get(key) ?? '?' })))
+    // Nº do cartão; sem cartão (pacote não conhece a inscrição), o nº gravado no próprio evento.
+    .flatMap(([key, passes]) => passes.map((p) => ({ ...p, raceNumber: numberOf.get(key) ?? (p.raceNumber || '?') })))
     .sort((a, b) => (at.get(b.eventId) ?? 0) - (at.get(a.eventId) ?? 0))
     .slice(0, limit);
 }

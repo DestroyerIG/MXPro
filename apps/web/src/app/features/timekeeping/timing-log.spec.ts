@@ -84,6 +84,11 @@ describe('recentPasses', () => {
     ]);
   });
 
+  it('sem cartão para a chave, usa o nº gravado no próprio evento (nunca "?" se ele existe)', () => {
+    const events = [ev('LAP_PASS', 'r99', 75_000, { raceNumber: '99' })];
+    expect(recentPasses(entries, events, START, 10)[0]).toMatchObject({ raceNumber: '99', lap: 1 });
+  });
+
   it('respeita o limite', () => {
     const events = [1, 2, 3].map((i) => ev('LAP_PASS', 'r27', i * 70_000));
     expect(recentPasses(entries, events, START, 2)).toHaveLength(2);

@@ -208,6 +208,44 @@ describe('TimingSession', () => {
     expect(session.pilots().find((p) => p.entry.key === '#77')!.laps).toBe(2);
   });
 
+  describe('fora da lista identificado pelo servidor (inscrição que não está no pacote)', () => {
+    const OFF_REG = '019a1000-0000-7000-8000-00000000f099';
+
+    it('o cartão continua com as mesmas voltas, a lista mostra o nº e o próximo toque soma a volta 2', async () => {
+      const { session, store } = await startedSetup();
+      const first = (await session.recordOffListLap('99'))!;
+      // Servidor vinculou o nº 99 a uma inscrição confirmada que não estava no pacote (sync + pull).
+      const linked = { ...first, registrationId: OFF_REG, origin: 'REMOTE' as const, syncState: 'SYNCED' as const };
+      await store.putRemote([linked]);
+      session.mergeRemote([linked]);
+
+      const card = session.pilots().find((p) => p.entry.raceNumber === '99')!;
+      expect(card.entry).toMatchObject({ key: OFF_REG, registrationId: OFF_REG, pilotName: 'Fora da lista', provisional: true });
+      expect(card.laps).toBe(1);
+      expect(session.passes()[0]).toMatchObject({ raceNumber: '99', lap: 1 });
+
+      const second = (await session.recordOffListLap('99'))!;
+      expect(second.registrationId).toBe(OFF_REG);
+      expect(second.payload.raceNumber).toBe('99');
+      expect(session.entries().filter((e) => e.raceNumber === '99')).toHaveLength(1);
+      expect(session.pilots().find((p) => p.entry.key === OFF_REG)!.laps).toBe(2);
+      expect(session.passes()[0]).toMatchObject({ raceNumber: '99', lap: 2 });
+
+      // Recarregar a página: o vínculo veio do IndexedDB e o cartão continua igual.
+      const reopened = TestBed.runInInjectionContext(() => new TimingSession());
+      await reopened.open(TEST_HEAT_ID);
+      expect(reopened.pilots().find((p) => p.entry.key === OFF_REG)).toMatchObject({ laps: 2, entry: { raceNumber: '99' } });
+    });
+
+    it('passagem de outro aparelho para inscrição fora do pacote aparece num cartão "Fora da lista"', async () => {
+      const { session } = await startedSetup();
+      session.mergeRemote([
+        localEvent({ registrationId: OFF_REG, deviceId: 'tablet-2', origin: 'REMOTE', syncState: 'SYNCED', payload: { raceNumber: '99' }, deviceTimestamp: session.startedAt()! + 60_000 }),
+      ]);
+      expect(session.pilots().find((p) => p.entry.key === OFF_REG)).toMatchObject({ laps: 1, entry: { raceNumber: '99', pilotName: 'Fora da lista' } });
+    });
+  });
+
   it('recordOffListLap com número que já está na lista usa a inscrição dele', async () => {
     const { session } = await startedSetup();
     const event = (await session.recordOffListLap('27'))!;

@@ -72,22 +72,32 @@ export class TimingSession {
   readonly timekeeperName = computed(() => this.auth.user()?.name ?? '');
 
   /**
-   * Cartões da tela: os do pacote + um cartão provisório para cada nº "fora da lista" lançado
-   * (derivado dos eventos, então sobrevive à recarga da página).
+   * Cartões da tela: os do pacote + um cartão "Fora da lista" para cada nº lançado fora dele (derivado dos
+   * eventos, então sobrevive à recarga da página). Dois tipos de cartão fora da lista:
+   * - ainda não identificado: chave `#<nº>` (evento sem inscrição);
+   * - identificado pelo servidor (inscrição confirmada que não veio no pacote), ou lançado por outro
+   *   aparelho para uma inscrição que não está no nosso pacote: chave = a inscrição, nº do `payload`.
+   *   Sem isso o cartão e as voltas sumiriam quando o vínculo chega do servidor.
    */
   readonly entries = computed<HeatEntry[]>(() => {
     const pack = this.pack();
     const base = pack ? toHeatEntries(pack) : [];
-    const provisional = new Map<string, HeatEntry>();
+    const inPack = new Set(base.map((e) => e.key));
+    const offList = new Map<string, HeatEntry>();
     for (const e of this._events()) {
+      if (e.type === 'UNDO') continue; // o UNDO só aponta para outro evento: não cria cartão
       const raceNumber = e.payload.raceNumber;
-      if (e.registrationId !== null || !raceNumber) continue;
+      if (e.registrationId === null && !raceNumber) continue; // evento da bateria toda (largada, bandeirada)
       const key = entryKeyOf(e);
-      if (!provisional.has(key)) {
-        provisional.set(key, { key, registrationId: null, raceNumber, pilotName: 'Fora da lista', eventCategoryId: null, provisional: true });
+      if (inPack.has(key)) continue;
+      const known = offList.get(key);
+      if (!known) {
+        offList.set(key, { key, registrationId: e.registrationId, raceNumber: raceNumber ?? '?', pilotName: 'Fora da lista', eventCategoryId: null, provisional: true });
+      } else if (known.raceNumber === '?' && raceNumber) {
+        offList.set(key, { ...known, raceNumber });
       }
     }
-    return [...base, ...provisional.values()];
+    return [...base, ...offList.values()];
   });
 
   /** Largada que vale (a mais cedo entre as não desfeitas) — função do motor de regras. */
@@ -189,6 +199,7 @@ export class TimingSession {
   recordOffListLap(rawNumber: string, at?: number): Promise<TimingEvent | undefined> {
     const raceNumber = rawNumber.trim();
     if (!raceNumber) return Promise.resolve(undefined); // nada digitado: não grava
+    // Inclui os cartões "Fora da lista" já identificados: o 2º toque no mesmo nº soma no mesmo cartão.
     const known = this.entries().find((e) => e.raceNumber === raceNumber);
     if (known) return this.appendFor('LAP_PASS', known.key, {}, at);
     return this.append('LAP_PASS', null, { raceNumber }, at);
@@ -287,11 +298,15 @@ export class TimingSession {
     return (categories.find((c) => c.eventCategoryId === eventCategoryId) ?? categories[0])?.config;
   }
 
-  /** Lançamento de um piloto (cartão): no provisório não há inscrição, vai o nº. */
+  /**
+   * Lançamento de um piloto (cartão). Cartão "Fora da lista" leva o nº no `payload` (com ou sem inscrição):
+   * é dele que a tela tira o número, já que o pacote não conhece esse piloto.
+   */
   private appendFor(type: TimingEventType, key: string, payload: TimingEvent['payload'] = {}, at?: number) {
     const entry = this.entries().find((e) => e.key === key);
     if (!entry) return Promise.resolve(undefined);
-    return this.append(type, entry.registrationId, entry.registrationId ? payload : { ...payload, raceNumber: entry.raceNumber }, at);
+    const withNumber = entry.provisional && /^\d+$/.test(entry.raceNumber);
+    return this.append(type, entry.registrationId, withNumber ? { ...payload, raceNumber: entry.raceNumber } : payload, at);
   }
 
   /**
