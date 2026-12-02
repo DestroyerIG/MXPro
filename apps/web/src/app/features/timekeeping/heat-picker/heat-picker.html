@@ -70,7 +70,7 @@
     <ui-status-badge [tone]="viewOf(row.state).tone" size="lg">{{ viewOf(row.state).label }}</ui-status-badge>
   </div>
   @if (row.downloadedAt) {
-    <p class="mt-2 text-sm text-ink-2">Baixada em {{ row.downloadedAt | date: 'dd/MM HH:mm' }}</p>
+    <p class="mt-2 text-sm text-ink-2">Baixada em {{ row.downloadedAt | date: 'dd/MM HH:mm' : 'America/Sao_Paulo' }}</p>
   }
   @if (row.pending > 0) {
     <p class="mt-1 text-sm font-bold text-ink">{{ row.pending }} pendente{{ row.pending === 1 ? '' : 's' }}: abra a bateria para enviar.</p>
