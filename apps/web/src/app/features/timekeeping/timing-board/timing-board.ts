@@ -104,6 +104,9 @@ export class TimingBoard {
   /** Barra de ações (BANDEIRADA, Desfazer...): a altura dela empurra os avisos (toasts) para cima. */
   private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
   private readonly offListButton = viewChild('offListButton', { read: ElementRef<HTMLButtonElement> });
+  private readonly noticesStrip = viewChild<ElementRef<HTMLElement>>('notices');
+  /** Avisos que não cabem na faixa (altura fixa) e ficaram abaixo da parte visível. */
+  protected readonly hiddenNotices = signal(0);
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -176,7 +179,14 @@ export class TimingBoard {
     // A altura é MEDIDA (muda com a largura e a orientação), não estimada.
     // Conceito: afterNextRender roda uma vez depois que o DOM existe (e só no navegador); e o
     // ResizeObserver avisa a cada mudança de tamanho da barra (girar o aparelho, quebra de linha).
+    let notices: MutationObserver | undefined;
     afterNextRender(() => {
+      // Faixa de avisos: recalcula o "+N avisos abaixo" quando um aviso entra ou sai (MutationObserver).
+      const strip = this.noticesStrip()?.nativeElement;
+      if (strip && typeof MutationObserver !== 'undefined') {
+        notices = new MutationObserver(() => this.measureNotices());
+        notices.observe(strip, { childList: true, subtree: true });
+      }
       const bar = this.actionBar()?.nativeElement;
       if (!bar || typeof ResizeObserver === 'undefined') return;
       resize = new ResizeObserver(() => body.style.setProperty('--toast-offset', `${bar.offsetHeight}px`));
@@ -189,6 +199,7 @@ export class TimingBoard {
       clearTimeout(this.suspectTimer);
       this.connectivity.simulateOffline.set(false);
       resize?.disconnect();
+      notices?.disconnect();
       body.style.removeProperty('--toast-offset');
     });
   }
@@ -218,6 +229,22 @@ export class TimingBoard {
 
   protected onVisibilityChange(): void {
     if (this.doc.visibilityState === 'visible' && this.session.opened() && !this.noPack()) void this.keepScreenOn();
+  }
+
+  /** Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). */
+  protected measureNotices(): void {
+    const strip = this.noticesStrip()?.nativeElement;
+    if (!strip) return;
+    const visibleBottom = strip.scrollTop + strip.clientHeight;
+    const hidden = Array.from(strip.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute('data-notices-more') && c.offsetTop + c.offsetHeight > visibleBottom + 1,
+    ).length;
+    this.hiddenNotices.set(hidden);
+  }
+
+  protected showHiddenNotices(): void {
+    const strip = this.noticesStrip()?.nativeElement;
+    strip?.scrollTo?.({ top: strip.scrollHeight, behavior: 'smooth' });
   }
 
   /** `key` identifica o cartão (inscrição do piloto, ou `#nº` no "fora da lista"). A gravação é assíncrona: o toque só aparece depois de salvo. */

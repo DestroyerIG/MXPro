@@ -596,6 +596,28 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('app-off-list-keypad .inset-0')).toBeNull();
     });
 
+    it('faixa de avisos cheia: indicador "+N avisos abaixo" (a faixa não cresce); some quando rola até o fim', async () => {
+      const { el, outbox, until } = await setup();
+      (outbox as unknown as { _syncErrors: WritableSignal<unknown> })._syncErrors.set([
+        { heatId: 'b1', code: 'HEAT_NOT_FOUND' },
+        { heatId: 'b2', code: 'HEAT_NOT_FOUND' },
+        { heatId: 'b3', code: 'HEAT_NOT_FOUND' },
+      ]);
+      await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(3));
+      const strip = el.querySelector<HTMLElement>('[data-notices]')!;
+      expect(strip.className).toContain('h-24'); // altura fixa continua (Ruling K/L)
+      // jsdom não faz layout: cada aviso tem 48 px e a faixa mostra 96 px (2 avisos).
+      const define = (target: object, values: Record<string, number>) =>
+        Object.entries(values).forEach(([k, v]) => Object.defineProperty(target, k, { value: v, configurable: true }));
+      el.querySelectorAll('[data-sync-error]').forEach((n, i) => define(n, { offsetTop: i * 48, offsetHeight: 48 }));
+      define(strip, { clientHeight: 96, scrollHeight: 144, scrollTop: 0 });
+      strip.dispatchEvent(new Event('scroll'));
+      await until(() => expect(strip.querySelector('[data-notices-more]')?.textContent?.trim()).toBe('+1 aviso abaixo'));
+      define(strip, { scrollTop: 48 }); // rolou até o fim
+      strip.dispatchEvent(new Event('scroll'));
+      await until(() => expect(strip.querySelector('[data-notices-more]')).toBeNull());
+    });
+
     it('avisos ficam numa faixa reservada de altura fixa: vazia ou cheia, os cartões não mexem nem são cobertos', async () => {
       const empty = await setup();
       const stripEmpty = empty.el.querySelector('[data-notices]')!;

@@ -114,7 +114,7 @@
         Faixa de avisos RESERVADA: sempre presente, altura fixa e rolagem própria. Aviso novo aparece aqui
         dentro; os cartões não mudam de lugar e nada fica por cima deles. (Erros graves, acima, são exceção.)
       -->
-      <div data-notices class="grid h-24 shrink-0 content-start gap-2 overflow-y-auto px-4 py-2 sm:px-6 tall:col-span-full" aria-label="Avisos">
+      <div #notices data-notices class="relative grid h-24 shrink-0 content-start gap-2 overflow-y-auto px-4 py-2 sm:px-6 tall:col-span-full" aria-label="Avisos" (scroll)="measureNotices()">
         @if (rejectedOpen() && rejected().length) {
           <section class="border-b-2 border-danger bg-surface px-4 py-3 sm:px-6" aria-label="Lançamentos recusados">
             <h2 class="font-bold text-danger-text">Recusados pelo servidor (continuam salvos neste aparelho)</h2>
@@ -152,6 +152,12 @@
             <span>REPETIDO? A passagem do #{{ d.raceNumber }} foi lançada também em outro aparelho.</span>
             <button uiButton type="button" variant="secondary" size="lg" (click)="undoDuplicate(d.eventId)">Desfazer</button>
           </div>
+        }
+        <!-- Avisos escondidos abaixo da faixa (altura fixa): o indicador gruda no rodapé dela e leva até eles. -->
+        @if (hiddenNotices() > 0) {
+          <button type="button" data-notices-more class="sticky bottom-0 justify-self-end rounded-full bg-chrome px-4 py-2 text-sm font-bold text-on-chrome shadow" (click)="showHiddenNotices()">
+            +{{ hiddenNotices() }} aviso{{ hiddenNotices() === 1 ? '' : 's' }} abaixo
+          </button>
         }
       </div>
 
