@@ -40,6 +40,20 @@ const EVENT_LABEL: Partial<Record<TimingEventType, string>> = {
   HEAT_START: 'largada',
   UNDO: 'desfazer',
 };
+/**
+ * Motivo de o servidor recusar o envio de uma bateria inteira, em linguagem de pista (o código técnico
+ * `HEAT_NOT_FOUND`/`HTTP_400` não diz nada a quem está na pista). Código desconhecido: mensagem genérica.
+ */
+const SYNC_ERROR_REASON: Record<string, string> = {
+  HEAT_NOT_FOUND: 'a bateria não existe mais no servidor (pode ter sido apagada)',
+  VALIDATION_ERROR: 'o servidor não aceitou o formato dos lançamentos (atualize o app)',
+  BAD_REQUEST: 'o servidor não aceitou o formato dos lançamentos (atualize o app)',
+  INVALID_CURSOR: 'não foi possível ler os lançamentos dos outros aparelhos',
+  FORBIDDEN: 'seu perfil não tem permissão para cronometrar',
+  NOT_FOUND: 'endereço da bateria não encontrado no servidor',
+};
+const SYNC_ERROR_FALLBACK = 'erro inesperado do servidor';
+
 /** Tempo do aviso de toque repetido (mesmo do "Desfazer" padrão). */
 const SUSPECT_HIGHLIGHT_MS = 5_000;
 
@@ -128,6 +142,7 @@ export class TimingBoard {
     return [...byHeat.values()].map((e) => ({
       ...e,
       scope: e.heatId === this.session.heat().id ? 'desta bateria' : 'de outra bateria',
+      reason: SYNC_ERROR_REASON[e.code] ?? SYNC_ERROR_FALLBACK,
     }));
   });
   protected readonly rejected = computed(() =>

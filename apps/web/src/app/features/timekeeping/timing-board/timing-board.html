@@ -127,7 +127,7 @@
         }
         @for (e of syncErrors(); track e.heatId) {
           <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-sync-error>
-            O servidor recusou o envio {{ e.scope }} ({{ e.code }}). Os lançamentos continuam salvos neste aparelho.
+            O servidor recusou o envio {{ e.scope }}: {{ e.reason }}. Os lançamentos continuam salvos neste aparelho.
           </div>
         }
         @for (w of outbox.warnings(); track w.code + w.message) {

@@ -432,6 +432,21 @@ describe('TimingBoard (tela de pista)', () => {
       await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(2));
     });
 
+    it('erro de envio em pt-BR, sem código técnico; código desconhecido vira mensagem genérica', async () => {
+      const { el, outbox, until, session } = await setup();
+      (outbox as unknown as { _syncErrors: WritableSignal<unknown> })._syncErrors.set([
+        { heatId: session.heat().id, code: 'HEAT_NOT_FOUND' },
+        { heatId: 'b2', code: 'HTTP_418' },
+      ]);
+      await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(2));
+      const [mine, other] = Array.from(el.querySelectorAll('[data-sync-error]')).map((e) => e.textContent!.replace(/\s+/g, ' ').trim());
+      expect(mine).toBe(
+        'O servidor recusou o envio desta bateria: a bateria não existe mais no servidor (pode ter sido apagada). Os lançamentos continuam salvos neste aparelho.',
+      );
+      expect(other).toBe('O servidor recusou o envio de outra bateria: erro inesperado do servidor. Os lançamentos continuam salvos neste aparelho.');
+      expect(el.textContent).not.toMatch(/HEAT_NOT_FOUND|HTTP_418/);
+    });
+
     it('aviso do servidor (CONFIG_CHANGED) aparece depois do envio', async () => {
       const { el, stable, until } = await setup();
       TestBed.inject(ConnectivityService).simulateOffline.set(false);
