@@ -341,11 +341,13 @@ export class TimingBoard {
   }
 
   /**
-   * Sair (trocar de usuário no aparelho). Com lançamentos ainda não enviados NÃO sai: eles continuam
+   * Sair (trocar de usuário no aparelho). Com lançamentos DESTE usuário ainda não enviados NÃO sai: eles continuam
    * no aparelho, mas só sobem enquanto o dono da sessão estiver entrado; melhor esperar a fila esvaziar.
    */
   protected requestLogout(): void {
-    const pending = this.outbox.pendingCount();
+    // Só os lançamentos de QUEM está saindo: os de outra pessoa continuam no aparelho e sobem quando ela entrar.
+    const userId = this.auth.user()?.id;
+    const pending = this.session.events().filter((e) => e.syncState === 'PENDING' && e.createdById === userId).length;
     if (pending > 0) {
       this.toasts.show(
         `Há ${pending} ${pending === 1 ? 'lançamento ainda não enviado' : 'lançamentos ainda não enviados'}. Espere a sincronização antes de sair.`,

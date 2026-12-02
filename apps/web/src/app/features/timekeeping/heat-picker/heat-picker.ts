@@ -7,6 +7,7 @@ import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { Button } from '../../../shared/ui/button/button';
 import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/status-badge';
+import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { TimingStore } from '../storage/timing-store.service';
 import type { StoredHeatPack } from '../storage/timing-db';
 import { TimingApi } from '../sync/timing-api.service';
@@ -50,6 +51,7 @@ export class HeatPicker {
   private readonly store = inject(TimingStore);
   private readonly connectivity = inject(ConnectivityService);
   protected readonly auth = inject(SessionService);
+  private readonly toasts = inject(ToastService);
 
   protected readonly rows = signal<readonly HeatRow[]>([]);
   protected readonly loading = signal(true);
@@ -72,8 +74,26 @@ export class HeatPicker {
     return this.load();
   }
 
-  protected requestLogout(): void {
-    void this.auth.logout();
+  /**
+   * Sair: com lançamentos DESTE usuário ainda não enviados, não sai (só sobem com ele entrado; mesma regra da
+   * tela de pista). Pendentes de outra pessoa não bloqueiam. IndexedDB ilegível: não há como saber, então sai.
+   */
+  protected async requestLogout(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    let pending = 0;
+    try {
+      pending = (await this.store.allPending()).filter((e) => e.createdById === userId).length;
+    } catch {
+      /* sem leitura local */
+    }
+    if (pending > 0) {
+      this.toasts.show(
+        `Há ${pending} ${pending === 1 ? 'lançamento ainda não enviado' : 'lançamentos ainda não enviados'}. Abra a bateria e espere a sincronização antes de sair.`,
+        { tone: 'warn' },
+      );
+      return;
+    }
+    await this.auth.logout();
   }
 
   /** Sessão expirada: esquece o usuário guardado e vai ao login (senão o login mandaria de volta para cá). */

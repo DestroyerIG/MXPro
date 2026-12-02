@@ -267,7 +267,22 @@ describe('TimingBoard (tela de pista)', () => {
       TestBed.inject(HttpTestingController).expectOne(LOGOUT_URL).flush(null);
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/entrar'));
     });
+    it('pendentes só de OUTRA pessoa não bloqueiam: sai (eles ficam no aparelho para quem lançou)', async () => {
+      const other = '019a0000-0000-7000-8000-0000000000ff';
+      const { el, stable, until, answerSync, session } = await setup({
+        extra: (now) => [localEvent({ registrationId: regId('27'), createdById: other, deviceTimestamp: now - 1_000 })],
+      });
+      TestBed.inject(ConnectivityService).simulateOffline.set(false);
+      await until(() => {
+        answerSync();
+        expect(session.events().filter((e) => e.syncState === 'PENDING').map((e) => e.createdById)).toEqual([other]);
+      });
+      sair(el).click();
+      await stable();
+      TestBed.inject(HttpTestingController).expectOne(LOGOUT_URL).flush(null);
+    });
   });
+
   describe('largada', () => {
     it('antes da largada: botão LARGADA no lugar do relógio e cartões desabilitados', async () => {
       const { el, card, button } = await setup({ started: false });

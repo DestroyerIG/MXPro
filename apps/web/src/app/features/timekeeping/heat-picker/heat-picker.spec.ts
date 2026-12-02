@@ -2,7 +2,8 @@ import { HttpTestingController, type TestRequest } from '@angular/common/http/te
 import { TestBed } from '@angular/core/testing';
 import { Router, type Routes, provideRouter } from '@angular/router';
 import { guestOnly } from '../../../core/auth/auth.guards';
-import { SessionService } from '../../../core/auth/session.service';
+import { LOGOUT_URL, SessionService } from '../../../core/auth/session.service';
+import { ToastService } from '../../../shared/ui/toast/toast.service';
 import type { HeatPackDto, TimekeepingHeatDto } from '@mxpro/shared';
 import Dexie from 'dexie';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
@@ -169,6 +170,35 @@ describe('HeatPicker (escolha da bateria)', () => {
     const router = TestBed.inject(Router);
     await vi.waitFor(() => expect(decodeURIComponent(router.url)).toBe('/entrar?voltar=/cronometragem'));
     expect(TestBed.inject(SessionService).user()).toBeNull();
+  });
+
+  describe('Sair', () => {
+    const sair = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLButtonElement>('header button')).find((b) => b.textContent?.trim() === 'Sair')!;
+
+    it('com lançamentos MEUS ainda não enviados, bloqueia e avisa (como na tela de pista)', async () => {
+      const { store, request, until, el, http } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+      await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING' }));
+      await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING' }));
+      (await request(LIST_URL)).flush([]);
+      await until(() => expect(el.textContent).toContain('2 pendentes'));
+      sair(el).click();
+      await vi.waitFor(() =>
+        expect(TestBed.inject(ToastService).toasts().at(-1)).toMatchObject({
+          tone: 'warn',
+          message: 'Há 2 lançamentos ainda não enviados. Abra a bateria e espere a sincronização antes de sair.',
+        }),
+      );
+      http.expectNone(LOGOUT_URL);
+    });
+
+    it('pendentes só de outra pessoa não bloqueiam', async () => {
+      const { store, request, until, el, http } = await setup({ saved: [packOf(ID_A, 'Bateria 1')] });
+      await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING', createdById: '019a0000-0000-7000-8000-0000000000ff' }));
+      (await request(LIST_URL)).flush([]);
+      await until(() => expect(el.textContent).toContain('1 pendente'));
+      sair(el).click();
+      await vi.waitFor(() => expect(http.match(LOGOUT_URL)).toHaveLength(1));
+    });
   });
 
   it('pede armazenamento persistente a cada abertura da lista (e não quebra se o navegador não suporta)', async () => {
