@@ -9,3 +9,5 @@ export * from './rules.js';
 export * from './payments.js';
 export * from './registrations.js';
 export * from './grid.js';
+export * from './timing.js';
+export * from './race-number.js';

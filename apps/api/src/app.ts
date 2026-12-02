@@ -16,6 +16,7 @@ import { healthRoutes } from './routes/health.ts';
 import { paymentRoutes } from './routes/payments.ts';
 import { registrationRoutes } from './routes/registrations.ts';
 import { settingsRoutes } from './routes/settings.ts';
+import { timekeepingRoutes } from './routes/timekeeping.ts';
 import { userRoutes } from './routes/users.ts';
 
 declare module 'fastify' {
@@ -92,6 +93,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(categoryRoutes);
       await api.register(paymentRoutes);
       await api.register(registrationRoutes);
+      await api.register(timekeepingRoutes);
     },
     { prefix: '/api' },
   );

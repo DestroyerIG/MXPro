@@ -90,6 +90,16 @@ export class SessionService {
     void this.router.navigate([LOGIN_PAGE], { queryParams: isSafeReturnUrl(back) ? { voltar: back } : {} });
   }
 
+  /**
+   * "Entrar de novo" de uma tela que tratou o 401 sozinha (cronometragem usa SKIP_SESSION_EXPIRE e mantém o
+   * usuário guardado para seguir operando offline). Sem esquecer o usuário, o guard da tela de login
+   * (`guestOnly`) acharia que ainda há sessão e mandaria de volta. A fila de lançamentos fica no IndexedDB.
+   */
+  async reauthenticate(returnUrl: string): Promise<void> {
+    this.forget();
+    await this.router.navigate([LOGIN_PAGE], { queryParams: isSafeReturnUrl(returnUrl) ? { voltar: returnUrl } : {} });
+  }
+
   private async load(): Promise<SessionUser | null> {
     const cached = readCache();
     if (cached) {

@@ -19,7 +19,8 @@ const TAP_HINT: Record<TapMode, string> = { lap: 'TOQUE', penalty: 'PENALIZAR', 
       type="button"
       [class]="buttonClass()"
       [attr.aria-label]="ariaLabel()"
-      (click)="tapped.emit(pilot().entry.registrationId)"
+      [disabled]="disabled()"
+      (click)="tapped.emit(pilot().entry.key)"
     >
       <span class="flex items-start justify-between gap-2">
         <span class="text-5xl leading-none font-bold">{{ pilot().entry.raceNumber }}</span>
@@ -42,12 +43,16 @@ export class PilotCard {
   /** Última passagem registrada: cartão em laranja. */
   readonly highlighted = input(false);
   readonly mode = input<TapMode>('lap');
+  /** Antes da largada ninguém passa pela linha: o cartão não aceita toque. */
+  readonly disabled = input(false);
   /** Última passagem abaixo da volta mínima: possível toque repetido (aviso, não bloqueio). */
   readonly suspect = input(false);
-  // output(): evento para o pai. Uso: (tapped)="onTap($event)". Leva o id da inscrição.
+  // output(): evento para o pai. Uso: (tapped)="onTap($event)". Leva a chave do cartão (inscrição, ou `#nº` no piloto fora da lista).
   readonly tapped = output<string>();
 
   protected readonly shortName = computed(() => {
+    // Piloto fora da lista: ainda não há nome, só o número digitado.
+    if (this.pilot().entry.provisional) return '(fora da lista)';
     const parts = this.pilot().entry.pilotName.split(' ');
     return parts.length > 1 ? `${parts[0][0]}. ${parts.at(-1)}` : parts[0];
   });
@@ -63,7 +68,7 @@ export class PilotCard {
   protected readonly buttonClass = computed(() => {
     const base =
       'block w-full min-h-32 cursor-pointer touch-manipulation rounded-lg border-2 p-3 text-left select-none ' +
-      'transition-transform active:scale-[0.97] ';
+      'transition-transform active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ';
     // Toque suspeito: contorno âmbar grosso por cima de qualquer outro estado.
     const suspect = this.suspect() ? 'outline-solid outline-4 outline-offset-2 outline-warn ' : '';
     if (this.highlighted()) return base + suspect + 'border-brand-strong bg-brand-strong text-on-brand';

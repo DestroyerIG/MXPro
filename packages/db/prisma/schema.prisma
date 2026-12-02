@@ -51,6 +51,7 @@ model User {
   /// Vistorias feitas pelo usuário (secretaria/organizador).
   inspections        Registration[]       @relation("RegistrationInspector")
   consents           Consent[]
+  timingEvents       TimingEvent[]
 
   @@map("users")
 }
@@ -231,6 +232,7 @@ model Heat {
   gridGeneratedById String?        @map("grid_generated_by_id") @db.Uuid
   gridGeneratedBy   User?          @relation(fields: [gridGeneratedById], references: [id], onDelete: SetNull)
   gridPositions     GridPosition[]
+  timingEvents      TimingEvent[]
 
   @@unique([id, eventId])
   @@index([eventId, scheduledAt])
@@ -345,6 +347,7 @@ model Registration {
   payments         Payment[]
   gridPositions    GridPosition[]
   consents         Consent[]
+  timingEvents     TimingEvent[]
 
   @@index([eventId, status])
   @@index([eventCategoryId, status])
@@ -493,4 +496,49 @@ model GridPosition {
   @@unique([heatId, registrationId])
   @@index([registrationId])
   @@map("grid_positions")
+}
+
+// ─── Fase 5: cronometragem offline ──────────────────────────────────────────────────────────
+// Desenho na spec docs/superpowers/specs/2026-12-01-cronometragem-offline-design.md (§5.1).
+
+enum TimingEventType {
+  LAP_PASS
+  PENALTY
+  DSQ
+  UNDO
+  FINISH_FLAG
+  HEAT_START
+}
+
+enum TimingSource {
+  MANUAL
+  TRANSPONDER
+}
+
+/// Evento de cronometragem: APPEND-ONLY. Um trigger no banco recusa UPDATE e DELETE (e a FK para a
+/// bateria é RESTRICT); correção de tempo = novo evento compensatório (UNDO, PENALTY...). Resultado e
+/// classificação são derivados destes eventos pelo motor de regras. O `id` nasce no aparelho (UUID),
+/// o que torna o envio idempotente (INSERT ... ON CONFLICT DO NOTHING). CHECKs na migration.
+model TimingEvent {
+  id               String          @id @db.Uuid
+  heatId           String          @map("heat_id") @db.Uuid
+  heat             Heat            @relation(fields: [heatId], references: [id], onDelete: Restrict)
+  /// Nulo em HEAT_START e FINISH_FLAG, e em passagem de piloto fora da lista (payload.raceNumber).
+  registrationId   String?         @map("registration_id") @db.Uuid
+  registration     Registration?   @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  type             TimingEventType
+  /// Horário do toque, já corrigido pelo offset do relógio do servidor.
+  deviceTimestamp  DateTime        @map("device_timestamp") @db.Timestamptz(3)
+  /// Quando o servidor recebeu (auditoria e cursor de leitura incremental).
+  serverReceivedAt DateTime        @default(now()) @map("server_received_at") @db.Timestamptz(3)
+  source           TimingSource
+  deviceId         String          @map("device_id")
+  createdById      String          @map("created_by_id") @db.Uuid
+  createdBy        User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  /// penaltyMs, undoneEventId, reason, raceNumber, configVersionIds.
+  payload          Json            @default("{}")
+
+  @@index([heatId, deviceTimestamp])
+  @@index([heatId, serverReceivedAt, id])
+  @@map("timing_events")
 }

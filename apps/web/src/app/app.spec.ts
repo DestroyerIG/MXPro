@@ -24,7 +24,7 @@ describe('Rotas do app', () => {
   it.each<[Role, string, string]>([
     ['ORGANIZER', '/painel', 'app-event-dashboard'],
     ['SECRETARY', '/painel', 'app-event-dashboard'],
-    ['TIMEKEEPER', '/cronometragem', 'app-timing-board'],
+    ['TIMEKEEPER', '/cronometragem', 'app-heat-picker'],
     ['PILOT', '/minhas-inscricoes', 'app-my-registrations'],
   ])('raiz (/) leva %s para a área dele (%s)', async (role, expected, selector) => {
     await signInAs(role);
@@ -65,7 +65,7 @@ describe('Rotas do app', () => {
   });
 
   it.each([
-    ['/cronometragem', 'BATERIA 1 • MX2', 'TIMEKEEPER'],
+    ['/cronometragem', 'Cronometrista: Ana Souza', 'TIMEKEEPER'],
     ['/ao-vivo', 'MX2 - Bateria 1', null],
   ] as const)('carrega a área %s sob demanda', async (url, heading, role) => {
     if (role) await signInAs(role);

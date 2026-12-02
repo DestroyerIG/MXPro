@@ -9,6 +9,7 @@ const LOCALE = 'pt-BR';
 // Formatadores são caros de criar; guardamos um por fuso.
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
 const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatter(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, options: Intl.DateTimeFormatOptions) {
   let f = cache.get(timeZone);
@@ -34,6 +35,15 @@ export function formatEventDay(isoUtc: string, timeZone: string): string {
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
   const weekday = get('weekday');
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${get('day')}/${get('month')}`;
+}
+
+/** "13/03 12:00" (dia/mês e hora 24h no fuso do evento). Aceita ms desde a época ou ISO UTC. */
+export function formatEventDayTime(instant: number | string, timeZone: string): string {
+  const parts = formatter(dayTimeFormatters, timeZone, {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(instant));
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')}`;
 }
 
 // ─── Campos de formulário <input type="datetime-local"> no fuso do evento ──────────────────

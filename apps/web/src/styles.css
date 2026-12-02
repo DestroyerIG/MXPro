@@ -2,6 +2,13 @@
 @import './styles/tokens.css';
 
 /*
+ * `tall:` = tela larga E alta (tablet de pé ou deitado). Abaixo disso (celular, ou qualquer tela baixa
+ * deitada) a tela de pista não tem altura para cabeçalho e avisos fixos: eles rolam junto com os cartões.
+ * Variante própria porque os breakpoints do Tailwind (sm/md/lg) só olham a largura.
+ */
+@custom-variant tall (@media (width >= 48rem) and (height >= 40rem));
+
+/*
  * Liga os tokens ao Tailwind: `bg-brand`, `text-ink`, `border-line` etc. passam a existir.
  * `--color-*: initial` APAGA a paleta padrão do Tailwind (bg-blue-500, text-gray-700…),
  * então é impossível usar uma cor fora dos tokens sem o build reclamar de classe inexistente.
@@ -99,15 +106,6 @@
   }
 }
 
-/* Tela com barra de ações fixa no rodapé (cronometragem): avisos sobem acima dela. */
-body.has-action-bar {
-  --toast-offset: 10.75rem; /* 2 linhas de botões de pista */
-}
-@media (width >= 48rem) {
-  body.has-action-bar {
-    --toast-offset: 6.25rem; /* 1 linha */
-  }
-}
 
 /* Telão: linha que ganhou posição pisca em laranja translúcido (resposta a uma mudança real). */
 @keyframes live-moved-up {

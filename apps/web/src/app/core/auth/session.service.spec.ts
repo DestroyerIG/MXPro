@@ -1,8 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { SKIP_SESSION_EXPIRE } from './auth.interceptor';
 import { LOGIN_URL, LOGOUT_URL, ME_URL, SessionService, isSafeReturnUrl } from './session.service';
 import { TEST_USERS, provideTestHttp, sessionResponse } from './session.testing';
 
@@ -113,6 +114,19 @@ describe('SessionService', () => {
     expect(navigate).not.toHaveBeenCalled(); // o interceptor não trata o 401 do login
   });
 
+  it('reauthenticate: esquece o usuário guardado (sem chamar a API) e vai ao login com o retorno', async () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(TEST_USERS.TIMEKEEPER));
+    create();
+    await session.restore();
+    http.expectOne(ME_URL).flush(sessionResponse('TIMEKEEPER'));
+    await settle(); // a confirmação em segundo plano terminou
+    await session.reauthenticate('/cronometragem/abc');
+    expect(session.user()).toBeNull();
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+    expect(await session.restore()).toBeNull(); // o guard da tela de login não manda de volta
+    expect(navigate).toHaveBeenCalledWith(['/entrar'], { queryParams: { voltar: '/cronometragem/abc' } });
+  });
+
   it('logout sem internet ainda sai deste aparelho', async () => {
     localStorage.setItem(CACHE_KEY, JSON.stringify(TEST_USERS.ORGANIZER));
     create();
@@ -146,6 +160,23 @@ describe('authInterceptor', () => {
 
     expect(session.user()).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/entrar'], expect.anything());
+  });
+
+  it('401 numa chamada marcada com SKIP_SESSION_EXPIRE: mantém o usuário e NÃO vai ao login (cronometragem)', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(SessionService);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+    const restoring = session.restore();
+    http.expectOne(ME_URL).flush(sessionResponse('TIMEKEEPER'));
+    await restoring;
+
+    const context = new HttpContext().set(SKIP_SESSION_EXPIRE, true);
+    const call = firstValueFrom(TestBed.inject(HttpClient).get('/api/timekeeping/heats', { context }));
+    http.expectOne('/api/timekeeping/heats').flush(null, UNAUTHORIZED);
+    await expect(call).rejects.toBeTruthy(); // quem chamou trata o 401
+
+    expect(session.user()).toEqual(TEST_USERS.TIMEKEEPER);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('403 (perfil sem permissão) NÃO desloga', async () => {

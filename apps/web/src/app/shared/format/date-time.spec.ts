@@ -1,6 +1,7 @@
 import {
   formatDateRange,
   formatEventDay,
+  formatEventDayTime,
   formatEventTime,
   isoToZonedInput,
   zonedInputToIso,
@@ -26,6 +27,19 @@ describe('formatEventDay', () => {
 
   it('usa a data local do evento, não a de UTC (01:00Z ainda é o dia anterior em SP)', () => {
     expect(formatEventDay('2027-03-14T01:00:00Z', SP)).toBe('Sábado, 13/03');
+  });
+});
+
+describe('formatEventDayTime', () => {
+  it('converte para dia/mês e hora 24h no fuso do evento, aceitando ms ou ISO', () => {
+    expect(formatEventDayTime(Date.UTC(2027, 2, 13, 15, 0), SP)).toBe('13/03 12:00');
+    expect(formatEventDayTime('2027-03-13T15:00:00Z', SP)).toBe('13/03 12:00');
+  });
+
+  it('não depende do fuso do aparelho: 01:30Z ainda é o dia anterior em SP, 00h vira "00", não "24"', () => {
+    expect(formatEventDayTime('2027-03-14T01:30:00Z', SP)).toBe('13/03 22:30');
+    expect(formatEventDayTime('2027-03-14T03:05:00Z', SP)).toBe('14/03 00:05');
+    expect(formatEventDayTime('2027-03-13T15:00:00Z', 'America/Rio_Branco')).toBe('13/03 10:00');
   });
 });
 

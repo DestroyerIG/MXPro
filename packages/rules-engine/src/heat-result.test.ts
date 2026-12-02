@@ -274,3 +274,28 @@ describe('bateria que junta categorias', () => {
     expect(row(result, 'M1').gap).toEqual({ type: 'LEADER' });
   });
 });
+
+describe('largada e passagens fora da prova', () => {
+  it('ignora HEAT_START na contagem', () => {
+    const result = run([ev('HEAT_START', null, 0), ...passes('A', 60, 120)]);
+    expect(table(result)).toEqual(['1 A 2', 'DNS B 0', 'DNS C 0']);
+    expect(result.ignoredPasses).toEqual([]);
+  });
+
+  it('passagem antes da largada não conta como volta', () => {
+    const result = run([pass('A', -30), ...passes('A', 60, 120)]);
+    expect(row(result, 'A')).toMatchObject({ laps: 2, lapTimesMs: [60_000, 60_000] });
+    expect(result.ignoredPasses).toEqual([]);
+  });
+
+  it('passagem de piloto fora da lista não identificado é ignorada', () => {
+    const result = run([
+      ev('LAP_PASS', null, 60, { raceNumber: '99' }),
+      ev('PENALTY', null, 61, { raceNumber: '99', penaltyMs: 10_000 }),
+      ev('DSQ', null, 62, { raceNumber: '99' }),
+      ...passes('A', 60),
+    ]);
+    expect(table(result)).toEqual(['1 A 1', 'DNS B 0', 'DNS C 0']);
+    expect(result.ignoredPasses).toEqual([]);
+  });
+});

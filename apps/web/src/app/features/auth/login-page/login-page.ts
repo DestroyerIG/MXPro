@@ -4,11 +4,11 @@ import { FormField as SignalFormField, email, form, required, submit } from '@an
 import { Router } from '@angular/router';
 import type { ApiErrorBody, LoginRequest } from '@mxpro/shared';
 import { HOME_BY_ROLE, SessionService, isSafeReturnUrl } from '../../../core/auth/session.service';
+import { OFFLINE_MESSAGE, isOfflineError } from '../../../core/http/api-problem';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
 import { Button } from '../../../shared/ui/button/button';
 import { Control, FormField } from '../../../shared/ui/form-field/form-field';
 
-const OFFLINE_MESSAGE = 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
 const GENERIC_MESSAGE = 'Não foi possível entrar agora. Tente de novo em instantes.';
 
 /**
@@ -74,7 +74,7 @@ export class LoginPage {
 
 function messageFor(err: unknown): string {
   if (!(err instanceof HttpErrorResponse)) return GENERIC_MESSAGE;
-  if (err.status === 0) return OFFLINE_MESSAGE;
+  if (isOfflineError(err)) return OFFLINE_MESSAGE; // status 0, ou 504 sem corpo do service worker
   const body = err.error as Partial<ApiErrorBody> | null;
   // A API já responde em português (formato único { code, message }); 5xx não traz detalhe útil.
   return err.status < 500 && typeof body?.message === 'string' ? body.message : GENERIC_MESSAGE;

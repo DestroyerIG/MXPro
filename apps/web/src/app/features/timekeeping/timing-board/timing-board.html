@@ -1,96 +1,225 @@
-<div class="flex min-h-dvh flex-col bg-canvas">
-  <!-- Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão -->
-  <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
-    <div class="min-w-0">
-      <h1 class="text-xl font-bold">{{ heatTitle() }}</h1>
-      <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.heat().timekeeperName }}</p>
-      <button uiButton type="button" variant="secondary" size="sm" class="mt-2" (click)="requestLogout()">Sair</button>
-    </div>
+@if (noPack()) {
+  <div class="grid min-h-dvh place-content-center gap-4 bg-canvas p-6 text-center" role="alert">
+    <h1 class="text-2xl font-bold">Esta bateria não está salva neste aparelho</h1>
+    <p class="text-ink-2">Conecte-se à internet, abra a lista de baterias e espere o download terminar.</p>
+    <a uiButton size="track" routerLink="/cronometragem">Voltar para a lista de baterias</a>
+  </div>
+} @else {
+<!--
+  h-dvh: a tela é uma coluna de altura fixa = [região do meio] + [barra de ações]. A barra nunca sai da tela;
+  quem cede espaço é a região do meio (min-h-0), que no pior caso rola inteira.
+  Dois arranjos (variante `tall:` = tablet de pé ou deitado com altura de sobra, ver styles.css):
+  - tablet (`tall:`): cabeçalho e avisos fixos em cima; só o <main> (cartões) rola.
+  - celular e tela baixa (deitado): cabeçalho e avisos ROLAM junto com os cartões ([data-scroll]); ficam
+    fixos só os erros vermelhos e a ação armada (sticky), o teclado e a barra de ações.
+  Deitado (`landscape:`), o teclado vai para o lado dos cartões em vez de roubar altura.
+-->
+<div class="flex h-dvh flex-col bg-canvas">
+  <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-y-auto landscape:grid-cols-[minmax(0,1fr)_auto] tall:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
+    <!-- `tall:contents`: no tablet este contêiner "some" e os filhos viram linhas da grade de cima. -->
+    <div data-scroll class="min-h-44 overflow-y-auto tall:contents">
+      <!-- Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão -->
+      <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center tall:col-span-full">
+        <div class="min-w-0">
+          <h1 class="text-xl font-bold">{{ heatTitle() }}</h1>
+          <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.timekeeperName() }}</p>
+          <button uiButton type="button" variant="secondary" size="sm" class="mt-2" (click)="requestLogout()">Sair</button>
+        </div>
 
-    <div class="flex items-center gap-3" role="timer" aria-label="Relógio da bateria">
-      <div>
-        <p class="text-5xl leading-none font-bold text-brand md:text-6xl">{{ clock() }}</p>
-        <p class="text-sm text-on-chrome-muted">{{ clockHint() }}</p>
-      </div>
-      @if (session.finished()) {
-        <ui-status-badge tone="idle" size="lg">BANDEIRADA</ui-status-badge>
-      } @else {
-        <ui-status-badge tone="ok" size="lg">EM PROVA</ui-status-badge>
-      }
-    </div>
+        @if (session.started()) {
+          <div class="flex items-center gap-3" role="timer" aria-label="Relógio da bateria">
+            <div>
+              <p class="text-5xl leading-none font-bold text-brand md:text-6xl">{{ clock() }}</p>
+              <p class="text-sm text-on-chrome-muted">{{ clockHint() }}</p>
+            </div>
+            @if (session.finished()) {
+              <ui-status-badge tone="idle" size="lg">BANDEIRADA</ui-status-badge>
+            } @else {
+              <ui-status-badge tone="ok" size="lg">EM PROVA</ui-status-badge>
+            }
+          </div>
+        } @else {
+          <!-- Antes da largada o relógio não corre: o botão grande dá a largada e grava o HEAT_START -->
+          <div class="flex items-center gap-3">
+            <button uiButton type="button" size="track" variant="primary" class="min-w-56 text-3xl" [disabled]="!session.opened()" (click)="startHeat()">LARGADA</button>
+            <ui-status-badge tone="idle" size="lg">AGUARDANDO</ui-status-badge>
+          </div>
+        }
 
-    <!-- aria-live: leitor de tela anuncia quando cai/volta a conexão e quando a fila esvazia -->
-    <div class="flex flex-wrap gap-2 md:flex-col md:items-end" role="status" aria-live="polite">
-      @if (!outbox.online()) {
-        <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
-          OFFLINE - {{ outbox.pendingCount() }} pendente{{ outbox.pendingCount() === 1 ? '' : 's' }}
-        </ui-status-badge>
-        <ui-status-badge tone="idle" size="lg" class="md:min-w-56">Sincroniza ao reconectar</ui-status-badge>
-      } @else if (outbox.pendingCount() > 0) {
-        <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
-          SINCRONIZANDO - {{ outbox.pendingCount() }}
-        </ui-status-badge>
-      } @else {
-        <ui-status-badge tone="ok" size="lg" class="md:min-w-56">ONLINE - tudo enviado</ui-status-badge>
-      }
-    </div>
-  </header>
-
-  <!-- Aviso de ação armada (penalidade/DSQ): o próximo toque num cartão aplica a ação -->
-  @if (armedMessage()) {
-    <div
-      class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 font-bold sm:px-6"
-      [class]="mode() === 'dsq' ? 'bg-danger text-on-state' : 'bg-warn text-on-warn'"
-      role="status"
-    >
-      <span>{{ armedMessage() }}</span>
-      <button uiButton variant="secondary" size="lg" (click)="mode.set('lap')">Cancelar</button>
-    </div>
-  }
-
-  <main class="grid flex-1 content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-    <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
-      @for (pilot of session.pilots(); track pilot.entry.registrationId) {
-        <app-pilot-card
-          [pilot]="pilot"
-          [mode]="mode()"
-          [suspect]="pilot.entry.registrationId === suspectRegistrationId()"
-          [highlighted]="mode() === 'lap' && pilot.entry.registrationId === session.lastPassRegistrationId()"
-          (tapped)="onCardTap($event)"
-        />
-      }
-    </section>
-
-    <aside aria-labelledby="h-passes" class="self-start rounded-lg border border-line-strong bg-surface p-4">
-      <h2 id="h-passes" class="border-b-2 border-line pb-2 font-bold">Últimas passagens</h2>
-      @if (passes().length) {
-        <ol class="divide-y divide-line">
-          @for (p of passes(); track p.eventId) {
-            <li class="grid grid-cols-[3.5rem_2.5rem_minmax(0,1fr)] py-2 text-base">
-              <span class="font-bold text-brand-text">#{{ p.raceNumber }}</span>
-              <span class="text-ink-2">V{{ p.lap }}</span>
-              <span class="text-right font-bold">{{ p.time }}</span>
-            </li>
+        <!-- aria-live: leitor de tela anuncia quando cai/volta a conexão e quando a fila esvazia -->
+        <div class="flex flex-wrap gap-2 md:flex-col md:items-end" role="status" aria-live="polite">
+          @if (!outbox.online()) {
+            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
+              OFFLINE - {{ outbox.pendingCount() }} pendente{{ outbox.pendingCount() === 1 ? '' : 's' }}
+            </ui-status-badge>
+            <ui-status-badge tone="idle" size="lg" class="md:min-w-56">Sincroniza ao reconectar</ui-status-badge>
+          } @else if (outbox.pendingCount() > 0) {
+            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
+              SINCRONIZANDO - {{ outbox.pendingCount() }}
+            </ui-status-badge>
+          } @else {
+            <ui-status-badge tone="ok" size="lg" class="md:min-w-56">ONLINE - tudo enviado</ui-status-badge>
           }
-        </ol>
-      } @else {
-        <p class="pt-2 text-ink-2">Nenhuma passagem ainda. Toque no cartão do piloto quando ele cruzar a linha.</p>
-      }
-      @if (isDev) {
-        <!-- Ferramenta de desenvolvimento: não aparece no build de produção (isDevMode). -->
-        <label class="mt-4 flex cursor-pointer items-center gap-2 border-t border-line pt-3 text-sm text-ink-2">
-          <input type="checkbox" class="size-4" [checked]="simulateOffline()" (change)="simulateOffline.set($any($event.target).checked)" />
-          Simular queda de internet (dev)
-        </label>
-      }
-    </aside>
-  </main>
+          @if (!session.clockSynced()) {
+            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">Relógio não sincronizado</ui-status-badge>
+          }
+          @if (outbox.rejectedCount() > 0) {
+            <button uiButton type="button" variant="danger" size="lg" [attr.aria-expanded]="rejectedOpen()" (click)="rejectedOpen.set(!rejectedOpen())">
+              {{ outbox.rejectedCount() }} recusado{{ outbox.rejectedCount() === 1 ? '' : 's' }}
+            </button>
+          }
+          @if (outbox.waitingForUser(); as waiting) {
+            <p class="text-sm font-bold text-warn md:text-right">
+              {{ waiting.count }} lançamento{{ waiting.count === 1 ? '' : 's' }} aguardando {{ waiting.name }} entrar para sincronizar
+            </p>
+          }
+          @if (outbox.needsLogin()) {
+            <p class="text-sm font-bold md:text-right">
+              <button type="button" class="text-brand underline" (click)="reauthenticate()">Entre de novo para sincronizar</button>
+            </p>
+          }
+        </div>
+      </header>
 
-  <!-- Ações. BANDEIRADA fica na ponta oposta, longe das outras, para evitar toque acidental. -->
-  <footer class="sticky bottom-0 grid grid-cols-2 gap-3 border-t border-line bg-canvas p-4 sm:px-6 md:grid-cols-4">
+      <!--
+        Sempre à vista: erros graves e a ação armada. `sticky top-0`: no celular, quando o cabeçalho sai
+        da tela rolando, este bloco gruda no topo da área que rola. No tablet fica no lugar (`tall:static`).
+        Texto menor no celular para não roubar a altura dos cartões.
+      -->
+      <div data-fixed-alerts class="sticky top-0 z-10 tall:static tall:col-span-full">
+        @if (session.storageError()) {
+          <div class="bg-danger px-4 py-2 text-sm font-bold text-on-state sm:px-6 tall:py-3 tall:text-base" role="alert">
+            Não foi possível salvar no aparelho. Os toques não estão sendo registrados.
+          </div>
+        }
+        @if (session.notReady()) {
+          <div class="bg-danger px-4 py-2 text-sm font-bold text-on-state sm:px-6 tall:py-3 tall:text-base" role="alert">
+            O toque não foi registrado: a bateria ainda não terminou de abrir ou a sessão expirou. Entre de novo e toque outra vez.
+          </div>
+        }
+        <!-- Aviso de ação armada (penalidade/DSQ): o próximo toque num cartão aplica a ação -->
+        @if (armedMessage()) {
+          <div
+            class="flex items-center justify-between gap-3 px-4 py-2 text-sm font-bold sm:px-6 tall:py-3 tall:text-base"
+            [class]="mode() === 'dsq' ? 'bg-danger text-on-state' : 'bg-warn text-on-warn'"
+            role="status"
+          >
+            <span>{{ armedMessage() }}</span>
+            <button uiButton variant="secondary" size="lg" class="shrink-0" (click)="mode.set('lap')">Cancelar</button>
+          </div>
+        }
+      </div>
+
+      <!--
+        Faixa de avisos RESERVADA: sempre presente, altura fixa e rolagem própria. Aviso novo aparece aqui
+        dentro; os cartões não mudam de lugar e nada fica por cima deles. (Erros graves, acima, são exceção.)
+      -->
+      <div #notices data-notices class="relative grid h-24 shrink-0 content-start gap-2 overflow-y-auto px-4 py-2 sm:px-6 tall:col-span-full" aria-label="Avisos" (scroll)="measureNotices()">
+        @if (rejectedOpen() && rejected().length) {
+          <section class="border-b-2 border-danger bg-surface px-4 py-3 sm:px-6" aria-label="Lançamentos recusados">
+            <h2 class="font-bold text-danger-text">Recusados pelo servidor (continuam salvos neste aparelho)</h2>
+            <ul class="divide-y divide-line">
+              @for (r of rejected(); track r.id) {
+                <li class="py-1">{{ r.what }}@if (r.number) { do #{{ r.number }}} — {{ r.reason }}</li>
+              }
+            </ul>
+          </section>
+        }
+        @for (e of syncErrors(); track e.heatId) {
+          <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-sync-error>
+            O servidor recusou o envio {{ e.scope }}: {{ e.reason }}. Os lançamentos continuam salvos neste aparelho.
+          </div>
+        }
+        @for (w of outbox.warnings(); track w.code + w.message) {
+          <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ w.message }}</div>
+        }
+        @if (session.finishRulesDiffer()) {
+          <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">
+            As categorias desta bateria têm regras de término diferentes
+          </div>
+        }
+        @if (extraStartText()) {
+          <div class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status">{{ extraStartText() }}</div>
+        }
+        @if (appUpdate.updateAvailable()) {
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-info-strong px-4 py-3 font-bold text-on-state sm:px-6" role="status" data-app-update>
+            <span>Nova versão disponível — atualize entre baterias</span>
+            <button uiButton type="button" variant="secondary" size="lg" (click)="appUpdate.apply()">Atualizar</button>
+          </div>
+        }
+        @for (d of session.duplicates(); track d.eventId) {
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-warn px-4 py-3 font-bold text-on-warn sm:px-6" role="status" data-duplicate>
+            <span>REPETIDO? A passagem do #{{ d.raceNumber }} foi lançada também em outro aparelho.</span>
+            <button uiButton type="button" variant="secondary" size="lg" (click)="undoDuplicate(d.eventId)">Desfazer</button>
+          </div>
+        }
+        <!-- Avisos escondidos abaixo da faixa (altura fixa): o indicador gruda no rodapé dela e leva até eles. -->
+        @if (hiddenNotices() > 0) {
+          <button type="button" data-notices-more class="sticky bottom-0 justify-self-end rounded-full bg-chrome px-4 py-2 text-sm font-bold text-on-chrome shadow" (click)="showHiddenNotices()">
+            +{{ hiddenNotices() }} aviso{{ hiddenNotices() === 1 ? '' : 's' }} abaixo
+          </button>
+        }
+      </div>
+
+      <!-- No tablet só o <main> rola; altura mínima de uma fileira de cartões (se não couber, a região inteira rola). -->
+      <main class="grid content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] tall:min-h-44 tall:overflow-y-auto">
+        <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
+          <button #offListButton uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
+            Piloto fora da lista
+          </button>
+          @for (pilot of session.pilots(); track pilot.entry.key) {
+            <app-pilot-card
+              [pilot]="pilot"
+              [mode]="mode()"
+              [disabled]="!session.started()"
+              [suspect]="pilot.entry.key === suspectRegistrationId() || duplicateKeys().has(pilot.entry.key)"
+              [highlighted]="mode() === 'lap' && pilot.entry.key === session.lastPassKey()"
+              (tapped)="onCardTap($event)"
+            />
+          }
+        </section>
+
+        <aside aria-labelledby="h-passes" class="self-start rounded-lg border border-line-strong bg-surface p-4">
+          <h2 id="h-passes" class="border-b-2 border-line pb-2 font-bold">Últimas passagens</h2>
+          @if (passes().length) {
+            <ol class="divide-y divide-line">
+              @for (p of passes(); track p.eventId) {
+                <li class="grid grid-cols-[3.5rem_2.5rem_minmax(0,1fr)] py-2 text-base">
+                  <span class="font-bold text-brand-text">#{{ p.raceNumber }}</span>
+                  <span class="text-ink-2">V{{ p.lap }}</span>
+                  <span class="text-right font-bold">{{ p.time }}</span>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="pt-2 text-ink-2">Nenhuma passagem ainda. Toque no cartão do piloto quando ele cruzar a linha.</p>
+          }
+          @if (isDev) {
+            <!-- Ferramenta de desenvolvimento: não aparece no build de produção (isDevMode). -->
+            <label class="mt-4 flex cursor-pointer items-center gap-2 border-t border-line pt-3 text-sm text-ink-2">
+              <input type="checkbox" class="size-4" [checked]="simulateOffline()" (change)="simulateOffline.set($any($event.target).checked)" />
+              Simular queda de internet (dev)
+            </label>
+          }
+        </aside>
+      </main>
+    </div>
+
+    <!-- Teclado docado: fora da área que rola (sempre à vista); de pé fica embaixo dos cartões, deitado ao lado. -->
+    @if (keypadOpen()) {
+      <app-off-list-keypad (confirmed)="onOffList($event)" (cancelled)="closeKeypad()" />
+    }
+  </div>
+
+  <!--
+    Ações. BANDEIRADA fica na ponta oposta, longe das outras, para evitar toque acidental.
+    #actions: a altura medida desta barra vira o --toast-offset (avisos aparecem acima dela).
+  -->
+  <footer #actions class="grid shrink-0 grid-cols-2 gap-2 border-t border-line bg-canvas p-2 sm:px-6 landscape:grid-cols-4 md:grid-cols-4 tall:gap-3 tall:py-4">
+    <!-- Sem penalidade padrão em nenhuma categoria (0), não há o que aplicar: o servidor recusaria o evento. -->
     <button uiButton size="track" variant="secondary" [attr.aria-pressed]="mode() === 'penalty'"
             [class.outline-3]="mode() === 'penalty'" [class.outline-warn]="mode() === 'penalty'"
-            (click)="toggleMode('penalty')">
+            [disabled]="!session.canPenalize()" (click)="toggleMode('penalty')">
       Penalidade
     </button>
     <button uiButton size="track" variant="danger" [attr.aria-pressed]="mode() === 'dsq'"
@@ -101,17 +230,10 @@
     <button uiButton size="track" variant="secondary" [disabled]="!session.canUndo()" (click)="undoLast()">
       Desfazer última
     </button>
-    <button uiButton size="track" variant="dark" [disabled]="session.finished()" (click)="finishFlag()">
+    <button uiButton size="track" variant="dark" [disabled]="session.finished() || !session.started()" (click)="finishFlag()">
       {{ session.finished() ? 'BANDEIRADA DADA' : 'BANDEIRADA' }}
     </button>
   </footer>
 
 </div>
-
-<ui-confirm-dialog #logoutDialog heading="Sair com lançamentos não enviados?" confirmLabel="Sair mesmo assim" (confirmed)="logout()">
-  <p>
-    {{ outbox.pendingCount() }} lançamento{{ outbox.pendingCount() === 1 ? '' : 's' }} ainda não
-    {{ outbox.pendingCount() === 1 ? 'chegou' : 'chegaram' }} ao servidor e pode{{ outbox.pendingCount() === 1 ? '' : 'm' }}
-    se perder. Se der, espere a conexão voltar e a fila esvaziar antes de sair.
-  </p>
-</ui-confirm-dialog>
+}

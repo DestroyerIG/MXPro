@@ -103,6 +103,23 @@ describe('gerar o grid', () => {
     expect(a.positions.map((p) => p.registrationId)).toEqual(expected);
   });
 
+  it('a bateria largou entre a checagem e a trava: re-checa depois do FOR UPDATE e não mexe no grid', async () => {
+    const { event, heat } = await setup();
+    const user = { id: (await createUser(db, { email: 'o@mxpro.test', role: 'ORGANIZER' })).id, name: 'O', email: 'o@mxpro.test', role: 'ORGANIZER' as const };
+    // O 1º lote do cronometrista (que muda a bateria para "em andamento") chega logo antes da transação.
+    const racing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== '$transaction') return Reflect.get(target, prop, receiver);
+        return async (fn: Parameters<PrismaClient['$transaction']>[0]) => {
+          await target.heat.update({ where: { id: heat.id }, data: { status: 'IN_PROGRESS' } });
+          return target.$transaction(fn as never);
+        };
+      },
+    });
+    await expect(generateHeatGrid(racing, event.id, heat.id, user, now, 1)).rejects.toMatchObject({ code: 'HEAT_STARTED' });
+    expect(await db.gridPosition.count({ where: { heatId: heat.id } })).toBe(0);
+  });
+
   it('regra "ordem de inscrição": quem se inscreveu primeiro larga na frente; sem semente', async () => {
     const { event, mx2, url } = await setup();
     await org('PUT', `/api/events/${event.id}/categories/${mx2.id}/rules`, { config: { ...MOTOCROSS_TEMPLATE, start: 'GRID_REGISTRATION_ORDER' } });
