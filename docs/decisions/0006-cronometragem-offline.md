@@ -54,8 +54,11 @@ O status é **consequência** dos eventos, calculado na mesma transação que os
   **nunca recusa**. Um número que existe no evento, mas numa categoria que não corre a bateria, também fica não
   identificado, para não ser ligado ao piloto errado.
 - Até a vinculação manual (fase 6, auditada), o motor de regras **ignora** eventos sem piloto no resultado.
-- "5" e "05" são números diferentes (igual ao banco, ADR 0004). Se isso confunde na pista, a questão fica para o
-  contratante.
+- Ligação do nº digitado (tablet e API, mesma regra): primeiro o nº **exato**; sem nenhum exato, um nº **único**
+  igual ignorando zeros à esquerda ("5" acha o "05"; "5" nunca casa com "50"). Com mais de um candidato (ex.:
+  "05" numa categoria e "005" em outra, ou o mesmo nº exato em duas categorias), o nº fica não identificado
+  (cartão provisório `#5`), para a volta não cair no piloto errado. A unicidade no banco continua por texto
+  exato (ADR 0004).
 
 ## Decisão 4 — Autor do evento é quem tocou
 
@@ -100,9 +103,11 @@ de passagens não identificadas.
   o de todos os anteriores da bateria (o lote inteiro com o mesmo carimbo, depois da trava da bateria).
 - **Relógio:** cada resposta traz `serverNow`. O aparelho guarda o offset da medição com menor ida e volta. Sem
   medição, usa o último offset salvo e mostra "Relógio não sincronizado". A base local é monotônica
-  (`performance.now()`), mas se afastar mais de 1 s do relógio do sistema (o Android pode parar o monotônico com
-  o tablet dormindo) ela é reancorada: o offset continua, as medições antigas saem e volta "Relógio não
-  sincronizado" até a próxima resposta. A pista pede a tela sempre acesa (Screen Wake Lock) com a bateria aberta.
+  (`performance.now()`), mas se o relógio do sistema passar mais de 1 s **à frente** dela (o Android pode parar o
+  monotônico com o tablet dormindo) ela é reancorada: o offset continua, as medições antigas saem e volta "Relógio
+  não sincronizado" até a próxima resposta. Relógio do sistema **atrás** da base é ajuste NTP/NITZ para trás, nunca
+  sono: a base não muda, e os horários seguem contínuos e crescentes. Um ajuste para a frente não se distingue do
+  sono (limite aceito). A pista pede a tela sempre acesa (Screen Wake Lock) com a bateria aberta.
 - **Mescla:** passagens de outros aparelhos entram nos cartões e em "Últimas passagens". "Desfazer última" só
   desfaz o que **este** aparelho lançou.
 - **Duplicata provável:** duas passagens do mesmo piloto vindas de aparelhos **diferentes** com intervalo menor
