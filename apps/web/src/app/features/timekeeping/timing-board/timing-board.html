@@ -75,7 +75,7 @@
           }
           @if (outbox.needsLogin()) {
             <p class="text-sm font-bold md:text-right">
-              <a class="text-brand underline" routerLink="/entrar" [queryParams]="loginLink()">Entre de novo para sincronizar</a>
+              <button type="button" class="text-brand underline" (click)="reauthenticate()">Entre de novo para sincronizar</button>
             </p>
           }
         </div>

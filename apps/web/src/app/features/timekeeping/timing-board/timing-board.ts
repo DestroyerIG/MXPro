@@ -85,7 +85,6 @@ export class TimingBoard {
   protected readonly rejectedOpen = signal(false);
   /** Barra de ações (BANDEIRADA, Desfazer...): a altura dela empurra os avisos (toasts) para cima. */
   private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
-  protected readonly loginLink = computed(() => ({ voltar: `/cronometragem/${this.heatId ?? ''}` }));
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -291,6 +290,14 @@ export class TimingBoard {
       default:
         return 'última ação';
     }
+  }
+
+  /**
+   * Sessão vencida: leva ao login e volta para esta bateria depois. NÃO é o "Sair": pendentes não bloqueiam,
+   * porque a fila continua no IndexedDB e sobe assim que a mesma pessoa entrar de novo.
+   */
+  protected reauthenticate(): void {
+    void this.auth.reauthenticate(`/cronometragem/${this.heatId ?? ''}`);
   }
 
   /**

@@ -1,10 +1,11 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, type Routes, convertToParamMap, provideRouter } from '@angular/router';
+import { guestOnly } from '../../../core/auth/auth.guards';
 import Dexie from 'dexie';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
-import { LOGOUT_URL } from '../../../core/auth/session.service';
+import { LOGOUT_URL, SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { AppUpdate } from '../../../core/pwa/app-update.service';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
@@ -82,11 +83,11 @@ describe('TimingBoard (tela de pista)', () => {
     await Dexie.delete(TIMING_DB_NAME);
   });
 
-  async function setup(options: SeedOptions = {}) {
+  async function setup(options: SeedOptions & { routes?: Routes } = {}) {
     // A tela tem o botão Sair: precisa do HttpClient (falso) e do roteador; a bateria vem do endereço.
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'entrar', children: [] }]),
+        provideRouter(options.routes ?? [{ path: 'entrar', children: [] }]),
         provideTestHttp(),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ heatId: TEST_HEAT_ID }) } } },
       ],
@@ -388,12 +389,15 @@ describe('TimingBoard (tela de pista)', () => {
       await until(() => expect(el.querySelector('header')?.textContent).toContain('3 lançamentos aguardando Carlos Lima entrar para sincronizar'));
     });
 
-    it('sessão vencida: pede para entrar de novo, com link que volta para a bateria', async () => {
-      const { el, outbox, until } = await setup();
+    it('sessão vencida: "Entre de novo" leva MESMO ao login (guard guestOnly real), com retorno para a bateria, mesmo com pendentes', async () => {
+      const { el, outbox, until, button } = await setup({ routes: [{ path: 'entrar', canMatch: [guestOnly], children: [] }] });
       (outbox as unknown as { _needsLogin: WritableSignal<boolean> })._needsLogin.set(true);
       await until(() => expect(el.textContent).toContain('Entre de novo para sincronizar'));
-      const link = Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes('Entre de novo'))!;
-      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(`/entrar?voltar=/cronometragem/${TEST_HEAT_ID}`);
+      expect(outbox.pendingCount()).toBeGreaterThan(0); // a fila fica no IndexedDB: sair da tela não perde nada
+      button('Entre de novo para sincronizar').click();
+      const router = TestBed.inject(Router);
+      await vi.waitFor(() => expect(decodeURIComponent(router.url)).toBe(`/entrar?voltar=/cronometragem/${TEST_HEAT_ID}`));
+      expect(TestBed.inject(SessionService).user()).toBeNull();
     });
 
     it('erros de envio por bateria aparecem uma vez por bateria', async () => {

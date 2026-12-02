@@ -19,7 +19,7 @@
     } @else if (notice() === 'SESSION_EXPIRED') {
       <p class="bg-warn px-4 py-3 font-bold text-on-warn sm:px-6">
         Sua sessão expirou: mostrando só as baterias já baixadas.
-        <a routerLink="/entrar" [queryParams]="{ voltar: '/cronometragem' }" class="underline">Entrar de novo</a>
+        <button type="button" class="underline" (click)="reauthenticate()">Entrar de novo</button>
       </p>
     }
   </div>

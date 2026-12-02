@@ -76,6 +76,11 @@ export class HeatPicker {
     void this.auth.logout();
   }
 
+  /** Sessão expirada: esquece o usuário guardado e vai ao login (senão o login mandaria de volta para cá). */
+  protected reauthenticate(): void {
+    void this.auth.reauthenticate('/cronometragem');
+  }
+
   private async load(): Promise<void> {
     this.loading.set(true);
     this.notice.set(null);

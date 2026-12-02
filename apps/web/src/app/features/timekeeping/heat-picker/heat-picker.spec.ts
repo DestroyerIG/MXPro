@@ -1,6 +1,8 @@
 import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, type Routes, provideRouter } from '@angular/router';
+import { guestOnly } from '../../../core/auth/auth.guards';
+import { SessionService } from '../../../core/auth/session.service';
 import type { HeatPackDto, TimekeepingHeatDto } from '@mxpro/shared';
 import Dexie from 'dexie';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
@@ -40,8 +42,8 @@ describe('HeatPicker (escolha da bateria)', () => {
     await Dexie.delete(TIMING_DB_NAME);
   });
 
-  async function setup(opts: { saved?: HeatPackDto[]; networkAvailable?: boolean } = {}) {
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
+  async function setup(opts: { saved?: HeatPackDto[]; networkAvailable?: boolean; routes?: Routes } = {}) {
+    TestBed.configureTestingModule({ providers: [provideRouter(opts.routes ?? []), provideTestHttp()] });
     await signInAs('TIMEKEEPER');
     const store = TestBed.inject(TimingStore);
     for (const pack of opts.saved ?? []) await store.savePack(pack);
@@ -154,6 +156,19 @@ describe('HeatPicker (escolha da bateria)', () => {
     await until(() => expect(rows()).toHaveLength(1));
     expect(text(ID_A)).toContain('Pronta para offline');
     expect(el.textContent).toContain('Sem conexão');
+  });
+
+  it('sessão expirada: "Entrar de novo" leva MESMO ao login (guard guestOnly real), voltando para a lista', async () => {
+    const { request, until, el } = await setup({
+      saved: [packOf(ID_A, 'Bateria 1')],
+      routes: [{ path: 'entrar', canMatch: [guestOnly], children: [] }, { path: 'cronometragem', children: [] }],
+    });
+    (await request(LIST_URL)).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await until(() => expect(el.textContent).toContain('Sua sessão expirou'));
+    Array.from(el.querySelectorAll<HTMLElement>('a, button')).find((b) => b.textContent?.trim() === 'Entrar de novo')!.click();
+    const router = TestBed.inject(Router);
+    await vi.waitFor(() => expect(decodeURIComponent(router.url)).toBe('/entrar?voltar=/cronometragem'));
+    expect(TestBed.inject(SessionService).user()).toBeNull();
   });
 
   it('pede armazenamento persistente a cada abertura da lista (e não quebra se o navegador não suporta)', async () => {

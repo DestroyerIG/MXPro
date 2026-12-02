@@ -114,6 +114,19 @@ describe('SessionService', () => {
     expect(navigate).not.toHaveBeenCalled(); // o interceptor não trata o 401 do login
   });
 
+  it('reauthenticate: esquece o usuário guardado (sem chamar a API) e vai ao login com o retorno', async () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(TEST_USERS.TIMEKEEPER));
+    create();
+    await session.restore();
+    http.expectOne(ME_URL).flush(sessionResponse('TIMEKEEPER'));
+    await settle(); // a confirmação em segundo plano terminou
+    await session.reauthenticate('/cronometragem/abc');
+    expect(session.user()).toBeNull();
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+    expect(await session.restore()).toBeNull(); // o guard da tela de login não manda de volta
+    expect(navigate).toHaveBeenCalledWith(['/entrar'], { queryParams: { voltar: '/cronometragem/abc' } });
+  });
+
   it('logout sem internet ainda sai deste aparelho', async () => {
     localStorage.setItem(CACHE_KEY, JSON.stringify(TEST_USERS.ORGANIZER));
     create();
