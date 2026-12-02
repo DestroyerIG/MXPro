@@ -53,8 +53,9 @@ export async function applyHeatStatus(tx: Prisma.TransactionClient, heatId: stri
   });
 
   const warnings: TimingWarning[] = [];
-  // Só na largada (SCHEDULED → IN_PROGRESS): o tablet baixou as regras antes; conferimos se ainda valem.
-  if (heat.status === 'SCHEDULED' && next === 'IN_PROGRESS') {
+  // Só quando a bateria sai de SCHEDULED (largou): o tablet baixou as regras antes; conferimos se ainda valem.
+  // Inclui SCHEDULED → FINISHED: bateria corrida inteira offline chega com largada e bandeirada no mesmo envio.
+  if (heat.status === 'SCHEDULED' && next !== 'SCHEDULED') {
     const start = heatStart(events);
     const startEvent = start ? events.find((e) => e.id === start.startEventId) : undefined;
     if (startEvent) {

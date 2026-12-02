@@ -163,6 +163,16 @@ describe('status da bateria pelos lançamentos', () => {
     expect(rows[0]).toMatchObject({ userId: tkId, before: { configVersionIds: [s.version.id] }, after: { configVersionIds: [v2.id] } });
   });
 
+  it('bateria inteira offline (largada e bandeirada no mesmo lote, SCHEDULED → FINISHED): também confere as regras', async () => {
+    const s = await setup();
+    const old = start(s);
+    await db.raceConfigVersion.create({ data: { eventCategoryId: s.ec.id, version: 2, config: s.version.config as object } });
+    const res = await tk('POST', s.url, { events: [old, ev(s, 'FINISH_FLAG', T0 + 600_000)] });
+    expect(await statusOf(s)).toBe('FINISHED');
+    expect(res.json().warnings).toEqual([{ code: 'CONFIG_CHANGED', message: 'As regras mudaram depois que o tablet baixou a bateria.' }]);
+    expect(await audits(s, 'heat.start.config_mismatch')).toHaveLength(1);
+  });
+
   it('versão em dia: sem warning nem auditoria de divergência', async () => {
     const s = await setup();
     const res = await tk('POST', s.url, { events: [start(s)] });
