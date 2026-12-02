@@ -30,6 +30,10 @@ export class LiveApi {
     return firstValueFrom(
       this.http.get<LiveDayDto>(`${LIVE_API_URL}/events/${segment(eventId)}/categories/${segment(categoryId)}/day`, {
         params,
+        // `no-cache`: o navegador sempre pergunta ao servidor (o cache de 2 s do servidor continua absorvendo o
+        // cálculo). Sem isso, a resposta `max-age=2` serviria a geral antiga a um segundo GET logo depois de uma
+        // passagem, e a tela ficaria errada até a próxima mudança.
+        cache: 'no-cache',
       }),
     );
   }

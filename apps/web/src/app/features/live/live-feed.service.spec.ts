@@ -307,7 +307,10 @@ describe('LiveFeed', () => {
     const { feed } = await connect();
     const dto = { categoryId: 'mx2', day: '2026-12-05', heatIds: [], provisional: true, rows: [] };
     const result = feed.loadDay('mx2', '2026-12-05');
-    http.expectOne(`${EVENT_URL}/categories/mx2/day?dia=2026-12-05`).flush(dto);
+    const req = http.expectOne(`${EVENT_URL}/categories/mx2/day?dia=2026-12-05`);
+    // Ignora o cache do navegador (`max-age=2`): a geral pode mudar duas vezes em menos de 2 s depois da bandeirada.
+    expect(req.request.cache).toBe('no-cache');
+    req.flush(dto);
     await expect(result).resolves.toEqual(dto);
     const today = feed.loadDay('mx2');
     http.expectOne(`${EVENT_URL}/categories/mx2/day`).flush(dto);

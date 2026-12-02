@@ -47,6 +47,9 @@ type HeatPanel =
   | { kind: 'no-rows' }
   | { kind: 'table'; category: LiveCategoryDto; lapLabel: string };
 
+/** Agrupamento das buscas da geral do dia depois da bandeirada (ver `dayParams`). */
+export const DAY_REFETCH_DEBOUNCE_MS = 2_000;
+
 const STATUS_BADGE: Record<LiveHeatStatus, { label: string; tone: StatusTone }> = {
   SCHEDULED: { label: 'Aguardando', tone: 'idle' },
   IN_PROGRESS: { label: 'Em prova', tone: 'ok' },
@@ -154,19 +157,30 @@ export class EventPage {
       const category = this.category();
       const day = this.day();
       if (!this.event() || !category || !day) return undefined;
-      const heats = this.categoryHeats()
-        .map((h) => `${h.summary.id}:${h.status}${h.status === 'FINISHED' ? ':' + rowsSignature(h.dto, category) : ''}`)
+      const heats = this.categoryHeats();
+      const base = `${category}|${day}|${heats.map((h) => `${h.summary.id}:${h.status}`).join(',')}`;
+      const finished = heats
+        .filter((h) => h.status === 'FINISHED')
+        .map((h) => rowsSignature(h.dto, category))
         .join(',');
-      return { category, day, key: `${category}|${day}|${heats}` };
+      return { category, day, base, key: `${base}|${finished}` };
     },
     { equal: (a, b) => a?.key === b?.key },
   );
+  /**
+   * Parâmetros que a busca usa de fato. Aba, dia ou status de bateria (largada, bandeirada) mudaram: na hora.
+   * Só o conteúdo das encerradas mudou (passagens, penalidade, DSQ depois da bandeirada): espera 2 s sem
+   * novidade (debounce), para uma rajada de cruzamentos virar um GET só, com o estado depois do último.
+   */
+  private readonly dayParams = signal<{ category: string; day: string; base: string; key: string } | undefined>(undefined, {
+    equal: (a, b) => a?.key === b?.key,
+  });
   /**
    * resource(): liga um signal (`params`) a uma busca assíncrona (`loader`). Quando os parâmetros mudam,
    * busca de novo e expõe `value()`/`isLoading()`/`error()` como signals. `undefined` = não busca.
    */
   protected readonly dayStandings = resource({
-    params: () => this.dayRequest(),
+    params: () => this.dayParams(),
     loader: ({ params }) => this.feed.loadDay(params.category, params.day),
   });
   /**
@@ -206,6 +220,17 @@ export class EventPage {
   private readonly retryTick = signal(0);
 
   constructor() {
+    // Debounce com effect: cada mudança da chave cancela (onCleanup) o timer da anterior; só a última vence.
+    effect((onCleanup) => {
+      const next = this.dayRequest();
+      const current = untracked(this.dayParams);
+      if (!next || !current || next.base !== current.base) {
+        this.dayParams.set(next);
+        return;
+      }
+      const timer = setTimeout(() => this.dayParams.set(next), DAY_REFETCH_DEBOUNCE_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
     // effect(): roda de novo quando o signal lido muda. Se a rota trocar de evento sem recriar a página,
     // o feed reconecta. `untracked`: o que o connect() lê por dentro não vira dependência deste effect.
     effect(() => {

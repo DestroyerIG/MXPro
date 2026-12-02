@@ -9,7 +9,7 @@ import { LIVE_API_URL } from '../live-api';
 import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import liveRoutes from '../live.routes';
 import { FakeEventSource, TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
-import { EventPage } from './event-page';
+import { DAY_REFETCH_DEBOUNCE_MS, EventPage } from './event-page';
 
 /** 05/12/2026 13:00 UTC = 10:00 em São Paulo. */
 const SCHEDULED_UTC = Date.UTC(2026, 11, 5, 13, 0);
@@ -342,6 +342,20 @@ describe('EventPage (página pública ao vivo)', () => {
     ]);
   });
 
+  /**
+   * Relógio falso só depois do `setup` (que espera a página estabilizar com timers reais).
+   * `tick` avança o relógio e deixa o Angular rodar effects e o `resource`.
+   */
+  async function fakeClock(fixture: { detectChanges(): void }) {
+    vi.useFakeTimers();
+    return async (ms: number) => {
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+  }
+
   it('passagem, penalidade ou DSQ depois da bandeirada busca a geral do dia de novo; volta de bateria em prova não', async () => {
     // Bandeirada já dada (FINISHED), mas o pelotão ainda completa a última volta.
     const flagged = (version: number, row: LiveRowDto) => liveHeat('h1', version, { rows: [row], finished: true });
@@ -352,27 +366,74 @@ describe('EventPage (página pública ao vivo)', () => {
       [flagged(1, liveRow('27', 1)), liveHeat('h2', 1)],
     );
     await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    const tick = await fakeClock(fixture);
+    try {
+      // Uma passagem depois da bandeirada: mais uma volta para o 27.
+      feed.setHeats(flagged(2, { ...liveRow('27', 1), laps: 4 }), liveHeat('h2', 1));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
 
-    // Uma passagem depois da bandeirada: mais uma volta para o 27.
-    feed.setHeats(flagged(2, { ...liveRow('27', 1), laps: 4 }), liveHeat('h2', 1));
-    await fixture.whenStable();
-    expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      // Penalidade e depois DSQ lançadas depois da bandeirada.
+      feed.setHeats(flagged(3, { ...liveRow('27', 1), laps: 4, penaltyMs: 10_000 }), liveHeat('h2', 1));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(3);
+      feed.setHeats(flagged(4, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(4);
 
-    // Penalidade e depois DSQ lançadas depois da bandeirada.
-    feed.setHeats(flagged(3, { ...liveRow('27', 1), laps: 4, penaltyMs: 10_000 }), liveHeat('h2', 1));
-    await fixture.whenStable();
-    expect(feed.loadDay).toHaveBeenCalledTimes(3);
-    feed.setHeats(flagged(4, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
-    await fixture.whenStable();
-    expect(feed.loadDay).toHaveBeenCalledTimes(4);
+      // Só a versão subiu (TTL no polling), conteúdo igual: não busca.
+      feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      // Uma volta da bateria em prova: também não (seria um GET por espectador a cada lote).
+      feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 2, { leaderLaps: 4 }));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    // Só a versão subiu (TTL no polling), conteúdo igual: não busca.
-    feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 1));
-    await fixture.whenStable();
-    // Uma volta da bateria em prova: também não (seria um GET por espectador a cada lote).
-    feed.setHeats(flagged(5, { ...liveRow('27', null), laps: 4, status: 'DSQ' }), liveHeat('h2', 2, { leaderLaps: 4 }));
-    await fixture.whenStable();
-    expect(feed.loadDay).toHaveBeenCalledTimes(4);
+  it(`passagens em rajada depois da bandeirada viram um GET só, ${DAY_REFETCH_DEBOUNCE_MS / 1000} s depois da última`, async () => {
+    const flagged = (version: number, laps27: number, laps33: number) =>
+      liveHeat('h1', version, { rows: [{ ...liveRow('27', 1), laps: laps27 }, { ...liveRow('33', 2), laps: laps33 }], finished: true });
+    const { fixture } = await setup(
+      liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] }),
+      [flagged(1, 3, 3)],
+    );
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    const tick = await fakeClock(fixture);
+    try {
+      // Três cruzamentos com 500 ms entre si: nenhum GET no meio da rajada.
+      feed.setHeats(flagged(2, 4, 3));
+      await tick(500);
+      feed.setHeats(flagged(3, 4, 4));
+      await tick(500);
+      feed.setHeats(flagged(4, 5, 4));
+      await tick(DAY_REFETCH_DEBOUNCE_MS - 1);
+      expect(feed.loadDay).toHaveBeenCalledTimes(1);
+      // O GET sai uma vez, com o estado depois do último cruzamento.
+      await tick(1);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      await tick(DAY_REFETCH_DEBOUNCE_MS * 2);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a bandeirada (mudança de status) busca a geral do dia na hora, sem esperar o agrupamento', async () => {
+    const event = (status: LiveHeatSummaryDto['status']) =>
+      liveEvent('h1', { heats: [summary('h1', { status, startedAt: 1 })] });
+    const { fixture } = await setup(event('IN_PROGRESS'), [liveHeat('h1', 1)]);
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    const tick = await fakeClock(fixture);
+    try {
+      feed.setHeats(liveHeat('h1', 2, { finished: true }));
+      await tick(0);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a geral do dia continua na tela enquanto recarrega (não pisca)', async () => {
@@ -388,11 +449,15 @@ describe('EventPage (página pública ao vivo)', () => {
 
     let resolve: (dto: LiveDayDto) => void = () => undefined;
     feed.loadDay.mockImplementationOnce(() => new Promise<LiveDayDto>((r) => (resolve = r)));
-    feed.setHeats(flagged(2, 4));
-    fixture.detectChanges();
-    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(2));
-    fixture.detectChanges();
-    expect(el.querySelector('[data-testid="day-standings"]')?.textContent).toContain('Piloto 27');
+    const tick = await fakeClock(fixture);
+    try {
+      feed.setHeats(flagged(2, 4));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[data-testid="day-standings"]')?.textContent).toContain('Piloto 27');
+    } finally {
+      vi.useRealTimers();
+    }
 
     resolve({ ...DAY, rows: [{ ...DAY.rows[0], displayName: 'Piloto Novo' }] });
     await fixture.whenStable();
