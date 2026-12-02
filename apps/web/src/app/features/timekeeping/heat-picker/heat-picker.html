@@ -63,14 +63,14 @@
       <p class="text-ink-2">
         {{ row.heat.eventName }}
         @if (row.heat.scheduledAt) {
-          • {{ row.heat.scheduledAt | date: 'dd/MM HH:mm' : 'America/Sao_Paulo' }}
+          • {{ dayTime(row.heat.scheduledAt, row.heat) }}
         }
       </p>
     </div>
     <ui-status-badge [tone]="viewOf(row.state).tone" size="lg">{{ viewOf(row.state).label }}</ui-status-badge>
   </div>
   @if (row.downloadedAt) {
-    <p class="mt-2 text-sm text-ink-2">Baixada em {{ row.downloadedAt | date: 'dd/MM HH:mm' : 'America/Sao_Paulo' }}</p>
+    <p class="mt-2 text-sm text-ink-2">Baixada em {{ dayTime(row.downloadedAt, row.heat) }}</p>
   }
   @if (row.pending > 0) {
     <p class="mt-1 text-sm font-bold text-ink">{{ row.pending }} pendente{{ row.pending === 1 ? '' : 's' }}: abra a bateria para enviar.</p>

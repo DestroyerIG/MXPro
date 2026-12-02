@@ -1,10 +1,11 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { TimekeepingHeatDto } from '@mxpro/shared';
+import { DEFAULT_TIME_ZONE, type TimekeepingHeatDto } from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { formatEventDayTime } from '../../../shared/format/date-time';
 import { Button } from '../../../shared/ui/button/button';
 import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
@@ -42,7 +43,7 @@ const STATE_VIEW: Record<RowState, { label: string; tone: StatusTone }> = {
  */
 @Component({
   selector: 'app-heat-picker',
-  imports: [Button, StatusBadge, RouterLink, DatePipe, NgTemplateOutlet],
+  imports: [Button, StatusBadge, RouterLink, NgTemplateOutlet],
   templateUrl: './heat-picker.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -68,6 +69,14 @@ export class HeatPicker {
   /** Texto e cor do selo (o `let-row` do template é `any`, então a tipagem fica aqui). */
   protected viewOf(state: RowState) {
     return STATE_VIEW[state];
+  }
+
+  /**
+   * "13/03 12:00" no fuso do evento. Não usa o DatePipe: ele ignora nomes de fuso ("America/Sao_Paulo") e cairia
+   * no fuso do aparelho. A lista da API não traz o fuso do evento; o pacote salvo traz, e é usado quando existe.
+   */
+  protected dayTime(instant: number | string, heat: TimekeepingHeatDto & { timeZone?: string }): string {
+    return formatEventDayTime(instant, heat.timeZone ?? DEFAULT_TIME_ZONE);
   }
 
   protected reload(): Promise<void> {
