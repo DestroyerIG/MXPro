@@ -116,12 +116,42 @@ describe('computeLiveHeat', () => {
     expect(row.status).toBe('DNS');
   });
 
-  it('sem largada usa a versão mais alta (fallback) e registra o aviso', async () => {
+  it('sem largada usa a versão mais alta em silêncio (sem aviso)', async () => {
     const s = await setup();
     const warnings: object[] = [];
     const dto = (await computeLiveHeat(db, s.heat.id, 1, now, { warn: (o) => warnings.push(o), error: () => undefined }))!;
     expect(dto.categories[0]!.unavailable).toBe(false);
-    expect(warnings).toEqual([expect.objectContaining({ configFallback: true, heatId: s.heat.id })]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('largada que não cita a versão de uma categoria: usa a mais alta e avisa uma vez', async () => {
+    const s = await setup();
+    const mx1 = await addCategory(s.ev.id, 'MX1');
+    await db.heatCategory.create({ data: { heatId: s.heat.id, eventCategoryId: mx1.ec.id, eventId: s.ev.id } });
+    await startHeat(s); // cita só a versão da MX2
+    const warnings: object[] = [];
+    const dto = (await computeLiveHeat(db, s.heat.id, 1, now, { warn: (o) => warnings.push(o), error: () => undefined }))!;
+    expect(dto.categories.every((c) => !c.unavailable)).toBe(true);
+    expect(warnings).toEqual([expect.objectContaining({ configFallback: true, eventCategoryId: mx1.ec.id })]);
+  });
+
+  it('bandeirada automática em bateria mista: heat.flagAt é a mais cedo, qualquer que seja a ordem', async () => {
+    const s = await setup();
+    const fixed = { ...MOTOCROSS_TEMPLATE, finish: { type: 'FIXED_LAPS', laps: 1 } };
+    await db.raceConfigVersion.update({ where: { id: s.mx2.version.id }, data: { config: fixed } });
+    const mx1 = await addCategory(s.ev.id, 'MX1', fixed);
+    await db.heatCategory.create({ data: { heatId: s.heat.id, eventCategoryId: mx1.ec.id, eventId: s.ev.id } });
+    const c = await addPilot(s.ev.id, mx1.ec.id, '7', 'Carla Dias');
+    await db.gridPosition.create({ data: { heatId: s.heat.id, registrationId: c.id, position: 3 } });
+    await startHeat(s, T0, [s.mx2.version.id, mx1.version.id]);
+    await lap(s, s.a, T0 + 90_000); // MX2 completa a volta depois
+    await lap(s, c, T0 + 60_000); // MX1 completa antes
+    const flagAt = async () => (await computeLiveHeat(db, s.heat.id, 1, now))!.heat.flagAt;
+    expect(await flagAt()).toBe(T0 + 60_000);
+    // Inverte a ordem de leitura das categorias no banco: o resultado não pode mudar.
+    await db.heatCategory.delete({ where: { heatId_eventCategoryId: { heatId: s.heat.id, eventCategoryId: mx1.ec.id } } });
+    await db.heatCategory.create({ data: { heatId: s.heat.id, eventCategoryId: mx1.ec.id, eventId: s.ev.id } });
+    expect(await flagAt()).toBe(T0 + 60_000);
   });
 
   it('sem largada: ordem do grid, tudo DNS, day vem do horário previsto', async () => {

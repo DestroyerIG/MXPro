@@ -54,6 +54,12 @@ function toRow(row: HeatRow, names: Map<string, { displayName: string; raceNumbe
   };
 }
 
+/** A bandeirada da bateria é a mais cedo entre as categorias (ordem das linhas no banco não pode mudar o resultado). */
+function earliestFlagAt(results: { flagAt: number | null }[]): number | null {
+  const all = results.flatMap((r) => (r.flagAt === null ? [] : [r.flagAt]));
+  return all.length ? Math.min(...all) : null;
+}
+
 export async function computeLiveHeat(
   db: PrismaClient,
   heatId: string,
@@ -113,7 +119,8 @@ export async function computeLiveHeat(
     const mine = versions.filter((v) => v.eventCategoryId === hc.eventCategoryId);
     const cited = mine.find((v) => citedIds.includes(v.id));
     const chosen = cited ?? mine[0];
-    if (!cited) log.warn({ heatId, eventCategoryId: hc.eventCategoryId, configFallback: true }, 'ao vivo: usando a versão mais recente das regras');
+    // Sem largada ainda não há config congelada: usar a mais alta é o normal (sem aviso a cada consulta).
+    if (start && !cited) log.warn({ heatId, eventCategoryId: hc.eventCategoryId, configFallback: true }, 'ao vivo: usando a versão mais recente das regras');
 
     let config: RaceConfig | null = null;
     if (chosen) {
@@ -176,7 +183,7 @@ export async function computeLiveHeat(
       scheduledAt: heat.scheduledAt?.getTime() ?? null,
       startedAt,
       finished: results.length > 0 && results.every((r) => r.finished),
-      flagAt: results.find((r) => r.flagAt !== null)?.flagAt ?? null,
+      flagAt: earliestFlagAt(results),
       day: dayBase === null ? null : eventDayKey(dayBase, heat.event.timeZone),
     },
     categories,
