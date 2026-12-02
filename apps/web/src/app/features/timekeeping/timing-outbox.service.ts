@@ -173,7 +173,8 @@ export class TimingOutbox {
     let ok = true;
     try {
       // Guarda o nome de quem usa o aparelho: se outra pessoa entrar, o aviso diz de quem são os pendentes.
-      await this.store.setMeta(userNameKey(user.id), user.name);
+      // Falha aqui (cota cheia) só perde o nome no aviso: não pode travar o envio nem parecer "offline".
+      await this.store.setMeta(userNameKey(user.id), user.name).catch(() => undefined);
       await this.refreshWaiting(user.id).catch(() => undefined); // antes da rede: o aviso aparece também offline
       if (!this.connectivity.networkAvailable()) return true;
       const afterLogin = this._needsLogin();

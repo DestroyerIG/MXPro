@@ -136,6 +136,15 @@ describe('TimingOutbox (sincronização com a API)', () => {
     expect(TestBed.inject(ClockSync).synced()).toBe(true); // a resposta alimentou o relógio
   });
 
+  it('falha ao guardar o nome do usuário no aparelho não trava o envio nem vira "offline"', async () => {
+    const { store, outbox, server, sync } = await setup(laps(3));
+    vi.spyOn(store, 'setMeta').mockRejectedValueOnce(new DOMException('cota cheia', 'QuotaExceededError'));
+    await sync();
+    expect(server.batches.map((b) => b.events.length)).toEqual([3]);
+    expect(outbox.pendingCount()).toBe(0);
+    expect(TestBed.inject(ConnectivityService).online()).toBe(true);
+  });
+
   it('chamadas simultâneas de syncNow não abrem um segundo laço (no máximo um pedido em voo)', async () => {
     const { outbox, server } = await setup(laps(60));
     const both = Promise.all([outbox.syncNow(), outbox.syncNow()]);
