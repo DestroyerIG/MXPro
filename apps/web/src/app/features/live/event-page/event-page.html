@@ -44,7 +44,7 @@
             @if (p.kind === 'table') {
               <app-live-table [rows]="p.category.rows" />
             } @else if (p.kind === 'waiting') {
-              <p class="text-ink-2">Aguardando largada{{ p.scheduled ? ' · previsto ' + p.scheduled : '' }}</p>
+              <p class="text-ink-2">Aguardando largada · {{ p.scheduled ? 'previsto ' + p.scheduled : 'sem horário previsto' }}</p>
             } @else if (p.kind === 'unavailable') {
               <p class="text-ink-2">Classificação indisponível</p>
             } @else if (p.kind === 'no-rows') {

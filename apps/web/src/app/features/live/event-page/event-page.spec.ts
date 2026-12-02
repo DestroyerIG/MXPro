@@ -193,6 +193,45 @@ describe('EventPage (página pública ao vivo)', () => {
     expect(main).toContain('previsto 11:00');
   });
 
+  it('bateria sem horário (ainda sem dia) aparece na aba da categoria', async () => {
+    const { el } = await setup(liveEvent(null, { heats: [summary('h1', { scheduledAt: null, day: null })] }));
+    const main = el.querySelector('[data-testid="main-heat"]')?.textContent?.replace(/\s+/g, ' ');
+    expect(main).toContain('Bateria 1');
+    expect(main).toContain('Aguardando largada · sem horário previsto');
+  });
+
+  it('bateria sem dia no resumo, mas com dia no stream, fica no dia do stream', async () => {
+    const event = liveEvent(null, {
+      days: ['2026-12-05', '2026-12-06'],
+      heats: [summary('h1', { day: '2026-12-05', status: 'FINISHED', startedAt: 1 }), summary('h2', { scheduledAt: null, day: null })],
+    });
+    const streamed = liveHeat('h2', 1, { rows: [liveRow('77', 1)] });
+    streamed.heat.day = '2026-12-06';
+    const { fixture, el, tabs, mainRows } = await setup(event, [streamed]);
+    tabs('Dia da prova')[0].click();
+    await fixture.whenStable();
+    expect(el.querySelector('[data-testid="main-heat"]')?.textContent).not.toContain('Bateria 2');
+
+    tabs('Dia da prova')[1].click();
+    await fixture.whenStable();
+    expect(mainRows().map((r) => r[1])).toEqual(['77']);
+  });
+
+  it('evento sem nenhum dia ainda mostra as abas e as baterias', async () => {
+    const event = liveEvent(null, {
+      days: [],
+      categories: [
+        { id: 'mx1', name: 'MX1' },
+        { id: 'mx2', name: 'MX2' },
+      ],
+      heats: [summary('h1', { scheduledAt: null, day: null, categoryIds: ['mx1', 'mx2'] })],
+    });
+    const { el, tabs } = await setup(event);
+    expect(tabs('Dia da prova')).toHaveLength(0);
+    expect(tabs('Categorias').map((t) => t.textContent?.trim())).toEqual(['MX1', 'MX2']);
+    expect(el.querySelector('[data-testid="main-heat"]')?.textContent).toContain('Bateria 1');
+  });
+
   it('categoria sem linhas mostra "Aguardando grid"', async () => {
     const { text } = await setup(
       liveEvent('h1', { heats: [summary('h1', { status: 'IN_PROGRESS', startedAt: 1 })] }),

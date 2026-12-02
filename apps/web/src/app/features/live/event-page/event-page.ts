@@ -29,6 +29,11 @@ import { LiveTable } from '../live-table/live-table';
 interface HeatView {
   summary: LiveHeatSummaryDto;
   status: LiveHeatStatus;
+  /**
+   * Dia da bateria (AAAA-MM-DD), também primeiro do stream: uma bateria sem horário tem `day` null no
+   * resumo e ganha o dia quando larga. Null = sem horário e sem largada: aparece em qualquer dia.
+   */
+  day: string | null;
   dto: LiveHeatDto | null;
 }
 
@@ -70,7 +75,7 @@ export class EventPage {
     const received = this.feed.heats();
     return (this.event()?.heats ?? []).map((summary) => {
       const dto = received.get(summary.id) ?? null;
-      return { summary, dto, status: dto?.heat.status ?? summary.status };
+      return { summary, dto, status: dto?.heat.status ?? summary.status, day: dto?.heat.day ?? summary.day };
     });
   });
 
@@ -103,9 +108,8 @@ export class EventPage {
     const days = this.event()?.days ?? [];
     const views = this.heatViews();
     const onAir = views.find((h) => h.summary.id === this.feed.onAirHeatId());
-    const onAirDay = onAir?.dto?.heat.day ?? onAir?.summary.day;
-    if (onAirDay && days.includes(onAirDay)) return onAirDay;
-    return days.find((d) => views.some((h) => h.summary.day === d && h.status !== 'FINISHED')) ?? days.at(-1) ?? '';
+    if (onAir?.day && days.includes(onAir.day)) return onAir.day;
+    return days.find((d) => views.some((h) => h.day === d && h.status !== 'FINISHED')) ?? days.at(-1) ?? '';
   });
   protected readonly day = computed(() => {
     const picked = this.pickedDay();
@@ -114,7 +118,9 @@ export class EventPage {
 
   // --- baterias da categoria no dia ---
   private readonly categoryHeats = computed(() =>
-    this.heatViews().filter((h) => h.summary.day === this.day() && h.summary.categoryIds.includes(this.category())),
+    this.heatViews().filter(
+      (h) => (h.day === null || h.day === this.day()) && h.summary.categoryIds.includes(this.category()),
+    ),
   );
   /** A bateria no ar, se tiver esta categoria; senão a próxima da categoria que ainda não terminou. */
   protected readonly mainHeat = computed(() => {
