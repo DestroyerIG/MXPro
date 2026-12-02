@@ -11,3 +11,4 @@ export * from './registrations.js';
 export * from './grid.js';
 export * from './timing.js';
 export * from './race-number.js';
+export * from './live.js';

@@ -20,8 +20,8 @@ function formatter(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, op
   return f;
 }
 
-/** "09:00" */
-export function formatEventTime(isoUtc: string, timeZone: string): string {
+/** "09:00". Aceita ISO UTC ou ms desde a época. */
+export function formatEventTime(isoUtc: string | number, timeZone: string): string {
   return formatter(timeFormatters, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
     new Date(isoUtc),
   );
@@ -44,6 +44,15 @@ export function formatEventDayTime(instant: number | string, timeZone: string): 
   }).formatToParts(new Date(instant));
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
   return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')}`;
+}
+
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** "14:03:27" (hora com segundos no fuso do evento), ex.: "atualizada às" do ao vivo. */
+export function formatEventClock(instant: number | string, timeZone: string): string {
+  return formatter(clockFormatters, timeZone, {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(instant));
 }
 
 // ─── Campos de formulário <input type="datetime-local"> no fuso do evento ──────────────────
@@ -84,6 +93,12 @@ export function isoToZonedInput(iso: string, timeZone: string): string {
 /** "13/03/2027" a partir de "2027-03-13" (data do calendário, sem fuso). */
 export function formatCalendarDate(calendarDate: string): string {
   return calendarDate.split('-').reverse().join('/');
+}
+
+/** "Sábado, 13/03" a partir de "2027-03-13" (data do calendário, sem fuso). */
+export function formatCalendarDay(calendarDate: string): string {
+  // Meio-dia UTC lido em UTC: o dia da semana não depende do fuso de quem abre a página.
+  return formatEventDay(`${calendarDate}T12:00:00Z`, 'UTC');
 }
 
 /** Período do evento: "13/03/2027" ou "17 a 18/04/2027" ou "30/04 a 01/05/2027". */

@@ -61,7 +61,7 @@
       </p>
     }
 
-    <!-- Abas do evento: dados, categorias e baterias. O conteúdo de cada aba é um componente filho. -->
+    <!-- Abas do evento: dados, categorias, baterias e patrocinadores. O conteúdo de cada aba é um componente filho. -->
     <ui-tabs class="mt-6 block" label="Seções do evento" [tabs]="tabs()" [selected]="tab()" (selectedChange)="selectTab($event)" />
   }
 
@@ -78,6 +78,10 @@
       }
       @case ('baterias') {
         <app-event-heats [event]="e" [editable]="!readOnly()" (changed)="onChildChanged()" />
+      }
+      @case ('patrocinadores') {
+        <!-- Só o organizador edita (a API também exige); a secretaria apenas vê. -->
+        <app-event-sponsors [eventId]="e.id" [editable]="!readOnly()" />
       }
     }
   }

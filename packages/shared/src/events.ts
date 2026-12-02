@@ -121,3 +121,29 @@ export const eventListQuerySchema = z.object({
 export const cancelEventSchema = z.object({
   reason: z.string().trim().max(500, 'Use no máximo 500 caracteres.').optional(),
 });
+
+// ─── Patrocinadores do evento (telão e página pública) ──────────────────────────────────────
+
+export const MAX_EVENT_SPONSORS = 20;
+
+export const sponsorInputSchema = z.object({
+  name: z.string('Informe o nome do patrocinador.').trim().min(1, 'Informe o nome do patrocinador.').max(80, 'Use no máximo 80 caracteres.'),
+  // Só https: logo em http seria bloqueado como "conteúdo misto" na página segura.
+  logoUrl: z
+    .string('Informe o endereço do logo.')
+    .max(500, 'Use no máximo 500 caracteres.')
+    .pipe(z.url({ protocol: /^https$/, message: 'Use um endereço que comece com https://.' })),
+});
+export type SponsorInput = z.input<typeof sponsorInputSchema>;
+
+/** Corpo do PUT: a lista inteira, na ordem de exibição. */
+export const sponsorsUpdateSchema = z.object({
+  sponsors: z.array(sponsorInputSchema).max(MAX_EVENT_SPONSORS, `Use no máximo ${MAX_EVENT_SPONSORS} patrocinadores.`),
+});
+
+export interface EventSponsorDto {
+  id: string;
+  name: string;
+  logoUrl: string;
+  position: number;
+}

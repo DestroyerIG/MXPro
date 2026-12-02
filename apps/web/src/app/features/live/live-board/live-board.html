@@ -9,18 +9,12 @@
   <header class="flex items-center justify-between gap-[2vh] rounded-b-[1vh] bg-brand px-[2.4vh] py-[1.4vh] font-bold">
     <h1 class="truncate text-[3.2vh]">
       AO VIVO
-      @if (heat(); as h) {
-        • {{ h.categoryName }} - {{ h.label }}
+      @if (header(); as h) {
+        • {{ h.title }}
       }
     </h1>
-    @if (heat(); as h) {
-      <p class="shrink-0 text-[3.2vh]">
-        @if (h.finished) {
-          BANDEIRADA
-        } @else {
-          Volta {{ h.leaderLaps }}/{{ h.totalLaps }}
-        }
-      </p>
+    @if (header()?.status; as status) {
+      <p class="shrink-0 text-[3.2vh]">{{ status }}</p>
     }
   </header>
 
@@ -31,7 +25,11 @@
   }
 
   <main class="mt-[1.5vh] min-h-0 flex-1">
-    @if (pageRows().length) {
+    @if (waitingNextHeat()) {
+      <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguarde a próxima bateria</p>
+    } @else if (unavailable()) {
+      <p class="grid h-full place-items-center text-[3vh] text-live-muted">Classificação indisponível nesta categoria.</p>
+    } @else if (pageRows().length) {
       <table class="w-full border-collapse">
         <caption class="sr-only">Classificação ao vivo</caption>
         <thead>
@@ -51,7 +49,7 @@
               [class.bg-live-leader]="row.position === 1"
               [class.live-moved-up]="row.movedUp"
             >
-              <td class="px-[1.6vh] py-[1.25vh] font-bold" [class.text-brand]="row.position <= 3">{{ row.position }}</td>
+              <td class="px-[1.6vh] py-[1.25vh] font-bold" [class.text-brand]="row.position !== null && row.position <= 3">{{ row.pos }}</td>
               <td class="px-[1.6vh] font-bold">{{ row.raceNumber }}</td>
               <td class="max-w-0 truncate px-[1.6vh] font-bold">{{ row.displayName }}</td>
               <td class="px-[1.6vh]">{{ row.laps }}</td>
@@ -66,15 +64,9 @@
     }
   </main>
 
-  <footer class="mt-[1vh] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[2vh] border-t border-live-line px-[1.6vh] pt-[1.2vh]">
+  <!-- Marca do contratante e páginas da tabela: sempre visíveis. -->
+  <div class="mt-[1vh] flex items-center justify-between gap-[2vh] border-t border-live-line px-[1.6vh] pt-[1.2vh]">
     <app-brand-logo />
-    <div class="flex min-h-[6vh] items-center justify-center gap-[3vh]">
-      @for (s of sponsors(); track s.name) {
-        <img [src]="s.logoUrl" [alt]="s.name" class="max-h-[6vh] w-auto" />
-      } @empty {
-        <span class="text-[1.8vh] text-live-muted">Patrocinadores: espaço para logos do evento</span>
-      }
-    </div>
     @if (pageCount() > 1) {
       <p class="flex items-center gap-[0.8vh] text-[1.8vh] text-live-muted">
         @for (p of pages(); track p) {
@@ -83,7 +75,21 @@
         <span class="ml-[0.6vh]"><span class="sr-only">Página </span>{{ currentPage() + 1 }}/{{ pageCount() }}</span>
       </p>
     }
-  </footer>
+  </div>
+
+  <!-- Patrocinadores em rodízio; sem nenhum cadastrado, a faixa nem aparece. -->
+  @if (sponsorGroup().length) {
+    <footer aria-label="Patrocinadores" class="mt-[1vh] flex min-h-[8vh] items-center justify-center gap-[4vh] rounded-[1vh] bg-live-surface px-[2vh] py-[1vh]">
+      @for (s of sponsorGroup(); track logoKey(s)) {
+        @if (failedLogos().has(logoKey(s))) {
+          <span class="text-[2.4vh] font-bold">{{ s.name }}</span>
+        } @else {
+          <!-- (error): o navegador avisa quando a imagem não carrega (URL quebrada, fora do ar); trocamos pelo nome. -->
+          <img [src]="s.logoUrl" [alt]="s.name" class="max-h-[7vh] max-w-[20vw] w-auto object-contain" (error)="logoFailed(s)" />
+        }
+      }
+    </footer>
+  }
 
   <!-- Aparece só ao mexer o mouse/teclado; some em 3 s para não ficar na TV. -->
   @if (controlsVisible()) {

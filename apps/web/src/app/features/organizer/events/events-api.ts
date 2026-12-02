@@ -11,9 +11,11 @@ import type {
   EventCategoryDto,
   EventCategoryRulesDto,
   EventDto,
+  EventSponsorDto,
   HeatDto,
   HeatGridDto,
   SaveRulesRequest,
+  SponsorInput,
   UpdateEventCategoryRequest,
   UpdateEventRequest,
   UpdateHeatRequest,
@@ -26,6 +28,7 @@ export const CATEGORIES_URL = '/api/categories';
 export const eventCategoriesUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/categories`;
 export const heatsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/heats`;
 export const heatGridUrl = (eventId: string, heatId: string) => `${heatsUrl(eventId)}/${heatId}/grid`;
+export const eventSponsorsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsors`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
 /**
@@ -93,6 +96,12 @@ export class EventsApi {
   }
   deleteHeat(eventId: string, id: string): Promise<void> {
     return firstValueFrom(this.http.delete<void>(`${heatsUrl(eventId)}/${id}`));
+  }
+
+  // ─── Patrocinadores do telão ───
+  /** Substitui a lista inteira; a ordem do array é a ordem de exibição. */
+  saveSponsors(eventId: string, sponsors: SponsorInput[]): Promise<{ sponsors: EventSponsorDto[] }> {
+    return firstValueFrom(this.http.put<{ sponsors: EventSponsorDto[] }>(eventSponsorsUrl(eventId), { sponsors }));
   }
 
   // ─── Grid de largada ───

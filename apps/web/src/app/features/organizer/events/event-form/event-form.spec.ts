@@ -218,7 +218,7 @@ describe('EventForm (/painel/eventos/novo e /painel/eventos/:id)', () => {
     it('abas com contagens; trocar de aba põe a aba na URL (?aba=) e mostra o conteúdo dela', async () => {
       const { root, harness, stable } = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
       const tabs = () => Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-      expect(tabs().map((t) => t.textContent?.trim())).toEqual(['Dados do evento', 'Categorias (6)', 'Baterias (6)']);
+      expect(tabs().map((t) => t.textContent?.trim())).toEqual(['Dados do evento', 'Categorias (6)', 'Baterias (6)', 'Patrocinadores']);
       expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
 
       tabs()[1].click();

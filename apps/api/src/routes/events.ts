@@ -10,6 +10,8 @@ import {
   updateEvent,
 } from '../events/events.service.ts';
 import { getEventDashboard } from '../events/dashboard.service.ts';
+import { existingEvent } from '../events/event-guard.ts';
+import { listSponsors, replaceSponsors } from '../events/sponsors.service.ts';
 import { idParam } from './params.ts';
 
 const eventId = (params: unknown) => idParam(params, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
@@ -33,6 +35,17 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.get('/events/:id/dashboard', { preHandler: staff }, async (request) =>
     getEventDashboard(app.db, eventId(request.params), app.now()),
   );
+
+  // Patrocinadores do telão: staff lê; só o organizador substitui a lista.
+  app.get('/events/:id/sponsors', { preHandler: staff }, async (request) => {
+    const id = eventId(request.params);
+    await existingEvent(app.db, id);
+    return { sponsors: await listSponsors(app.db, id) };
+  });
+
+  app.put('/events/:id/sponsors', { preHandler: organizer }, async (request) => ({
+    sponsors: await replaceSponsors(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
+  }));
 
   app.post('/events', { preHandler: organizer }, async (request, reply) => {
     const event = await createEvent(app.db, request.body ?? {}, app.now());

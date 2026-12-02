@@ -71,6 +71,15 @@ export async function seedEvents(prisma: PrismaClient): Promise<void> {
   };
   await prisma.event.upsert({ where: { id: STAGE_2_ID }, create: { id: STAGE_2_ID, ...stage2 }, update: stage2 });
 
+  // Patrocinadores fictícios do telão (lista inteira refeita a cada seed).
+  await prisma.eventSponsor.deleteMany({ where: { eventId: STAGE_2_ID } });
+  await prisma.eventSponsor.createMany({
+    data: [
+      { eventId: STAGE_2_ID, name: 'Moto Peças Sul', logoUrl: 'https://placehold.co/320x120/png?text=Moto+Pecas+Sul', position: 0 },
+      { eventId: STAGE_2_ID, name: 'Óleo Trilha', logoUrl: 'https://placehold.co/320x120/png?text=Oleo+Trilha', position: 1 },
+    ],
+  });
+
   const stage3 = {
     championshipId: CHAMPIONSHIP_ID,
     stageNumber: 3,

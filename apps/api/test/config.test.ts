@@ -31,6 +31,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/CORS_ORIGINS/);
   });
 
+  it('TRUST_PROXY: padrão só em produção; a variável manda quando presente', () => {
+    expect(loadConfig(base).trustProxy).toBe(false);
+    expect(loadConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'https://a.com.br' }).trustProxy).toBe(true);
+    expect(loadConfig({ ...base, TRUST_PROXY: 'true' }).trustProxy).toBe(true);
+    expect(loadConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'https://a.com.br', TRUST_PROXY: 'false' }).trustProxy).toBe(false);
+    expect(() => loadConfig({ ...base, TRUST_PROXY: 'sim' })).toThrow(/TRUST_PROXY/);
+  });
+
   describe('Mercado Pago', () => {
     const key = Buffer.alloc(32, 7).toString('base64');
     const mp = {

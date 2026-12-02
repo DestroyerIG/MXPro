@@ -1,0 +1,33 @@
+<!-- overflow-x-auto: em tela muito estreita a tabela rola sozinha, a página não. -->
+<div class="overflow-x-auto">
+  <table uiTable [class.text-xs]="compact()">
+    <caption class="sr-only">Classificação</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="w-12">POS</th>
+        <th scope="col" class="w-12">Nº</th>
+        <th scope="col">PILOTO</th>
+        <th scope="col" class="num">VOLTAS</th>
+        <th scope="col" class="num">MELHOR</th>
+        <th scope="col" class="num">DIF.</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of view(); track row.raceNumber) {
+        <tr>
+          <td class="font-bold" [class.text-brand-text]="row.position !== null && row.position <= 3">{{ row.pos }}</td>
+          <td class="font-bold">{{ row.raceNumber }}</td>
+          <td class="min-w-32">
+            <span class="font-bold">{{ row.displayName }}</span>
+            @if (row.team && !compact()) {
+              <span class="block text-xs text-ink-2">{{ row.team }}</span>
+            }
+          </td>
+          <td class="num">{{ row.laps }}</td>
+          <td class="num tabular-nums">{{ row.best }}</td>
+          <td class="num tabular-nums">{{ row.gapText }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

@@ -26,6 +26,7 @@ import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { EventCategories } from '../event-categories/event-categories';
 import { EventHeats } from '../event-heats/event-heats';
+import { EventSponsors } from '../event-sponsors/event-sponsors';
 import { CHAMPIONSHIPS_URL, EVENTS_URL, EventsApi } from '../events-api';
 import { EVENT_STATUS, registrationBadge } from '../event-status';
 import {
@@ -39,7 +40,7 @@ import {
 
 type FieldName = keyof EventFormModel;
 
-const TABS = ['dados', 'categorias', 'baterias'] as const;
+const TABS = ['dados', 'categorias', 'baterias', 'patrocinadores'] as const;
 type EventTab = (typeof TABS)[number];
 
 /**
@@ -48,7 +49,7 @@ type EventTab = (typeof TABS)[number];
  */
 @Component({
   selector: 'app-event-form',
-  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, Tabs, EventCategories, EventHeats],
+  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, Tabs, EventCategories, EventHeats, EventSponsors],
   templateUrl: './event-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -104,6 +105,7 @@ export class EventForm {
       { id: 'dados', label: 'Dados do evento' },
       { id: 'categorias', label: `Categorias (${e?.categoryCount ?? 0})` },
       { id: 'baterias', label: `Baterias (${e?.heatCount ?? 0})` },
+      { id: 'patrocinadores', label: 'Patrocinadores' },
     ];
   });
 

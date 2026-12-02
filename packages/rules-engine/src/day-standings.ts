@@ -13,10 +13,12 @@ export function heatPoints(row: Pick<HeatRow, 'status' | 'position'>, config: Ra
 }
 
 export interface DayStandingsInput {
-  config: RaceConfig;
   categoryId: string;
-  /** Baterias do dia, na ORDEM DA PROGRAMAÇÃO (a última é a usada no desempate). */
-  heats: readonly { heatId: string; result: HeatResult }[];
+  /**
+   * Baterias do dia, na ORDEM DA PROGRAMAÇÃO (a última é a usada no desempate).
+   * Cada bateria traz a sua configuração: os pontos saem da tabela dela.
+   */
+  heats: readonly { heatId: string; result: HeatResult; config: RaceConfig }[];
 }
 
 /** Desempenho de um piloto numa bateria do dia. null = não correu essa bateria. */
@@ -65,11 +67,11 @@ function compareTiebreak(a: DayRow, b: DayRow): number {
 const byId = (a: DayRow, b: DayRow) => (a.registrationId < b.registrationId ? -1 : a.registrationId > b.registrationId ? 1 : 0);
 
 export function computeDayStandings(input: DayStandingsInput): DayStandings {
-  const { config, categoryId, heats } = input;
+  const { categoryId, heats } = input;
 
   // Pilotos da categoria que aparecem em qualquer bateria do dia.
   const rowsByPilot = new Map<string, DayRow>();
-  heats.forEach(({ heatId, result }, index) => {
+  heats.forEach(({ heatId, result, config }, index) => {
     const category = result.categories.find((c) => c.categoryId === categoryId);
     for (const r of category?.rows ?? []) {
       let day = rowsByPilot.get(r.registrationId);
