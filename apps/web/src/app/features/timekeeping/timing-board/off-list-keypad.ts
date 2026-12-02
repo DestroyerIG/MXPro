@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, output, signal, viewChildren } from '@angular/core';
 import { Button } from '../../../shared/ui/button/button';
 
 const MAX_DIGITS = 4;
@@ -27,7 +27,7 @@ const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const; // o 0 ve
       </div>
       <div class="grid grid-cols-5 gap-2">
         @for (d of digits; track d) {
-          <button uiButton type="button" size="lg" variant="secondary" class="text-2xl" (click)="press(d)">{{ d }}</button>
+          <button #digit uiButton type="button" size="lg" variant="secondary" class="text-2xl" (click)="press(d)">{{ d }}</button>
         }
         <button uiButton type="button" size="lg" variant="secondary" class="text-2xl" (click)="press('0')">0</button>
       </div>
@@ -50,6 +50,14 @@ export class OffListKeypad {
 
   readonly confirmed = output<string>();
   readonly cancelled = output<void>();
+
+  private readonly digitButtons = viewChildren('digit', { read: ElementRef<HTMLButtonElement> });
+
+  constructor() {
+    // Ao abrir, o foco vai para o 1º dígito: quem usa teclado ou leitor de tela já começa a digitar aqui.
+    // Sem "focus trap": o teclado é docado (não modal) e os cartões continuam tocáveis.
+    afterNextRender(() => this.digitButtons()[0]?.nativeElement.focus());
+  }
 
   protected press(digit: string): void {
     this.typed.update((t) => (t.length < MAX_DIGITS ? t + digit : t));

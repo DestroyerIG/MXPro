@@ -3,7 +3,7 @@ import {
   Component,
   DOCUMENT,
   DestroyRef,
-  type ElementRef,
+  ElementRef,
   afterNextRender,
   computed,
   inject,
@@ -103,6 +103,7 @@ export class TimingBoard {
   protected readonly rejectedOpen = signal(false);
   /** Barra de ações (BANDEIRADA, Desfazer...): a altura dela empurra os avisos (toasts) para cima. */
   private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
+  private readonly offListButton = viewChild('offListButton', { read: ElementRef<HTMLButtonElement> });
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -258,13 +259,20 @@ export class TimingBoard {
   }
 
   protected async onOffList(raceNumber: string): Promise<void> {
-    this.keypadOpen.set(false);
+    this.closeKeypad();
     await this.session.recordOffListLap(raceNumber, this.keypadOpenedAt);
+  }
+
+  /** Fecha o teclado e devolve o foco a "Piloto fora da lista" (senão ele cairia no <body> com o teclado removido). */
+  protected closeKeypad(): void {
+    if (!this.keypadOpen()) return;
+    this.keypadOpen.set(false);
+    this.offListButton()?.nativeElement.focus();
   }
 
   protected onEscape(): void {
     this.mode.set('lap');
-    this.keypadOpen.set(false);
+    this.closeKeypad();
   }
 
   protected onBeforeUnload(event: BeforeUnloadEvent): void {

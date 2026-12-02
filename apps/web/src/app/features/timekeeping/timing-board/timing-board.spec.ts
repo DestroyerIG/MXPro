@@ -339,6 +339,34 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('app-off-list-keypad')).toBeNull(); // fechou
     });
 
+    it('foco: ao abrir vai para o teclado (1º dígito); ao fechar (Cancelar, Registrar ou Esc) volta para "Piloto fora da lista"', async () => {
+      const { el, button, stable, until } = await setup();
+      const keypadButton = (label: string) =>
+        Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === label)!;
+      document.body.appendChild(el); // foco só existe em elemento dentro do documento
+      try {
+        button('Piloto fora da lista').click();
+        await until(() => expect(document.activeElement).toBe(keypadButton('1')));
+        keypadButton('Cancelar').click();
+        await until(() => expect(document.activeElement).toBe(button('Piloto fora da lista')));
+
+        button('Piloto fora da lista').click();
+        await stable();
+        digits(el, '99');
+        await stable();
+        keypadButton('Registrar passagem').click();
+        await until(() => expect(document.activeElement).toBe(button('Piloto fora da lista')));
+
+        button('Piloto fora da lista').click();
+        await until(() => expect(document.activeElement).toBe(keypadButton('1')));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await until(() => expect(el.querySelector('app-off-list-keypad')).toBeNull());
+        expect(document.activeElement).toBe(button('Piloto fora da lista'));
+      } finally {
+        el.remove();
+      }
+    });
+
     it('sem número digitado o botão de registrar fica desabilitado; Apagar corrige', async () => {
       const { el, button, stable } = await setup();
       button('Piloto fora da lista').click();

@@ -158,7 +158,7 @@
       <!-- No tablet só o <main> rola; altura mínima de uma fileira de cartões (se não couber, a região inteira rola). -->
       <main class="grid content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] tall:min-h-44 tall:overflow-y-auto">
         <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
-          <button uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
+          <button #offListButton uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
             Piloto fora da lista
           </button>
           @for (pilot of session.pilots(); track pilot.entry.key) {
@@ -201,7 +201,7 @@
 
     <!-- Teclado docado: fora da área que rola (sempre à vista); de pé fica embaixo dos cartões, deitado ao lado. -->
     @if (keypadOpen()) {
-      <app-off-list-keypad (confirmed)="onOffList($event)" (cancelled)="keypadOpen.set(false)" />
+      <app-off-list-keypad (confirmed)="onOffList($event)" (cancelled)="closeKeypad()" />
     }
   </div>
 
