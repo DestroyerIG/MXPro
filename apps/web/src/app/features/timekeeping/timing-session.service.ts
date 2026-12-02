@@ -199,10 +199,8 @@ export class TimingSession {
   recordOffListLap(rawNumber: string, at?: number): Promise<TimingEvent | undefined> {
     const raceNumber = rawNumber.trim();
     if (!raceNumber) return Promise.resolve(undefined); // nada digitado: não grava
-    // Inclui os cartões "Fora da lista" já identificados: o 2º toque no mesmo nº soma no mesmo cartão.
-    // Nº exato primeiro; senão, "5" acha o "05" (sameRaceNumber, a mesma regra da API).
-    const entries = this.entries();
-    const known = entries.find((e) => e.raceNumber === raceNumber) ?? entries.find((e) => sameRaceNumber(e.raceNumber, raceNumber));
+    // Inclui os cartões "Fora da lista" (provisórios e identificados): o 2º toque no mesmo nº soma no mesmo cartão.
+    const known = uniqueRaceNumberMatch(this.entries(), raceNumber);
     if (known) return this.appendFor('LAP_PASS', known.key, {}, at);
     return this.append('LAP_PASS', null, { raceNumber }, at);
   }
@@ -359,4 +357,15 @@ export class TimingSession {
     this._events.update((list) => [...list, event].sort(byTime));
     return event;
   }
+}
+
+/**
+ * A mesma regra da API: nº exato primeiro; sem nenhum exato, "5" acha o "05" (sameRaceNumber). Só liga se
+ * sobrar EXATAMENTE um candidato: com "05" e "005" na bateria, "5" é ambíguo e vira cartão provisório,
+ * senão a volta poderia cair no piloto errado (e o servidor a deixaria sem inscrição).
+ */
+function uniqueRaceNumberMatch(entries: HeatEntry[], typed: string): HeatEntry | undefined {
+  const exact = entries.filter((e) => e.raceNumber === typed);
+  const candidates = exact.length > 0 ? exact : entries.filter((e) => sameRaceNumber(e.raceNumber, typed));
+  return candidates.length === 1 ? candidates[0] : undefined;
 }

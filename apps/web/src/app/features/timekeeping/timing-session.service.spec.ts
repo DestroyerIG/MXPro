@@ -277,6 +277,59 @@ describe('TimingSession', () => {
       expect(five.registrationId).toBe(regId('05')); // vai para o 05, nunca para o cartão 50
       expect(session.pilots().find((p) => p.entry.key === '#50')!.laps).toBe(1);
     });
+
+    // Mesma regra da API: nº exato; senão um ÚNICO nº igual sem zeros à esquerda. Mais de um = não identificado.
+    describe('nº ambíguo fica como fora da lista', () => {
+      const REG_005 = '019a1000-0000-7000-8000-00000000a005';
+
+      /** Pacote com mais um piloto (outra categoria) cujo nº também vale 5 sem zeros à esquerda. */
+      async function ambiguousSetup(extraNumber: string) {
+        TestBed.configureTestingModule({ providers: [TimingSession, provideRouter([]), provideTestHttp()] });
+        await signInAs('TIMEKEEPER');
+        const store = TestBed.inject(TimingStore);
+        const pack = buildTestPack();
+        pack.entries.push({ ...pack.entries[0]!, registrationId: REG_005, raceNumber: extraNumber, pilotName: 'Outra Categoria' });
+        await store.savePack(pack);
+        const session = TestBed.inject(TimingSession);
+        expect(await session.open(TEST_HEAT_ID)).toBe('OK');
+        await session.start();
+        return { store, session };
+      }
+
+      it('"5" com "05" e "005" na lista não vai para nenhum dos dois: cartão provisório #5', async () => {
+        const { session } = await ambiguousSetup('005');
+        const event = (await session.recordOffListLap('5'))!;
+        expect(event).toMatchObject({ registrationId: null, payload: { raceNumber: '5' } });
+        await session.recordOffListLap('5'); // o 2º toque soma no mesmo cartão provisório (nº exato)
+        expect(session.pilots().find((p) => p.entry.key === '#5')!.laps).toBe(2);
+        expect(session.pilots().find((p) => p.entry.key === regId('05'))!.laps).toBe(0);
+        expect(session.pilots().find((p) => p.entry.key === REG_005)!.laps).toBe(0);
+      });
+
+      it('nº exato continua indo direto para o piloto ("05" e "005")', async () => {
+        const { session } = await ambiguousSetup('005');
+        expect((await session.recordOffListLap('05'))!.registrationId).toBe(regId('05'));
+        expect((await session.recordOffListLap('005'))!.registrationId).toBe(REG_005);
+      });
+
+      it('dois nº exatos iguais (categorias diferentes) também ficam fora da lista', async () => {
+        const { session } = await ambiguousSetup('05');
+        const event = (await session.recordOffListLap('05'))!;
+        expect(event).toMatchObject({ registrationId: null, payload: { raceNumber: '05' } });
+      });
+
+      it('cartão fora da lista já identificado entra na contagem: "05" na lista + "005" identificado → "5" fica provisório', async () => {
+        const { session, store } = await startedSetup();
+        const OFF_REG = '019a1000-0000-7000-8000-00000000f005';
+        // Outro aparelho lançou o "005", que o servidor ligou a uma inscrição fora do nosso pacote.
+        const remote = localEvent({ registrationId: OFF_REG, deviceId: 'tablet-2', origin: 'REMOTE', syncState: 'SYNCED', payload: { raceNumber: '005' }, deviceTimestamp: session.startedAt()! + 60_000 });
+        await store.putRemote([remote]);
+        session.mergeRemote([remote]);
+        const event = (await session.recordOffListLap('5'))!;
+        expect(event).toMatchObject({ registrationId: null, payload: { raceNumber: '5' } });
+        expect(session.pilots().find((p) => p.entry.key === OFF_REG)!.laps).toBe(1);
+      });
+    });
   });
 
   it('duas largadas (uma de outro aparelho) valem a mais cedo e avisam a diferença', async () => {
