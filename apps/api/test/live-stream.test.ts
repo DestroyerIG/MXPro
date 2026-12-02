@@ -3,6 +3,7 @@ import { MOTOCROSS_TEMPLATE, type TimingEventInput } from '@mxpro/rules-engine';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AppDeps } from '../src/app.ts';
 import type * as liveHeatService from '../src/live/live-heat.service.ts';
+import { createLiveHub } from '../src/live/live-bus.ts';
 import { computeLiveHeat } from '../src/live/live-heat.service.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
@@ -209,7 +210,7 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(first).toEqual({ retry: 3000 });
     const heat = await stream.waitFor((m) => m.event === 'heat');
     expect(heat.data.heat).toMatchObject({ id: h1.id, status: 'IN_PROGRESS' });
-    expect(heat.data.version).toBeGreaterThanOrEqual(1);
+    expect(heat.data.version).toBeGreaterThanOrEqual(now.getTime()); // semeada pelo relógio
   });
 
   it('depois de um lote da pista chega um event: heat com versão maior e a volta nova', async () => {
@@ -285,8 +286,27 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(res.statusCode).toBe(404);
     expect(a.live.trackedHeats()).toBe(0);
     // Bateria real continua numerada.
-    expect((await a.inject({ method: 'GET', url: `/api/public/live/heats/${h1.id}` })).json().version).toBe(1);
+    expect((await a.inject({ method: 'GET', url: `/api/public/live/heats/${h1.id}` })).json().version).toBe(now.getTime());
     expect(a.live.trackedHeats()).toBe(1);
+  });
+
+  it('depois de reiniciar a API, a versão da mesma bateria continua maior que a anterior', async () => {
+    await start();
+    const s = await setup();
+    const h1 = await s.heat('Bateria 1');
+    const log = { error: () => undefined, warn: () => undefined };
+    // Hub "antes do reinício": várias recomputações fazem a versão passar do valor do relógio.
+    const before = createLiveHub({ db, now: () => now, log, cacheTtlMs: 0 });
+    let last = 0;
+    for (let i = 0; i < 3; i++) last = (await before.getHeat(h1.id))!.version;
+    before.close();
+    expect(last).toBe(now.getTime() + 2);
+
+    // Hub novo (memória vazia), um minuto depois: a numeração não volta para trás.
+    const after = createLiveHub({ db, now: () => new Date(now.getTime() + 60_000), log, cacheTtlMs: 0 });
+    const first = (await after.getHeat(h1.id))!.version;
+    after.close();
+    expect(first).toBeGreaterThan(last);
   });
 
   it('fechar o cliente remove o assinante (o contador volta a 0)', async () => {

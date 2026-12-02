@@ -108,7 +108,7 @@ describe('rotas públicas do ao vivo', () => {
     const heat = await get(`/api/public/live/heats/${h1.id}`);
     expect(heat.statusCode).toBe(200);
     expect(heat.headers['cache-control']).toBe('public, max-age=2');
-    expect(heat.json()).toMatchObject({ heat: { id: h1.id, status: 'FINISHED', finished: true }, version: 1 });
+    expect(heat.json()).toMatchObject({ heat: { id: h1.id, status: 'FINISHED', finished: true }, version: now.getTime() });
     expect(heat.json().categories[0].rows.map((r: { raceNumber: string }) => r.raceNumber)).toEqual(['14', '22']);
 
     const day = await get(`/api/public/live/events/${s.ev.id}/categories/${s.cat.id}/day`);

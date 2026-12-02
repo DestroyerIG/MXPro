@@ -62,7 +62,7 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
   const eventCache = new LiveCache<LiveEventDto | null>(cacheTtlMs);
   const dayCache = new LiveCache<LiveDayDto | null>(cacheTtlMs);
 
-  /** Versão por bateria: começa em 1 e sobe a cada recálculo (o front ignora mensagem mais velha). */
+  /** Versão por bateria: sobe a cada recálculo, nunca abaixo do relógio (o front ignora mensagem mais velha). */
   const versions = new Map<string, number>();
   const heatEvent = new Map<string, string>();
   const subscribers = new Map<string, Set<Subscriber>>();
@@ -77,7 +77,9 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
   const getHeat = (heatId: string) =>
     heatCache.get(heatId, async () => {
       const previous = versions.get(heatId);
-      const version = (previous ?? 0) + 1;
+      // O relógio semeia a versão: as versões ficam só na memória, então depois de reiniciar a API um contador
+      // recomeçaria em 1 e o front (que ignora versão menor ou igual) descartaria tudo até alcançar a antiga.
+      const version = Math.max((previous ?? 0) + 1, now().getTime());
       versions.set(heatId, version);
       const dto = await computeLiveHeat(db, heatId, version, now(), log);
       if (dto) heatEvent.set(heatId, dto.heat.eventId);
