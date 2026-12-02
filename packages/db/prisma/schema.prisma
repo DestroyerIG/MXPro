@@ -526,6 +526,7 @@ enum TimingEventType {
   UNDO
   FINISH_FLAG
   HEAT_START
+  LINK
 }
 
 enum TimingSource {

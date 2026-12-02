@@ -19,7 +19,20 @@ const CANCELED_WARNING: TimingWarning = {
   message: 'Bateria ou evento cancelado: os lançamentos foram guardados mesmo assim.',
 };
 
-export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId: string, body: unknown, clock: () => Date): Promise<TimingSyncResponse> {
+/**
+ * `origin` diz de onde vem o lote: a pista (tablet, padrão) ou o painel do organizador. Só o painel
+ * pode lançar `LINK` (vínculo de passagem fora da lista); o cronometrista nunca.
+ */
+export type TimingOrigin = 'TRACK' | 'PANEL';
+
+export async function ingestTimingBatch(
+  db: PrismaClient,
+  heatId: string,
+  userId: string,
+  body: unknown,
+  clock: () => Date,
+  origin: TimingOrigin = 'TRACK',
+): Promise<TimingSyncResponse> {
   // 1) Envelope: lote malformado inteiro é 400 (o tablet não tem como "consertar" só uma parte).
   const { events: rawEvents } = envelopeSchema.parse(body);
   // Item sem id uuid não dá para responder por id: derruba o lote todo.
@@ -64,7 +77,7 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
         return;
       }
       const parsed = timingEventSchema.safeParse(raw);
-      if (!parsed.success) rejected.push({ id, code: 'INVALID' });
+      if (!parsed.success || (parsed.data.type === 'LINK' && origin !== 'PANEL')) rejected.push({ id, code: 'INVALID' });
       else fresh.push(parsed.data);
     });
 
@@ -82,9 +95,18 @@ export async function ingestTimingBatch(db: PrismaClient, heatId: string, userId
       (await tx.timingEvent.findMany({ where: { id: { in: undoTargets }, heatId: { not: heatId } }, select: { id: true } })).map((t) => t.id),
     );
 
+    // LINK só vincula passagens DESTA bateria (id desconhecido passa: o motor o ignora).
+    const linkTargets = [...new Set(fresh.flatMap((e) => (e.type === 'LINK' ? (e.payload.linkedEventIds ?? []) : [])))];
+    const foreignLinked = new Set(
+      (await tx.timingEvent.findMany({ where: { id: { in: linkTargets }, heatId: { not: heatId } }, select: { id: true } })).map((t) => t.id),
+    );
+
     const toInsert: TimingEventDto[] = [];
     for (const e of fresh) {
-      const code = e.type === 'UNDO' && foreignTargets.has(e.payload.undoneEventId!) ? 'INVALID' : rejectionOf(e, heatId, userId, inHeat);
+      const foreign =
+        (e.type === 'UNDO' && foreignTargets.has(e.payload.undoneEventId!)) ||
+        (e.type === 'LINK' && e.payload.linkedEventIds!.some((id) => foreignLinked.has(id)));
+      const code = foreign ? 'INVALID' : rejectionOf(e, heatId, userId, inHeat);
       if (code) rejected.push({ id: e.id, code });
       else toInsert.push(e);
     }

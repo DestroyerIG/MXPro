@@ -59,6 +59,15 @@ describe('timingEventSchema', () => {
     expect(timingEventSchema.safeParse({ ...LAP, type: 'UNDO', registrationId: null, payload: { undoneEventId: UUID(9) } }).success).toBe(true);
   });
 
+  it('LINK exige inscrição, linkedEventIds e motivo', () => {
+    const link = { ...LAP, type: 'LINK', payload: { linkedEventIds: [UUID(9)], reason: 'Era o 27' } };
+    expect(timingEventSchema.safeParse(link).success).toBe(true);
+    expect(timingEventSchema.safeParse({ ...link, registrationId: null }).success).toBe(false);
+    expect(timingEventSchema.safeParse({ ...link, payload: { reason: 'Era o 27' } }).success).toBe(false);
+    expect(timingEventSchema.safeParse({ ...link, payload: { linkedEventIds: [UUID(9)] } }).success).toBe(false);
+    expect(timingEventSchema.safeParse({ ...link, payload: { linkedEventIds: [], reason: 'x' } }).success).toBe(false);
+  });
+
   it('recusa raceNumber não numérico', () => {
     expect(timingEventSchema.safeParse({ ...LAP, registrationId: null, payload: { raceNumber: '7a' } }).success).toBe(false);
   });

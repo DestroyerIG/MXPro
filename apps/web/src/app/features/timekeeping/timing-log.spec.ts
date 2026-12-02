@@ -174,3 +174,19 @@ describe('probableDuplicates (dois aparelhos na mesma bateria)', () => {
     expect(probableDuplicates(entries, [first, second, undone], minLapMsOf).size).toBe(0);
   });
 });
+
+describe('eventos do painel (LINK e correções)', () => {
+  it('um LINK no log não conta como volta nem quebra o cartão', () => {
+    const lap1 = ev('LAP_PASS', 'r27', 75_000);
+    const link = ev('LINK', 'r27', 90_000, { linkedEventIds: ['outro'], reason: 'Era o 27' }, 'REMOTE');
+    const [p] = summarizePilots(entries, [lap1, link], START);
+    expect(p).toMatchObject({ laps: 1, lastLapMs: 75_000 });
+    expect(recentPasses(entries, [lap1, link], START, 10)).toHaveLength(1);
+  });
+
+  it('PENALTY lançada pelo painel soma no piloto', () => {
+    const pen = { ...ev('PENALTY', 'r14', 80_000, { penaltyMs: 5_000 }, 'REMOTE'), deviceId: 'painel' };
+    const [, b] = summarizePilots(entries, [pen], START);
+    expect(b.penaltyMs).toBe(5_000);
+  });
+});

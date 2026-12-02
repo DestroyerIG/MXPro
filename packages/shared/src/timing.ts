@@ -6,7 +6,7 @@ import type { HeatStatus } from './events-defaults.js';
 
 // `satisfies` garante que só existem tipos do motor; o tipo auxiliar abaixo falha na compilação
 // se o motor ganhar um tipo novo que a lista não tenha (as duas listas ficam em sincronia).
-export const TIMING_EVENT_TYPES = ['LAP_PASS', 'PENALTY', 'DSQ', 'UNDO', 'FINISH_FLAG', 'HEAT_START'] as const satisfies readonly TimingEventType[];
+export const TIMING_EVENT_TYPES = ['LAP_PASS', 'PENALTY', 'DSQ', 'UNDO', 'FINISH_FLAG', 'HEAT_START', 'LINK'] as const satisfies readonly TimingEventType[];
 type MissingTimingTypes = Exclude<TimingEventType, (typeof TIMING_EVENT_TYPES)[number]>;
 const _allTypesListed: [MissingTimingTypes] extends [never] ? true : never = true;
 void _allTypesListed;
@@ -40,6 +40,7 @@ export const timingEventSchema = z
       reason: z.string().max(200).optional(),
       raceNumber: z.string().regex(/^\d{1,5}$/, 'Use de 1 a 5 dígitos.').optional(),
       configVersionIds: z.array(z.uuid()).optional(),
+      linkedEventIds: z.array(z.uuid()).min(1).max(200).optional(),
     }),
   })
   .superRefine((e, ctx) => {
@@ -48,6 +49,12 @@ export const timingEventSchema = z
     }
     if (e.type === 'UNDO' && e.payload.undoneEventId === undefined) {
       ctx.addIssue({ code: 'custom', path: ['payload', 'undoneEventId'], message: 'Informe o evento desfeito.' });
+    }
+    // LINK é compensatório: atribui passagens "fora da lista" a uma inscrição, sempre com motivo.
+    if (e.type === 'LINK') {
+      if (e.registrationId === null) ctx.addIssue({ code: 'custom', path: ['registrationId'], message: 'Informe a inscrição do vínculo.' });
+      if (e.payload.linkedEventIds === undefined) ctx.addIssue({ code: 'custom', path: ['payload', 'linkedEventIds'], message: 'Informe as passagens vinculadas.' });
+      if (!e.payload.reason?.trim()) ctx.addIssue({ code: 'custom', path: ['payload', 'reason'], message: 'Informe o motivo.' });
     }
     // Sem inscrição só vale para eventos da bateria toda, para desfazer um deles (UNDO de HEAT_START/
     // FINISH_FLAG não tem piloto) ou piloto "fora da lista" (traz o nº).
