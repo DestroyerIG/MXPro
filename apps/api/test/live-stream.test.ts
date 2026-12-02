@@ -247,11 +247,13 @@ describe('GET /api/public/live/events/:eventId/stream', () => {
     expect(vi.mocked(computeLiveHeat).mock.calls.length).toBeLessThanOrEqual(2);
   });
 
-  it('envia o comentário : ping periodicamente', async () => {
+  it('envia event: ping periodicamente (evento nomeado: o EventSource do navegador vê, um comentário não)', async () => {
     await start();
     const s = await setup();
     const stream = await openStream(s.streamUrl);
-    await stream.waitFor((m) => m.comment === 'ping');
+    const ping = await stream.waitFor((m) => m.event === 'ping');
+    expect(ping.data).toEqual({});
+    expect(stream.messages.some((m) => m.comment !== undefined)).toBe(false);
   });
 
   it('a largada de outra bateria gera event: on-air', async () => {

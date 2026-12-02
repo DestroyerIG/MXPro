@@ -149,6 +149,22 @@ describe('LiveFeed', () => {
     expect(feed.stale()).toBe(false);
   });
 
+  it('conexão aberta que só recebe ping (a cada 20 s) não fica `stale`; sem ping, fica depois de 45 s', async () => {
+    const { feed, es } = await connect();
+    es.open();
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      es.emit('ping', {});
+    }
+    expect(feed.stale()).toBe(false); // 100 s só com ping
+    expect(feed.heats().size).toBe(0); // o ping não traz dados
+
+    await vi.advanceTimersByTimeAsync(STALE_MS - 1_000);
+    expect(feed.stale()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(feed.stale()).toBe(true);
+  });
+
   it('fecha o stream e para os timers quando a tela é destruída; connect depois disso não abre nada', async () => {
     const { feed, es } = await connect();
     es.fail({ closed: true }); // entra em polling (timers de 3 s e 60 s)

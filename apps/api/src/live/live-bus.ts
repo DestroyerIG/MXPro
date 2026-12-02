@@ -17,7 +17,7 @@ export type LiveSend = (event: LiveStreamEvent, data: unknown) => void;
 export interface LiveHubOptions {
   /** Janela de coalescência: vários lotes da mesma bateria dentro dela = um recálculo. */
   coalesceMs?: number;
-  /** Intervalo do comentário `: ping` do SSE. */
+  /** Intervalo do `event: ping` do SSE (mantém a conexão e os proxies abertos; o front mede o silêncio por ele). */
   pingMs?: number;
   /** Teto GLOBAL de streams abertos (não há limite por IP: na pista muita gente sai pelo mesmo IP). */
   maxConnections?: number;

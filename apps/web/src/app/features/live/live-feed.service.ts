@@ -76,8 +76,8 @@ export class LiveFeed {
     this.onAirFromStream = false;
     this._mode.set('sse');
     this.touch();
-    // O ping do servidor é um comentário SSE: não dispara nada no `EventSource`. Por isso o "silêncio" é medido
-    // pela última mensagem ou pelo último `onopen`; o ping serve para manter a conexão (e os proxies) abertos.
+    // O "silêncio" é medido pela última mensagem (`heat`, `on-air` ou o `ping` de 20 s) ou pelo último `onopen`.
+    // O ping é um evento nomeado justamente para chegar aqui: entre baterias, ele é a prova de que a conexão vive.
     this.staleTimer = setInterval(
       () => this.silent.set(Date.now() - this.lastMessageAt > STALE_MS),
       STALE_CHECK_MS,
@@ -138,6 +138,8 @@ export class LiveFeed {
         this.startPolling();
       }
     };
+    // Ping: só avisa que a conexão está viva (zera o contador do `stale`); não traz dados.
+    es.addEventListener('ping', () => this.touch());
     es.addEventListener('heat', (e) => {
       this.touch();
       this.mergeHeat(JSON.parse((e as MessageEvent<string>).data) as LiveHeatDto);

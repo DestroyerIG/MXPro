@@ -2,8 +2,11 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '../errors.ts';
 import type { LiveHub, LiveStreamEvent } from './live-bus.ts';
 
+/** Nomes que saem no stream: os do barramento e o `ping`, que é só do stream (mantém a conexão viva). */
+export type SseEventName = LiveStreamEvent | 'ping';
+
 /** Uma mensagem SSE: nome + JSON numa linha só (JSON.stringify nunca quebra linha), terminada por linha vazia. */
-export function sseMessage(event: LiveStreamEvent, data: unknown): string {
+export function sseMessage(event: SseEventName, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
@@ -48,7 +51,9 @@ export async function streamLiveEvent(hub: LiveHub, eventId: string, request: Fa
   };
 
   const unsubscribe = hub.subscribe(eventId, (name, data) => write(sseMessage(name, data)), () => cleanup());
-  const ping = setInterval(() => write(': ping\n\n'), hub.pingMs);
+  // Ping como evento nomeado, e não como comentário SSE (`: ping`): o `EventSource` não entrega comentários,
+  // e o front precisa ver o ping para saber que a conexão está viva entre baterias (senão mostra "Sem conexão").
+  const ping = setInterval(() => write(sseMessage('ping', {})), hub.pingMs);
 
   // Uma só limpeza, venha de onde vier (cliente saiu, buffer cheio, API desligando): desconta o contador uma vez.
   function cleanup(): void {
