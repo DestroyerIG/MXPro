@@ -151,7 +151,8 @@ describe('LiveFeed', () => {
     expect(feed.mode()).toBe('polling');
     http.match(EVENT_URL).forEach((r) => r.flush(event(null)));
     await vi.advanceTimersByTimeAsync(SSE_RETRY_MS);
-    http.match(EVENT_URL).forEach((r) => r.flush(event(null)));
+    // Os GETs do polling que ficaram sem resposta por mais de 10 s já desistiram (LIVE_HTTP_TIMEOUT_MS).
+    http.match(EVENT_URL).filter((r) => !r.cancelled).forEach((r) => r.flush(event(null)));
     expect(feed.mode()).toBe('polling');
   });
 
@@ -173,16 +174,17 @@ describe('LiveFeed', () => {
     for (let i = 0; i < 5; i++) {
       await vi.advanceTimersByTimeAsync(20_000);
       es.emit('ping', {});
+      if (i === 2) http.expectOne(EVENT_URL).flush(knownEvent()); // releitura do resumo aos 60 s
     }
     expect(feed.stale()).toBe(false); // 100 s só com ping
     expect(feed.heats().size).toBe(0); // o ping não traz dados
-    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura do resumo aos 60 s
 
-    await vi.advanceTimersByTimeAsync(STALE_MS - 1_000);
+    await vi.advanceTimersByTimeAsync(21_000);
+    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura dos 120 s (a resposta não conta como mensagem do stream)
+    await vi.advanceTimersByTimeAsync(STALE_MS - 1_000 - 21_000);
     expect(feed.stale()).toBe(false);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(feed.stale()).toBe(true);
-    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura dos 120 s
   });
 
   it('reconexão do SSE (queda curta): relê o evento e busca as baterias que divergem do resumo novo', async () => {
