@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   createChampionship,
   deleteChampionship,
+  getChampionship,
   listChampionships,
   updateChampionship,
 } from '../events/championships.service.ts';
@@ -16,6 +17,10 @@ export async function championshipRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/championships', { preHandler: staff }, async () => ({ championships: await listChampionships(app.db) }));
 
+  app.get('/championships/:id', { preHandler: staff }, async (request) =>
+    getChampionship(app.db, championshipId(request.params)),
+  );
+
   app.post('/championships', { preHandler: organizer }, async (request, reply) => {
     const championship = await createChampionship(app.db, request.body ?? {});
     request.log.info({ userId: request.user?.id, championshipId: championship.id }, 'campeonato criado');
@@ -23,7 +28,7 @@ export async function championshipRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/championships/:id', { preHandler: organizer }, async (request) =>
-    updateChampionship(app.db, championshipId(request.params), request.body ?? {}),
+    updateChampionship(app.db, championshipId(request.params), request.body ?? {}, request.user?.id),
   );
 
   app.delete('/championships/:id', { preHandler: organizer }, async (request, reply) => {

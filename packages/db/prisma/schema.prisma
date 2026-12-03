@@ -123,14 +123,23 @@ enum HeatStatus {
 }
 
 /// Campeonato (ex.: "Copa Verão de Motocross" 2027). Agrupa etapas para o ranking (fase 7).
+/// Critério de desempate do ranking do campeonato.
+enum ChampionshipTiebreak {
+  COUNTBACK
+  LAST_STAGE
+}
+
 model Championship {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  name      String
+  id           String               @id @default(uuid(7)) @db.Uuid
+  name         String
   /// Temporada (ano). Nome + temporada identificam o campeonato.
-  season    Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  events    Event[]
+  season       Int
+  /// Quantas etapas de menor pontuação são descartadas (0 a 20).
+  discardCount Int                  @default(0) @map("discard_count")
+  tiebreak     ChampionshipTiebreak @default(COUNTBACK)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  events       Event[]
 
   @@unique([name, season])
   @@map("championships")

@@ -50,7 +50,7 @@ describe('campeonatos', () => {
     const champ = await createChampionship();
     await createEvent({ championshipId: champ.id, stageNumber: 1 });
     const res = await asOrganizer('GET', '/api/championships');
-    expect(res.json().championships).toEqual([{ id: champ.id, name: 'Copa Verão de Motocross', season: 2027, eventCount: 1 }]);
+    expect(res.json().championships).toEqual([{ id: champ.id, name: 'Copa Verão de Motocross', season: 2027, eventCount: 1, discardCount: 0, tiebreak: 'COUNTBACK' }]);
   });
 
   it('nome + temporada repetidos: 409 com mensagem no campo', async () => {
@@ -74,6 +74,44 @@ describe('campeonatos', () => {
     const champ = await createChampionship();
     const res = await asOrganizer('PATCH', `/api/championships/${champ.id}`, { name: 'Copa Verão MX' });
     expect(res.json()).toMatchObject({ name: 'Copa Verão MX', season: 2027 });
+  });
+
+  it('GET /championships/:id devolve as regras padrão; id inexistente dá 404', async () => {
+    const champ = await createChampionship();
+    const res = await asOrganizer('GET', `/api/championships/${champ.id}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: champ.id, discardCount: 0, tiebreak: 'COUNTBACK' });
+    const missing = await asOrganizer('GET', `/api/championships/${UNKNOWN_ID}`);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().code).toBe('CHAMPIONSHIP_NOT_FOUND');
+  });
+
+  it('mudar as regras grava auditoria com antes e depois (só organizador)', async () => {
+    const champ = await createChampionship();
+    const asSecretary = await actingAs(app, db, 'SECRETARY');
+    expect((await asSecretary('PATCH', `/api/championships/${champ.id}`, { discardCount: 1 })).statusCode).toBe(403);
+    expect(await db.auditLog.count({ where: { entityType: 'championship' } })).toBe(0);
+
+    const res = await asOrganizer('PATCH', `/api/championships/${champ.id}`, { discardCount: 1 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ discardCount: 1, tiebreak: 'COUNTBACK' });
+    const logs = await db.auditLog.findMany({ where: { entityType: 'championship', entityId: champ.id } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      action: 'rules.change',
+      before: { discardCount: 0, tiebreak: 'COUNTBACK' },
+      after: { discardCount: 1, tiebreak: 'COUNTBACK' },
+    });
+    expect(logs[0]?.userId).toBeTruthy();
+  });
+
+  it('PATCH só do nome não grava auditoria de regras; valores inválidos dão 400', async () => {
+    const champ = await createChampionship();
+    await asOrganizer('PATCH', `/api/championships/${champ.id}`, { name: 'Copa Verão MX' });
+    // regras iguais às atuais também não contam como mudança
+    await asOrganizer('PATCH', `/api/championships/${champ.id}`, { discardCount: 0, tiebreak: 'COUNTBACK' });
+    expect(await db.auditLog.count({ where: { entityType: 'championship' } })).toBe(0);
+    expect((await asOrganizer('PATCH', `/api/championships/${champ.id}`, { discardCount: 21 })).statusCode).toBe(400);
   });
 });
 
