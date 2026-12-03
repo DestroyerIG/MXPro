@@ -42,7 +42,7 @@ function twoCategoryHeat(id: string, version: number, mx1Rows: LiveRowDto[], mx2
   return {
     ...dto,
     categories: [
-      { categoryId: 'mx1', categoryName: 'MX1', leaderLaps: 4, totalLaps: 10, rows: mx1Rows, unavailable: false },
+      { categoryId: 'mx1', categoryName: 'MX1', leaderLaps: 4, totalLaps: 10, rows: mx1Rows, unavailable: false, official: null },
       ...dto.categories,
     ],
   };

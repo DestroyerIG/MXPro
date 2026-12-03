@@ -12,7 +12,17 @@ import {
   resolveTimingEvents,
 } from '@mxpro/rules-engine';
 import { deriveHeatStatus } from '../timing/heat-status.ts';
-import { type LiveCategoryDto, type LiveHeatDto, type LiveHeatStatus, type LiveRowDto, type UnresolvedGroupDto, eventDayKey, publicDisplayName } from '@mxpro/shared';
+import {
+  type LiveCategoryDto,
+  type LiveHeatDto,
+  type LiveHeatStatus,
+  type LiveRowDto,
+  type OfficialSnapshot,
+  type PublicNameDisplay,
+  type UnresolvedGroupDto,
+  eventDayKey,
+  publicDisplayName,
+} from '@mxpro/shared';
 
 /**
  * Classificação ao vivo de UMA bateria (spec §5.1 e §5.2). Só lê: o resultado é sempre derivado dos
@@ -243,7 +253,57 @@ export async function computeLiveHeat(
   log: LiveLogger = silentLogger,
 ): Promise<LiveHeatDto | null> {
   const resolved = await resolveHeat(db, heatId, log);
-  return resolved ? liveHeatFromResolved(resolved, version, now) : null;
+  if (!resolved) return null;
+  const dto = liveHeatFromResolved(resolved, version, now);
+  return dto ? withOfficialCategories(db, resolved, dto) : null;
+}
+
+/**
+ * Categorias oficiais no dia da bateria (spec §5.5): quando a revisão vigente da categoria existe, não foi
+ * reaberta e congelou ESTA bateria, as linhas saem do snapshot (eventos que chegarem depois não mudam o que o
+ * público vê). As demais categorias de uma bateria mista continuam ao vivo. O nome segue a forma pública
+ * atual; `fullName` e `bike` do snapshot nunca saem daqui.
+ */
+async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, dto: LiveHeatDto): Promise<LiveHeatDto> {
+  const day = dto.heat.day;
+  if (day === null) return dto;
+  // Só a última revisão de cada categoria no dia importa (a vigente, se não foi reaberta).
+  const latest = await db.officialResult.findMany({
+    where: { eventCategoryId: { in: resolved.categories.map((c) => c.eventCategoryId) }, day },
+    orderBy: { revision: 'desc' },
+    distinct: ['eventCategoryId'],
+    select: { eventCategoryId: true, revision: true, reopenedAt: true, snapshot: true },
+  });
+  const frozen = new Map(
+    latest.flatMap((o) => {
+      if (o.reopenedAt !== null) return [];
+      const heat = (o.snapshot as unknown as OfficialSnapshot).heats.find((h) => h.heatId === dto.heat.id);
+      return heat ? [[o.eventCategoryId, { revision: o.revision, heat }] as const] : [];
+    }),
+  );
+  if (frozen.size === 0) return dto;
+
+  const settings = await db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } });
+  const nameMode: PublicNameDisplay = settings?.publicNameDisplay ?? 'FULL_NAME';
+  const catalogToEc = new Map(resolved.categories.map((c) => [c.categoryId, c.eventCategoryId]));
+  const categories = dto.categories.map((c): LiveCategoryDto => {
+    const official = frozen.get(catalogToEc.get(c.categoryId) ?? '');
+    if (!official) return c;
+    const rows: LiveRowDto[] = official.heat.rows.map((r) => ({
+      position: r.position,
+      raceNumber: r.raceNumber,
+      displayName: publicDisplayName(r.fullName, nameMode),
+      team: r.team,
+      laps: r.laps,
+      bestLapMs: r.bestLapMs,
+      lastLapMs: null, // o snapshot não guarda a última volta
+      gap: r.gap,
+      status: r.status,
+      penaltyMs: r.penaltyMs,
+    }));
+    return { ...c, rows, leaderLaps: rows.find((r) => r.position === 1)?.laps ?? 0, official: { revision: official.revision } };
+  });
+  return { ...dto, categories };
 }
 
 /**
@@ -261,7 +321,7 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
     const base = { categoryId: rc.categoryId, categoryName: rc.categoryName };
     const { config } = rc;
     if (!config) {
-      categories.push({ ...base, leaderLaps: 0, totalLaps: null, rows: [], unavailable: true });
+      categories.push({ ...base, leaderLaps: 0, totalLaps: null, rows: [], unavailable: true, official: null });
       continue;
     }
     const totalLaps = config.finish.type === 'FIXED_LAPS' ? config.finish.laps : null;
@@ -280,12 +340,12 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
         status: 'DNS',
         penaltyMs: 0,
       }));
-      categories.push({ ...base, leaderLaps: 0, totalLaps, rows, unavailable: false });
+      categories.push({ ...base, leaderLaps: 0, totalLaps, rows, unavailable: false, official: null });
       continue;
     }
 
     if (!rc.result) {
-      categories.push({ ...base, leaderLaps: 0, totalLaps, rows: [], unavailable: false });
+      categories.push({ ...base, leaderLaps: 0, totalLaps, rows: [], unavailable: false, official: null });
       continue;
     }
 
@@ -293,7 +353,7 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
     results.push({ finished: result.finished, flagAt: result.flagAt });
     const rows = (result.categories[0]?.rows ?? []).map((r) => toRow(r, people));
     const leaderLaps = (result.categories[0]?.rows ?? []).find((r) => r.position === 1)?.laps ?? 0;
-    categories.push({ ...base, leaderLaps, totalLaps, rows, unavailable: false });
+    categories.push({ ...base, leaderLaps, totalLaps, rows, unavailable: false, official: null });
   }
 
   categories.sort((a, b) => a.categoryName.localeCompare(b.categoryName, 'pt-BR'));

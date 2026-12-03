@@ -96,7 +96,7 @@ export function liveHeat(
       flagAt: null,
       day: '2026-12-05',
     },
-    categories: [{ categoryId: 'mx2', categoryName: 'MX2', leaderLaps, totalLaps: 10, rows, unavailable: false }],
+    categories: [{ categoryId: 'mx2', categoryName: 'MX2', leaderLaps, totalLaps: 10, rows, unavailable: false, official: null }],
     updatedAt: 1,
     version,
   };

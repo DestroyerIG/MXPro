@@ -41,9 +41,10 @@ export interface LiveHub {
   /**
    * A categoria no dia foi oficializada ou reaberta (spec §5.5): limpa o cache do resumo e dos dias do evento
    * (o próximo GET já serve o valor novo) e manda `official` `{ categoryId, day }` para quem assiste.
-   * `categoryId` é o do catálogo, como nas rotas públicas. Nunca lança.
+   * `categoryId` é o do catálogo, como nas rotas públicas. As baterias do snapshot (`heatIds`) saem do cache e
+   * são recalculadas: a tabela delas passa a mostrar (ou deixa de mostrar) o congelado. Nunca lança.
    */
-  publishOfficial(eventId: string, categoryId: string, day: string): void;
+  publishOfficial(eventId: string, categoryId: string, day: string, heatIds: readonly string[]): void;
   /** Assina o evento. `end` é chamado se o hub fechar (desligamento da API). Devolve a função que desinscreve. */
   subscribe(eventId: string, send: LiveSend, end?: () => void): () => void;
   /** true quando já há `maxConnections` streams abertos. */
@@ -160,29 +161,34 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
     );
   }
 
+  function notifyHeatChanged(heatId: string): void {
+    try {
+      if (closed || timers.has(heatId)) return; // já agendado: a mesma rodada cobre este lote
+      if (running.has(heatId)) {
+        dirty.add(heatId);
+        return;
+      }
+      schedule(heatId);
+    } catch (err) {
+      log.error({ err, heatId }, 'ao vivo: falha ao agendar o recálculo');
+    }
+  }
+
   return {
     pingMs,
-    notifyHeatChanged(heatId) {
-      try {
-        if (closed || timers.has(heatId)) return; // já agendado: a mesma rodada cobre este lote
-        if (running.has(heatId)) {
-          dirty.add(heatId);
-          return;
-        }
-        schedule(heatId);
-      } catch (err) {
-        log.error({ err, heatId }, 'ao vivo: falha ao agendar o recálculo');
-      }
-    },
+    notifyHeatChanged,
     getHeat,
     getEvent,
     getDay,
-    publishOfficial(eventId, categoryId, day) {
+    publishOfficial(eventId, categoryId, day, heatIds) {
       try {
         if (closed) return;
         eventCache.delete(eventId);
         dayCache.deleteWhere((key) => key.startsWith(`${eventId}|`));
+        for (const heatId of heatIds) heatCache.delete(heatId);
         publish(eventId, 'official', { categoryId, day });
+        // Mesmo caminho de um lote da pista: quem assiste recebe a tabela nova da bateria.
+        for (const heatId of heatIds) notifyHeatChanged(heatId);
       } catch (err) {
         log.error({ err, eventId }, 'ao vivo: falha ao publicar o resultado oficial');
       }

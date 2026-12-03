@@ -30,6 +30,8 @@ export interface LiveCategoryDto {
   rows: LiveRowDto[];
   /** true quando a config da categoria é inválida. */
   unavailable: boolean;
+  /** Revisão oficial vigente desta categoria no dia da bateria: as linhas são as congeladas; nulo = ao vivo. */
+  official: { revision: number } | null;
 }
 
 export interface LiveHeatDto {

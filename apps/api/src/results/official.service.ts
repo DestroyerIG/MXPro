@@ -242,6 +242,7 @@ export async function officialize(
   if (heatIds.length === 0) throw new AppError(404, 'DAY_NOT_FOUND', 'Esta categoria não tem baterias neste dia.');
 
   let id: string;
+  let frozenHeatIds: string[] = [];
   try {
     id = await db.$transaction(
       async (tx) => {
@@ -257,6 +258,7 @@ export async function officialize(
         if (unresolved.length > 0) throw new AppError(409, 'UNRESOLVED_PASSES', 'Há passagens não identificadas nesta categoria.', unresolved);
 
         const { snapshot, lastEventReceivedAt, eventCount } = await assembleSnapshot(db, info, day, heats);
+        frozenHeatIds = snapshot.heats.map((h) => h.heatId);
         const revision = (latest?.revision ?? 0) + 1;
         const row = await tx.officialResult.create({
           data: {
@@ -291,7 +293,7 @@ export async function officialize(
     throw err;
   }
 
-  opts.live?.publishOfficial(eventId, info.category.categoryId, day);
+  opts.live?.publishOfficial(eventId, info.category.categoryId, day, frozenHeatIds);
   return revisionDto(db, id);
 }
 
@@ -313,7 +315,7 @@ export async function reopen(
   const { reason } = parseCorrectionBody(reopenBodySchema, body);
   const current = await db.officialResult.findFirst({
     where: { id: officialResultId, eventId },
-    select: { revision: true, day: true, eventCategory: { select: { categoryId: true } } },
+    select: { revision: true, day: true, snapshot: true, eventCategory: { select: { categoryId: true } } },
   });
   if (!current) throw OFFICIAL_NOT_FOUND();
 
@@ -336,6 +338,7 @@ export async function reopen(
     });
   });
 
-  opts.live?.publishOfficial(eventId, current.eventCategory.categoryId, current.day);
+  const frozenHeatIds = (current.snapshot as unknown as OfficialSnapshot).heats.map((h) => h.heatId);
+  opts.live?.publishOfficial(eventId, current.eventCategory.categoryId, current.day, frozenHeatIds);
   return revisionDto(db, officialResultId);
 }

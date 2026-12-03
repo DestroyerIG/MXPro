@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
 import { MOTOCROSS_TEMPLATE, type TimingEventInput } from '@mxpro/rules-engine';
 import type { CategoryDaySummaryDto, LiveDayDto, LiveEventDto, LiveHeatDto, OfficialSnapshot } from '@mxpro/shared';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Oficializar e reabrir a categoria no dia (fase 6b, spec §5.4 e §5.5): revisões, corte, aviso e ao vivo com o oficial. Banco real. */
@@ -198,8 +198,14 @@ describe('oficializar', () => {
   it('lote atrasado da pista depois de oficializar: o dia público continua o congelado e o painel avisa 1 evento', async () => {
     const s = await setup();
     await runHeat(s);
+    const liveBefore = (await publicHeat(s.heat.id)).categories[0]!;
+    expect(liveBefore.official).toBeNull();
     expect((await officialize(s)).statusCode).toBe(201);
     const frozen = await publicDay(s);
+    const frozenHeat = (await publicHeat(s.heat.id)).categories[0]!;
+    // A bateria passa a mostrar as linhas congeladas: as mesmas do ao vivo, sem a última volta (não congelada).
+    expect(frozenHeat.official).toEqual({ revision: 1 });
+    expect(frozenHeat.rows).toEqual(liveBefore.rows.map((r) => ({ ...r, lastLapMs: null })));
 
     // B completa a 3ª volta depois da bandeirada: o lançamento chega agora.
     const late = await org('POST', `/api/timekeeping/heats/${s.heat.id}/events`, {
@@ -207,8 +213,8 @@ describe('oficializar', () => {
     });
     expect(late.json().accepted).toHaveLength(1);
 
-    // O ao vivo da bateria calcula; o dia oficial não muda.
-    expect((await publicHeat(s.heat.id)).categories[0]!.rows.find((r) => r.raceNumber === '22')).toMatchObject({ laps: 3 });
+    // O evento é gravado, mas nem a bateria nem o dia oficial mudam no público.
+    expect((await publicHeat(s.heat.id)).categories[0]).toEqual(frozenHeat);
     expect(await publicDay(s)).toEqual(frozen);
     expect(await summaryOf(s)).toMatchObject({ state: 'OFFICIAL', lateEventCount: 1, heatsChanged: false });
   });
@@ -222,6 +228,10 @@ describe('oficializar', () => {
     await put(s, s.heat.id, 'LAP_PASS', T0 + 200_000, s.d.id);
     await db.heat.update({ where: { id: s.heat.id }, data: { status: 'FINISHED' } });
     expect((await summaryOf(s, 'MX2')).lateEventCount).toBe(0);
+    // Na bateria mista, só a MX2 está congelada: a MX1 continua ao vivo e já mostra a volta de D.
+    const heat = await publicHeat(s.heat.id);
+    expect(heat.categories.find((c) => c.categoryName === 'MX1')).toMatchObject({ official: null, rows: [expect.objectContaining({ raceNumber: '7', laps: 1 })] });
+    expect(heat.categories.find((c) => c.categoryName === 'MX2')!.official).toEqual({ revision: 1 });
     await put(s, s.heat.id, 'LAP_PASS', T0 + 201_000, s.a.id);
     await db.heat.update({ where: { id: s.heat.id }, data: { status: 'FINISHED' } });
     expect((await summaryOf(s, 'MX2')).lateEventCount).toBe(1);
@@ -249,14 +259,17 @@ describe('oficializar', () => {
     expect(snap.dayStandings.map((r) => r.fullName)).toEqual(['Ricardo Martins', 'Bruno Costa']);
   });
 
-  it('a rota pública do dia oficial não tem moto, nome completo, e-mail, telefone nem CPF', async () => {
+  it('as rotas públicas do dia e da bateria oficiais não têm moto, nome completo, e-mail, telefone nem CPF', async () => {
     const s = await setup();
     await runHeat(s);
     await officialize(s);
     const res = await publicDayRes(s);
-    const body = res.body;
     expect(res.json().official).not.toBeNull();
-    for (const forbidden of ['Honda', 'bike', 'fullName', '@mxpro.test', 'email', 'phone', 'cpf', 'birth']) expect(body).not.toContain(forbidden);
+    const heatRes = await app.inject({ method: 'GET', url: `/api/public/live/heats/${s.heat.id}` });
+    expect(heatRes.json().categories[0].official).toEqual({ revision: 1 });
+    for (const body of [res.body, heatRes.body]) {
+      for (const forbidden of ['Honda', 'bike', 'fullName', '@mxpro.test', 'email', 'phone', 'cpf', 'birth']) expect(body).not.toContain(forbidden);
+    }
   });
 
   it('o barramento manda `official` ao oficializar e ao reabrir', async () => {
@@ -264,13 +277,22 @@ describe('oficializar', () => {
     await runHeat(s);
     const got: [string, unknown][] = [];
     const unsubscribe = app.live.subscribe(s.ev.id, (event, data) => got.push([event, data]));
+    const officials = () => got.filter(([event]) => event === 'official');
+    /** Revisão oficial da MX2 na última mensagem `heat` recebida (o recálculo é assíncrono: espera chegar). */
+    const heatOfficial = (expected: { revision: number } | null) =>
+      vi.waitFor(() => {
+        const last = got.filter(([event]) => event === 'heat').at(-1)?.[1] as LiveHeatDto | undefined;
+        expect(last?.categories[0]?.official).toEqual(expected);
+      });
     const { id } = (await officialize(s)).json();
-    expect(got).toEqual([['official', { categoryId: s.mx2.cat.id, day: DAY }]]);
+    expect(officials()).toEqual([['official', { categoryId: s.mx2.cat.id, day: DAY }]]);
+    await heatOfficial({ revision: 1 });
     expect((await org('POST', reopenUrl(s, id), { reason: REOPEN })).statusCode).toBe(200);
-    expect(got).toEqual([
+    expect(officials()).toEqual([
       ['official', { categoryId: s.mx2.cat.id, day: DAY }],
       ['official', { categoryId: s.mx2.cat.id, day: DAY }],
     ]);
+    await heatOfficial(null);
     unsubscribe();
   });
 
@@ -325,6 +347,10 @@ describe('reabrir', () => {
 
     expect((await publicDay(s)).official).toBeNull();
     expect((await publicEvent(s)).officials).toEqual([]);
+    // A bateria volta ao ao vivo: sem selo e com a última volta de novo.
+    const liveAgain = (await publicHeat(s.heat.id)).categories[0]!;
+    expect(liveAgain.official).toBeNull();
+    expect(liveAgain.rows.find((r) => r.raceNumber === '14')!.lastLapMs).not.toBeNull();
     expect((await summaryOf(s)).state).toBe('READY');
 
     // Reabrir de novo a mesma revisão: já não é a vigente.
