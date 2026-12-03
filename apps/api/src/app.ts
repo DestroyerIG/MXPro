@@ -10,6 +10,7 @@ import { type LiveHub, type LiveHubOptions, createLiveHub } from './live/live-bu
 import { type MercadoPagoOAuth, createMercadoPagoOAuth } from './payments/mercadopago/oauth-client.ts';
 import { type MercadoPagoOrders, createMercadoPagoOrders } from './payments/mercadopago/orders-client.ts';
 import { categoryRoutes } from './routes/categories.ts';
+import { championshipStandingsRoutes } from './routes/championship-standings.ts';
 import { championshipRoutes } from './routes/championships.ts';
 import { eventRoutes } from './routes/events.ts';
 import { authRoutes } from './routes/auth.ts';
@@ -106,6 +107,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(userRoutes);
       await api.register(settingsRoutes);
       await api.register(championshipRoutes);
+      await api.register(championshipStandingsRoutes);
       await api.register(eventRoutes);
       await api.register(categoryRoutes);
       await api.register(paymentRoutes);
