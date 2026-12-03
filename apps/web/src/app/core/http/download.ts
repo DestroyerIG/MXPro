@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse, type HttpResponse } from '@angular/common/http';
+import { type HttpClient, HttpErrorResponse, type HttpResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 /**
