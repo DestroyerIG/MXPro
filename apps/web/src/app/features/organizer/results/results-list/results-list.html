@@ -1,0 +1,90 @@
+<header>
+  <h1 class="text-2xl font-bold">Resultados</h1>
+  @if (selectedEvent(); as e) {
+    <p class="mt-1 text-sm text-ink-2">{{ e.name }} • {{ e.city }}/{{ e.state }}</p>
+  }
+</header>
+
+@if (eventList().length > 1) {
+  <div class="mt-3 flex max-w-xl items-center gap-2">
+    <label for="results-event" class="shrink-0 text-xs font-bold text-ink-2">Ver evento</label>
+    <select
+      id="results-event"
+      class="h-9 min-w-0 flex-1 rounded-md border border-control bg-surface px-2 text-sm text-ink"
+      (change)="selectEvent($any($event.target).value)"
+    >
+      @for (e of eventList(); track e.id) {
+        <option [value]="e.id" [selected]="e.id === selectedId()">{{ eventLabel(e) }}</option>
+      }
+    </select>
+  </div>
+}
+
+@if (summaries.hasValue()) {
+  @if (dayTabs().length > 1) {
+    <div class="mt-4">
+      <ui-tabs label="Dias da prova" [tabs]="dayTabs()" [selected]="day()" (selectedChange)="selectDay($event)" />
+    </div>
+  }
+
+  @if (error(); as message) {
+    <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+  }
+
+  @if (rows().length) {
+    <div class="mt-4 overflow-x-auto rounded-md">
+      <table uiTable>
+        <thead>
+          <tr>
+            <th scope="col">Categoria</th>
+            <th scope="col">Situação</th>
+            <th scope="col">Baterias</th>
+            <th scope="col">Pendências</th>
+            <th scope="col"><span class="sr-only">Ações</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.eventCategoryId + r.day) {
+            <tr>
+              <td class="font-bold">{{ r.categoryName }}</td>
+              <td><ui-status-badge [tone]="r.badge.tone">{{ r.badge.label }}</ui-status-badge></td>
+              <td>{{ r.finished }}</td>
+              <td>
+                <span class="flex flex-wrap gap-1">
+                  @if (r.unresolvedCount > 0) {
+                    <ui-status-badge tone="warn">Não identificadas: {{ r.unresolvedCount }}</ui-status-badge>
+                  }
+                  @if (r.lateEventCount > 0) {
+                    <ui-status-badge tone="danger">Eventos depois da oficialização: {{ r.lateEventCount }}</ui-status-badge>
+                  }
+                </span>
+              </td>
+              <td>
+                <span class="flex justify-end gap-2">
+                  <a uiButton size="sm" [routerLink]="['/painel/resultados', selectedId(), r.eventCategoryId, r.day]" [attr.aria-label]="'Revisar ' + r.categoryName">Revisar</a>
+                  @if (r.state === 'OFFICIAL' && r.current) {
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF de ' + r.categoryName" (click)="download(r, 'pdf')">PDF</button>
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha de ' + r.categoryName" (click)="download(r, 'xlsx')">Planilha</button>
+                  }
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      Este evento ainda não tem categorias com baterias para apurar. Crie as baterias em Eventos.
+    </p>
+  }
+} @else if (summaries.error() || events.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar os resultados.</p>
+    <button uiButton class="mt-4" (click)="summaries.reload(); events.reload()">Tentar de novo</button>
+  </div>
+} @else if (events.hasValue() && !selectedId()) {
+  <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhum evento cadastrado ainda.</p>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando os resultados…</span></div>
+}

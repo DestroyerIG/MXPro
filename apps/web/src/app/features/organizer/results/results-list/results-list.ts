@@ -1,0 +1,95 @@
+import { httpResource } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import type { CategoryDaySummaryDto, EventDto } from '@mxpro/shared';
+import { toApiProblem } from '../../../../core/http/api-problem';
+import { formatCalendarDay, formatDateRange } from '../../../../shared/format/date-time';
+import { Button } from '../../../../shared/ui/button/button';
+import { StatusBadge, type StatusTone } from '../../../../shared/ui/status-badge/status-badge';
+import { Table } from '../../../../shared/ui/table/table';
+import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
+import { pickDefaultEvent, todayInDefaultZone } from '../../event-dashboard/event-dashboard.service';
+import { EVENT_STATUS } from '../../events/event-status';
+import { EVENTS_URL } from '../../events/events-api';
+import { type OfficialFormat, ResultsApi, resultsUrl } from '../results-api';
+
+/** Estado da categoria no dia, na linguagem da tela (a API manda PENDING | READY | OFFICIAL). */
+function stateBadge(s: CategoryDaySummaryDto): { label: string; tone: StatusTone } {
+  if (s.state === 'OFFICIAL') return { label: `Oficial · Rev. ${s.current?.revision ?? 1}`, tone: 'ok' };
+  if (s.state === 'READY') return { label: 'Pronta para oficializar', tone: 'brand' };
+  return { label: 'Aguardando baterias', tone: 'idle' };
+}
+
+/**
+ * Resultados (/painel/resultados): uma linha por categoria no dia, com o estado, os selos de pendência
+ * e os atalhos para revisar e baixar o oficial. O evento vai na URL (`?evento=`), como nas outras telas.
+ */
+@Component({
+  selector: 'app-results-list',
+  imports: [RouterLink, Button, StatusBadge, Table, Tabs],
+  templateUrl: './results-list.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ResultsList {
+  private readonly api = inject(ResultsApi);
+  private readonly router = inject(Router);
+
+  /** `?evento=<id>`. */
+  readonly evento = input<string>();
+
+  protected readonly events = httpResource<{ events: EventDto[] }>(() => EVENTS_URL);
+  protected readonly eventList = computed(() => (this.events.hasValue() ? this.events.value().events : []));
+  protected readonly selectedId = computed(() => this.evento() ?? pickDefaultEvent(this.eventList(), todayInDefaultZone())?.id);
+  protected readonly selectedEvent = computed(() => this.eventList().find((e) => e.id === this.selectedId()) ?? null);
+
+  protected readonly summaries = httpResource<CategoryDaySummaryDto[]>(() => {
+    const id = this.selectedId();
+    return id ? resultsUrl(id) : undefined;
+  });
+  private readonly all = computed(() => (this.summaries.hasValue() ? this.summaries.value() : []));
+
+  /** Dias que têm categoria, em ordem; viram as abas. */
+  protected readonly dayTabs = computed<TabItem[]>(() =>
+    [...new Set(this.all().map((s) => s.day))].sort().map((day) => ({ id: day, label: formatCalendarDay(day) })),
+  );
+  private readonly dayChoice = signal<string | null>(null);
+  /** O dia escolhido, se ainda existir; senão o primeiro. (`linkedSignal` seria a alternativa, mas aqui a escolha some sozinha se o dia sumir.) */
+  protected readonly day = computed(() => {
+    const choice = this.dayChoice();
+    const tabs = this.dayTabs();
+    return tabs.find((t) => t.id === choice)?.id ?? tabs[0]?.id ?? '';
+  });
+
+  protected readonly rows = computed(() =>
+    this.all()
+      .filter((s) => s.day === this.day())
+      .map((s) => ({ ...s, badge: stateBadge(s), finished: `${s.heatsFinished}/${s.heatsTotal} ${s.heatsTotal === 1 ? 'bateria encerrada' : 'baterias encerradas'}` })),
+  );
+
+  protected readonly error = signal<string | null>(null);
+
+  protected selectDay(day: string): void {
+    this.dayChoice.set(day);
+  }
+
+  protected selectEvent(id: string): void {
+    this.dayChoice.set(null);
+    void this.router.navigate([], { queryParams: { evento: id }, replaceUrl: true });
+  }
+
+  protected eventLabel(e: EventDto): string {
+    return `${e.name} (${formatDateRange(e.startDate, e.endDate)})${e.status === 'PUBLISHED' ? '' : ` - ${EVENT_STATUS[e.status].label}`}`;
+  }
+
+  protected async download(row: CategoryDaySummaryDto, format: OfficialFormat): Promise<void> {
+    const id = this.selectedId();
+    if (!id || !row.current) return;
+    this.error.set(null);
+    try {
+      await this.api.downloadOfficial(id, row.current.id, format);
+    } catch (err) {
+      this.error.set(toApiProblem(err).message);
+    }
+  }
+
+}

@@ -1,4 +1,5 @@
 import { type Routes } from '@angular/router';
+import { requireRoles } from '../../core/auth/auth.guards';
 import { ComingSoon } from '../../shared/coming-soon/coming-soon';
 import { EventDashboard } from './event-dashboard/event-dashboard';
 import { ORGANIZER_NAV } from './organizer-nav';
@@ -58,7 +59,13 @@ export default [
         loadComponent: () => import('./finance/finance-page').then((m) => m.FinancePage),
         title: 'Financeiro | MXPro',
       },
-      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes'].includes(item.path)).map((item) => ({
+      {
+        path: 'resultados',
+        canMatch: [requireRoles('ORGANIZER')],
+        loadComponent: () => import('./results/results-list/results-list').then((m) => m.ResultsList),
+        title: 'Resultados | MXPro',
+      },
+      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,
         title: `${item.label} | MXPro`,
