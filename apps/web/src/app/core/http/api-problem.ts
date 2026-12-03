@@ -36,3 +36,10 @@ export function toApiProblem(err: unknown): ApiProblem {
     err.status < 500 && typeof body?.message === 'string' ? body.message : 'Não foi possível concluir agora. Tente de novo em instantes.';
   return { message, fields };
 }
+
+/** Código do erro da API (`UNRESOLVED_PASSES`, `CATEGORY_DAY_OFFICIAL`…), para a tela reagir a um caso; nulo se não houver. */
+export function apiErrorCode(err: unknown): string | null {
+  if (!(err instanceof HttpErrorResponse) || isOfflineError(err)) return null;
+  const body = err.error as Partial<ApiErrorBody> | null;
+  return typeof body?.code === 'string' ? body.code : null;
+}

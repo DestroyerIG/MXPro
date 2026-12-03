@@ -28,6 +28,17 @@ describe('ResultsList (/painel/resultados)', () => {
   let http: HttpTestingController;
   let el: HTMLElement;
 
+  beforeAll(() => {
+    // jsdom não implementa o <dialog> modal.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+  });
+
   async function setup() {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
@@ -102,5 +113,40 @@ describe('ResultsList (/painel/resultados)', () => {
     await fixture.whenStable();
     expect(rows()).toHaveLength(1);
     expect(text(rows()[0]!)).toContain('65cc');
+  });
+
+  it('Reabrir só na categoria oficial: pede motivo de 10 caracteres, envia e recarrega a lista', async () => {
+    await setup();
+    expect(control(rowOf('MX2'), 'Reabrir')).toBeUndefined();
+    control(rowOf('Feminino'), 'Reabrir')!.click();
+    await settle();
+    TestBed.tick();
+    const dialog = el.querySelector<HTMLDialogElement>('dialog[open]')!;
+    const reason = dialog.querySelector('textarea')!;
+    const confirm = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    reason.value = 'Curto';
+    reason.dispatchEvent(new Event('input'));
+    await settle();
+    TestBed.tick();
+    expect(confirm.disabled).toBe(true);
+    reason.value = 'Volta do 14 chegou depois';
+    reason.dispatchEvent(new Event('input'));
+    await settle();
+    TestBed.tick();
+    confirm.click();
+    confirm.click();
+    await settle();
+    const req = http.expectOne(`${EVENTS_URL}/${EVENT.id}/official-results/rev-2/reopen`);
+    expect(req.request.body).toEqual({ reason: 'Volta do 14 chegou depois' });
+    req.flush(revisionDto({ id: 'rev-2', revision: 2, reopenedAt: Date.now(), reopenReason: 'Volta do 14 chegou depois' }));
+    await settle();
+    await settle();
+    TestBed.tick();
+    http.expectOne(resultsUrl(EVENT.id)).flush(SUMMARIES.map((s) => (s.eventCategoryId === 'ec-official' ? { ...s, state: 'READY' as const, current: null } : s)));
+    await settle();
+    await settle();
+    TestBed.tick();
+    expect(text(rowOf('Feminino'))).toContain('Pronta para oficializar');
+    expect(el.querySelector('dialog[open]')).toBeNull();
   });
 });

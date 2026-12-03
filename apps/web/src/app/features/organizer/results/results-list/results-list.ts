@@ -1,32 +1,27 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { CategoryDaySummaryDto, EventDto } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatDateRange } from '../../../../shared/format/date-time';
 import { Button } from '../../../../shared/ui/button/button';
-import { StatusBadge, type StatusTone } from '../../../../shared/ui/status-badge/status-badge';
+import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { Table } from '../../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { pickDefaultEvent, todayInDefaultZone } from '../../event-dashboard/event-dashboard.service';
 import { EVENT_STATUS } from '../../events/event-status';
 import { EVENTS_URL } from '../../events/events-api';
+import { stateBadge } from '../category-day-state';
+import { ReopenDialog } from '../reopen-dialog/reopen-dialog';
 import { type OfficialFormat, ResultsApi, resultsUrl } from '../results-api';
-
-/** Estado da categoria no dia, na linguagem da tela (a API manda PENDING | READY | OFFICIAL). */
-function stateBadge(s: CategoryDaySummaryDto): { label: string; tone: StatusTone } {
-  if (s.state === 'OFFICIAL') return { label: `Oficial · Rev. ${s.current?.revision ?? 1}`, tone: 'ok' };
-  if (s.state === 'READY') return { label: 'Pronta para oficializar', tone: 'brand' };
-  return { label: 'Aguardando baterias', tone: 'idle' };
-}
 
 /**
  * Resultados (/painel/resultados): uma linha por categoria no dia, com o estado, os selos de pendência
- * e os atalhos para revisar e baixar o oficial. O evento vai na URL (`?evento=`), como nas outras telas.
+ * e os atalhos para revisar, baixar e reabrir o oficial. O evento vai na URL (`?evento=`), como nas outras telas.
  */
 @Component({
   selector: 'app-results-list',
-  imports: [RouterLink, Button, StatusBadge, Table, Tabs],
+  imports: [RouterLink, Button, StatusBadge, Table, Tabs, ReopenDialog],
   templateUrl: './results-list.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -92,4 +87,12 @@ export class ResultsList {
     }
   }
 
+  // ─── Reabrir (mesmo diálogo da revisão) ───
+  private readonly reopenDialog = viewChild(ReopenDialog);
+  protected readonly reopenTarget = signal<CategoryDaySummaryDto | null>(null);
+
+  protected openReopen(row: CategoryDaySummaryDto): void {
+    this.reopenTarget.set(row);
+    this.reopenDialog()?.open();
+  }
 }

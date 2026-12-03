@@ -65,6 +65,7 @@
                   @if (r.state === 'OFFICIAL' && r.current) {
                     <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF de ' + r.categoryName" (click)="download(r, 'pdf')">PDF</button>
                     <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha de ' + r.categoryName" (click)="download(r, 'xlsx')">Planilha</button>
+                    <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Reabrir ' + r.categoryName" (click)="openReopen(r)">Reabrir</button>
                   }
                 </span>
               </td>
@@ -87,4 +88,13 @@
   <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhum evento cadastrado ainda.</p>
 } @else {
   <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando os resultados…</span></div>
+}
+
+@if (selectedId(); as eventId) {
+  <app-reopen-dialog
+    [eventId]="eventId"
+    [categoryName]="reopenTarget()?.categoryName ?? ''"
+    [revision]="reopenTarget()?.current ?? null"
+    (changed)="summaries.reload()"
+  />
 }

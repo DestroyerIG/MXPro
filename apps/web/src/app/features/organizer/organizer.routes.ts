@@ -65,6 +65,12 @@ export default [
         loadComponent: () => import('./results/results-list/results-list').then((m) => m.ResultsList),
         title: 'Resultados | MXPro',
       },
+      {
+        path: 'resultados/:eventId/:eventCategoryId/:day',
+        canMatch: [requireRoles('ORGANIZER')],
+        loadComponent: () => import('./results/result-review/result-review').then((m) => m.ResultReview),
+        title: 'Revisão do resultado | MXPro',
+      },
       ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,

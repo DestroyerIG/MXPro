@@ -1,0 +1,356 @@
+<a routerLink="/painel/resultados" [queryParams]="{ evento: eventId() }" class="text-sm font-bold text-brand-text underline-offset-2 hover:underline">Voltar para resultados</a>
+
+@if (data(); as d) {
+  <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">{{ d.summary.categoryName }} • {{ dayLabel() }}</h1>
+      <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+        @if (event.hasValue()) {
+          <span>{{ event.value().name }}</span>
+        }
+        @if (badge(); as b) {
+          <ui-status-badge [tone]="b.tone">{{ b.label }}</ui-status-badge>
+        }
+      </p>
+    </div>
+    <div class="flex flex-col items-end gap-1">
+      @if (isOfficial()) {
+        <button uiButton type="button" variant="danger" [disabled]="pending() !== null" (click)="openReopen()">Reabrir</button>
+      } @else {
+        <button
+          uiButton
+          type="button"
+          [disabled]="officializeBlock() !== null || pending() !== null"
+          [attr.aria-describedby]="officializeBlock() ? 'officialize-block' : null"
+          (click)="openOfficialize()"
+        >
+          Oficializar
+        </button>
+        @if (officializeBlock(); as why) {
+          <p id="officialize-block" class="max-w-xs text-right text-xs text-ink-2">{{ why }}</p>
+        }
+      }
+    </div>
+  </header>
+
+  <!-- Avisos depois da oficialização: o oficial não muda sozinho; quem decide é o organizador (Reabrir). -->
+  @if (isOfficial()) {
+    @if (lateEventsWarning(); as warning) {
+      <div data-warning class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border-2 border-warn bg-surface px-4 py-3">
+        <p class="text-sm font-bold">{{ warning }}</p>
+        <button uiButton type="button" size="sm" variant="danger" [disabled]="pending() !== null" (click)="openReopen()">Reabrir</button>
+      </div>
+    }
+    @if (d.summary.heatsChanged) {
+      <div data-warning class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border-2 border-warn bg-surface px-4 py-3">
+        <p class="text-sm font-bold">As baterias deste dia mudaram depois da oficialização</p>
+        <button uiButton type="button" size="sm" variant="danger" [disabled]="pending() !== null" (click)="openReopen()">Reabrir</button>
+      </div>
+    }
+  }
+
+  <ui-card data-section="unresolved" class="mt-4" heading="Passagens não identificadas">
+    @if (d.unresolved.length) {
+      <div class="overflow-x-auto">
+        <table uiTable>
+          <thead>
+            <tr>
+              <th scope="col" class="num">Nº</th>
+              <th scope="col">Bateria</th>
+              <th scope="col" class="num">Lançamentos</th>
+              <th scope="col">Horário</th>
+              <th scope="col"><span class="sr-only">Ações</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (g of d.unresolved; track g.heatId + g.raceNumber) {
+              <tr>
+                <td class="num font-bold">{{ g.raceNumber }}</td>
+                <td>{{ g.heatName }}</td>
+                <td class="num">{{ g.eventIds.length }}</td>
+                <td>{{ g.firstAt === g.lastAt ? clock(g.firstAt) : clock(g.firstAt) + ' a ' + clock(g.lastAt) }}</td>
+                <td>
+                  <span class="flex justify-end gap-2">
+                    <button
+                      uiButton
+                      type="button"
+                      size="sm"
+                      [disabled]="pending() !== null"
+                      [attr.aria-label]="'Vincular a… as passagens do nº ' + g.raceNumber"
+                      (click)="openAction({ kind: 'link', group: g })"
+                    >
+                      Vincular a…
+                    </button>
+                    <button
+                      uiButton
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      [disabled]="pending() !== null"
+                      [attr.aria-label]="'Descartar as passagens do nº ' + g.raceNumber"
+                      (click)="openAction({ kind: 'discard', group: g })"
+                    >
+                      Descartar
+                    </button>
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="text-sm text-ink-2">Nenhuma passagem sem piloto nas baterias deste dia.</p>
+    }
+  </ui-card>
+
+  @for (h of heats(); track h.heat.heat.id) {
+    <ui-card [attr.data-heat]="h.heat.heat.id" class="mt-4" [heading]="h.heat.heat.name">
+      @if (h.rows.length) {
+        <div class="overflow-x-auto">
+          <table uiTable>
+            <thead>
+              <tr>
+                <th scope="col" class="num">Pos</th>
+                <th scope="col" class="num">Nº</th>
+                <th scope="col">Piloto</th>
+                <th scope="col" class="num">Voltas</th>
+                <th scope="col" class="num">Total</th>
+                <th scope="col" class="num">Melhor</th>
+                <th scope="col" class="num">Dif.</th>
+                <th scope="col" class="num">Pen.</th>
+                <th scope="col"><span class="sr-only">Correções</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of h.rows; track r.row.raceNumber) {
+                <tr>
+                  <td class="num font-bold">{{ r.row.position ?? '-' }}</td>
+                  <td class="num">{{ r.row.raceNumber }}</td>
+                  <td>
+                    <span class="block font-bold">{{ r.person?.fullName ?? r.row.displayName }}</span>
+                    @if (r.row.team) {
+                      <span class="block text-xs text-ink-2">{{ r.row.team }}</span>
+                    }
+                  </td>
+                  <td class="num">{{ r.row.laps }}</td>
+                  <td class="num">{{ time(r.row.totalTimeMs) }}</td>
+                  <td class="num">{{ time(r.row.bestLapMs) }}</td>
+                  <td class="num">{{ gap(r.row) }}</td>
+                  <td class="num">{{ penalty(r.row.penaltyMs) }}</td>
+                  <td>
+                    @if (r.person; as person) {
+                      <span class="flex justify-end gap-1">
+                        <button
+                          uiButton
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          [disabled]="pending() !== null || isOfficial()"
+                          [attr.aria-label]="'Penalidade ' + person.raceNumber + ' (' + person.fullName + ')'"
+                          (click)="openAction({ kind: 'penalty', heatId: h.heat.heat.id, person })"
+                        >
+                          + Penalidade
+                        </button>
+                        <button
+                          uiButton
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          [disabled]="pending() !== null || isOfficial()"
+                          [attr.aria-label]="'Desclassificar ' + person.raceNumber + ' (' + person.fullName + ')'"
+                          (click)="openAction({ kind: 'dsq', heatId: h.heat.heat.id, person })"
+                        >
+                          Desclassificar
+                        </button>
+                        <button
+                          uiButton
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          [disabled]="pending() !== null || isOfficial() || r.events.length === 0"
+                          [attr.aria-label]="'Desfazer lançamento de ' + person.raceNumber + ' (' + person.fullName + ')'"
+                          (click)="openAction({ kind: 'undo', heatId: h.heat.heat.id, person, events: r.events })"
+                        >
+                          Desfazer…
+                        </button>
+                      </span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="text-sm text-ink-2">Sem resultado desta categoria nesta bateria.</p>
+      }
+    </ui-card>
+  }
+  @if (isOfficial()) {
+    <p class="mt-2 text-xs text-ink-2">Categoria oficializada: para corrigir, reabra.</p>
+  }
+
+  <ui-card data-section="day" class="mt-4" heading="Geral do dia">
+    @if (d.day.rows.length) {
+      <div class="overflow-x-auto">
+        <table uiTable>
+          <thead>
+            <tr>
+              <th scope="col" class="num">Pos</th>
+              <th scope="col" class="num">Nº</th>
+              <th scope="col">Piloto</th>
+              @for (name of dayHeatNames(); track $index) {
+                <th scope="col" class="num">{{ name }}</th>
+              }
+              <th scope="col" class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of d.day.rows; track r.raceNumber) {
+              <tr>
+                <td class="num font-bold">{{ r.position ?? '-' }}</td>
+                <td class="num">{{ r.raceNumber }}</td>
+                <td>{{ r.displayName }}</td>
+                @for (cell of r.heats; track $index) {
+                  <td class="num">{{ dayCell(cell) }}</td>
+                }
+                <td class="num font-bold">{{ r.totalPoints }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="text-sm text-ink-2">Ainda sem pontos neste dia.</p>
+    }
+  </ui-card>
+
+  <ui-card data-section="history" class="mt-4" heading="Histórico de revisões">
+    @if (d.revisions.length) {
+      <div class="overflow-x-auto">
+        <table uiTable>
+          <thead>
+            <tr>
+              <th scope="col" class="num">Revisão</th>
+              <th scope="col">Oficializada por</th>
+              <th scope="col">Quando</th>
+              <th scope="col">Reabertura</th>
+              <th scope="col"><span class="sr-only">Arquivos</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rev of d.revisions; track rev.id) {
+              <tr>
+                <td class="num font-bold">{{ rev.revision }}</td>
+                <td>{{ rev.officializedBy }}</td>
+                <td>{{ when(rev.officializedAt) }}</td>
+                <td>
+                  @if (rev.reopenedAt !== null) {
+                    <span class="block">{{ rev.reopenedBy }} • {{ when(rev.reopenedAt) }}</span>
+                    <span class="block text-xs text-ink-2">{{ rev.reopenReason }}</span>
+                  } @else {
+                    -
+                  }
+                </td>
+                <td>
+                  <span class="flex justify-end gap-2">
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF da revisão ' + rev.revision" (click)="download(rev, 'pdf')">PDF</button>
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha da revisão ' + rev.revision" (click)="download(rev, 'xlsx')">
+                      Planilha
+                    </button>
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="text-sm text-ink-2">Esta categoria ainda não foi oficializada neste dia.</p>
+    }
+  </ui-card>
+} @else if (detail.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar a revisão.</p>
+    <button uiButton class="mt-4" (click)="detail.reload()">Tentar de novo</button>
+  </div>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando a revisão…</span></div>
+}
+
+<!-- Diálogos: ficam fora do @if para o viewChild sempre achá-los. -->
+<app-reason-dialog
+  [heading]="actionHeading()"
+  [confirmLabel]="actionConfirm()"
+  [tone]="action()?.kind === 'dsq' || action()?.kind === 'discard' ? 'danger' : 'primary'"
+  [busy]="pending() !== null"
+  [extraValid]="extraValid()"
+  (confirmed)="confirmAction($event)"
+>
+  @switch (action()?.kind) {
+    @case ('penalty') {
+      <ui-form-field label="Penalidade" required hint="Em segundos (10) ou minutos (1:05)." [error]="penaltyError()">
+        <input uiControl type="text" inputmode="numeric" autocomplete="off" [formField]="penaltyForm.time" />
+      </ui-form-field>
+    }
+    @case ('dsq') {
+      <p class="text-sm text-ink-2">O piloto sai da classificação desta bateria e não pontua nela.</p>
+    }
+    @case ('discard') {
+      <p class="text-sm text-ink-2">As passagens deste nº deixam de bloquear a oficialização e não entram em nenhum resultado.</p>
+    }
+    @case ('undo') {
+      <fieldset class="grid gap-2">
+        <legend class="mb-1 text-xs font-bold text-ink-2">Lançamento a desfazer</legend>
+        @if (action(); as a) {
+          @if (a.kind === 'undo') {
+            @for (e of a.events; track e.id) {
+              <label class="flex items-center gap-2 text-sm">
+                <input type="radio" name="undo-event" [value]="e.id" [checked]="undoChoice() === e.id" (change)="undoChoice.set(e.id)" />
+                {{ eventLabel(e) }}
+              </label>
+            }
+          }
+        }
+      </fieldset>
+    }
+    @case ('link') {
+      <ui-form-field label="Buscar inscrição" hint="Por nº ou nome, entre as inscrições das categorias desta bateria.">
+        <input uiControl type="search" autocomplete="off" [value]="linkSearch()" (input)="linkSearch.set($any($event.target).value)" />
+      </ui-form-field>
+      <fieldset class="grid max-h-56 gap-2 overflow-y-auto">
+        <legend class="mb-1 text-xs font-bold text-ink-2">Vincular a</legend>
+        @for (p of linkOptions(); track p.registrationId) {
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" name="link-person" [value]="p.registrationId" [checked]="linkChoice() === p.registrationId" (change)="linkChoice.set(p.registrationId)" />
+            <span class="font-bold">{{ p.raceNumber }}</span> {{ p.fullName }}
+            @if (p.team) {
+              <span class="text-ink-2">• {{ p.team }}</span>
+            }
+          </label>
+        } @empty {
+          <p class="text-sm text-ink-2">Nenhuma inscrição encontrada.</p>
+        }
+      </fieldset>
+    }
+  }
+</app-reason-dialog>
+
+@if (summary(); as s) {
+  <app-reopen-dialog [eventId]="eventId()" [categoryName]="s.categoryName" [revision]="current()" (changed)="detail.reload()" />
+}
+
+@if (!isOfficial()) {
+  <ui-confirm-dialog #officializeDialog [heading]="'Oficializar ' + (summary()?.categoryName ?? '') + '?'" confirmLabel="Oficializar" tone="primary" (confirmed)="officialize()">
+    @if (podium().length) {
+      <p class="font-bold text-ink">Pódio da geral do dia</p>
+      <ol class="mt-1 mb-3 grid gap-1">
+        @for (r of podium(); track r.raceNumber) {
+          <li>{{ r.position }}º • {{ r.raceNumber }} {{ r.displayName }} • {{ r.totalPoints }} pts</li>
+        }
+      </ol>
+    }
+    <p>Depois de oficializar, correções exigem reabrir.</p>
+  </ui-confirm-dialog>
+}
