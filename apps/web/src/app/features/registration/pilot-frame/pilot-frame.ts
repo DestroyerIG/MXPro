@@ -15,7 +15,7 @@ import { SessionService } from '../../../core/auth/session.service';
         <div class="mx-auto flex max-w-md items-center justify-between gap-3 px-4 py-4">
           <h1 class="min-w-0 text-lg font-bold">{{ heading() }}</h1>
           @if (session.user()?.role === 'PILOT') {
-            <a routerLink="/minhas-inscricoes" class="shrink-0 text-sm font-bold underline-offset-2 hover:underline">Minhas inscrições</a>
+            <a routerLink="/piloto" class="shrink-0 text-sm font-bold underline-offset-2 hover:underline">Minha área</a>
           }
         </div>
       </header>

@@ -15,12 +15,15 @@ const TONES: Record<RegistrationDto['status'], StatusTone> = {
   CANCELED: 'danger',
 };
 
-/** Minhas inscrições (/minhas-inscricoes): página inicial do piloto até a área completa (fase 7). */
+/**
+ * A lista de inscrições em si, sem moldura: usada na aba "Minhas inscrições" de /piloto (que já tem a
+ * moldura) e, embrulhada em `MyRegistrations`, em /minhas-inscricoes. Separar o miolo da moldura evita
+ * duas molduras uma dentro da outra.
+ */
 @Component({
-  selector: 'app-my-registrations',
-  imports: [RouterLink, PilotFrame, StatusBadge],
+  selector: 'app-my-registrations-list',
+  imports: [RouterLink, StatusBadge],
   template: `
-    <app-pilot-frame heading="Minhas inscrições">
       @if (list.hasValue()) {
         @if (rows().length) {
           <ul class="grid gap-3">
@@ -54,11 +57,10 @@ const TONES: Record<RegistrationDto['status'], StatusTone> = {
       } @else {
         <div aria-busy="true" class="h-40 animate-pulse rounded-lg bg-line"><span class="sr-only">Carregando…</span></div>
       }
-    </app-pilot-frame>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class MyRegistrations {
+export class MyRegistrationsList {
   protected readonly list = httpResource<{ registrations: RegistrationDto[] }>(() => MY_REGISTRATIONS_URL);
   protected readonly rows = computed(() =>
     (this.list.hasValue() ? this.list.value().registrations : []).map((r) => {
@@ -73,3 +75,16 @@ export class MyRegistrations {
     }),
   );
 }
+
+/** Minhas inscrições (/minhas-inscricoes): é para onde levam os links de pagamento. */
+@Component({
+  selector: 'app-my-registrations',
+  imports: [PilotFrame, MyRegistrationsList],
+  template: `
+    <app-pilot-frame heading="Minhas inscrições">
+      <app-my-registrations-list />
+    </app-pilot-frame>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MyRegistrations {}

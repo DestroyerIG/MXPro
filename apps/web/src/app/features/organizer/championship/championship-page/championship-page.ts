@@ -1,12 +1,12 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { CHAMPIONSHIP_TIEBREAK_LABELS, type ChampionshipDto, type ChampionshipStandingsDto, type StandingsRowDto } from '@mxpro/shared';
+import { CHAMPIONSHIP_TIEBREAK_LABELS, type ChampionshipDto, type ChampionshipStandingsDto } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { Button } from '../../../../shared/ui/button/button';
-import { Table } from '../../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
+import { StandingsTable } from '../../../championship/standings-table/standings-table';
 import { CHAMPIONSHIPS_URL } from '../../events/events-api';
 import { ChampionshipApi, standingsUrl } from '../championship-api';
 import { RulesDialog } from '../rules-dialog/rules-dialog';
@@ -36,7 +36,7 @@ export function pickLatestChampionship(list: ChampionshipDto[]): ChampionshipDto
  */
 @Component({
   selector: 'app-championship-page',
-  imports: [RouterLink, Button, Table, Tabs, RulesDialog],
+  imports: [RouterLink, Button, StandingsTable, Tabs, RulesDialog],
   templateUrl: './championship-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -100,14 +100,6 @@ export class ChampionshipPage {
   }
   protected championshipLabel(c: ChampionshipDto): string {
     return `${c.name} ${c.season}`;
-  }
-
-  /** Pontos de uma etapa na linha: "–" se a etapa não foi realizada na categoria, "(22)" se foi descartada. */
-  protected cell(row: StandingsRowDto, stageNumber: number, held: boolean): string {
-    if (!held) return '–';
-    const c = row.stages.find((s) => s.stageNumber === stageNumber);
-    if (!c) return '–';
-    return c.discarded ? `(${c.points})` : String(c.points);
   }
 
   // ─── Exportar ───

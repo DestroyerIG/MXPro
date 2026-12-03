@@ -51,41 +51,7 @@
     </div>
 
     @if (category(); as cat) {
-      <div class="mt-4 overflow-x-auto rounded-md">
-        <table uiTable>
-          <thead>
-            <tr>
-              <th scope="col" class="num">Pos.</th>
-              <th scope="col" class="num">Nº</th>
-              <th scope="col">Piloto</th>
-              <th scope="col">Equipe</th>
-              @for (s of cat.stages; track s.stageNumber) {
-                <th scope="col" class="num" [attr.title]="s.eventName">Et. {{ s.stageNumber }}</th>
-              }
-              <th scope="col" class="num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (r of cat.rows; track r.pilotId ?? r.raceNumber) {
-              <tr>
-                <td class="num font-bold">{{ r.position }}</td>
-                <td class="num font-bold">{{ r.raceNumber }}</td>
-                <td>{{ r.name }}</td>
-                <td>{{ r.team ?? '—' }}</td>
-                @for (s of cat.stages; track s.stageNumber) {
-                  <td class="num">{{ cell(r, s.stageNumber, s.held) }}</td>
-                }
-                <td class="num font-bold">{{ r.total }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td [attr.colspan]="cat.stages.length + 5" class="text-ink-2">Nenhum piloto pontuou nesta categoria ainda.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-2 text-xs text-ink-2">( ) = etapa descartada · – = etapa ainda não realizada</p>
+      <div class="mt-4"><app-standings-table [category]="cat" /></div>
     }
   }
 } @else if (standings.error() || championships.error()) {

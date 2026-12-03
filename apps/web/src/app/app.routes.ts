@@ -34,6 +34,12 @@ export const routes: Routes = [
     title: 'Inscrição | MXPro',
   },
   {
+    path: 'piloto',
+    canMatch: [requireRoles('PILOT')],
+    loadChildren: () => import('./features/pilot/pilot.routes'),
+  },
+  // Continua existindo: é para onde levam os links de pagamento (/minhas-inscricoes/:id).
+  {
     path: 'minhas-inscricoes',
     canMatch: [requireRoles('PILOT')],
     loadChildren: () => import('./features/registration/pilot.routes'),

@@ -84,6 +84,20 @@ describe('LoginPage (/entrar)', () => {
     expect(TestBed.inject(Router).url).toBe('/cronometragem');
   });
 
+  it('login de piloto: vai para a área do piloto (/piloto)', async () => {
+    const { harness, email, password, type, send } = await open();
+    await type(email, 'piloto@mxpro.test');
+    await type(password, 'senha-de-teste');
+    await send();
+    http.expectOne(LOGIN_URL).flush(sessionResponse('PILOT'));
+    await leftLogin();
+    expect(TestBed.inject(Router).url).toBe('/piloto');
+    // O Resumo já pediu os números: responde para a tela poder estabilizar.
+    await settle();
+    http.match('/api/me/pilot/summary').forEach((r) => r.flush({ stagesRaced: 0, heatWins: 0, podiums: 0, bestDayPosition: null, championships: [], nextStage: null }));
+    await harness.fixture.whenStable();
+  });
+
   it('volta para a página que a pessoa tentou abrir (?voltar=)', async () => {
     const { harness, email, password, type, send } = await open('/entrar?voltar=%2Fpainel%2Fresultados');
     await type(email, 'organizador@mxpro.test');
