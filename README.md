@@ -57,8 +57,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 | **Público e equipes** | Classificação ao vivo no celular ou no telão, sem login |
 
 > **Estado atual:** fundação (API, banco, login por perfil, CI), eventos, regras do motocross, inscrição com Pix,
-> **cronometragem offline real** e **resultados ao vivo** (página pública e telão) prontos. Resultado oficial em PDF
-> e planilha é a próxima fase (veja o [roadmap](#roadmap)).
+> **cronometragem offline real**, **resultados ao vivo** (página pública e telão), **resultado oficial** em PDF e
+> planilha, **campeonato** com descarte e desempate e **área do piloto** prontos. As demais modalidades são a próxima
+> fase (veja o [roadmap](#roadmap)).
 
 ## Telas
 
@@ -156,13 +157,26 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   - **PDF** (público, na página ao vivo) e **planilha `.xlsx`** (só o organizador), gerados no servidor a partir da
     revisão, com a marca do contratante. O PDF lista as penalidades e desclassificações com os motivos;
   - a página pública mostra "Oficial · Revisão N" e o link do PDF em segundos, sem recarregar.
+- **Campeonato** ([ADR 0009](docs/decisions/0009-campeonato.md)):
+  - ranking por categoria **calculado na hora** a partir dos resultados oficiais vigentes: soma os pontos de cada
+    bateria de todas as etapas oficializadas. Etapa reaberta sai do ranking na hora e volta ao oficializar de novo;
+  - regras do campeonato: **descarte** das N piores etapas (etapa faltada vale 0) e **desempate** por mais vitórias
+    de bateria (depois 2º, 3º… e a última etapa) ou pela última etapa. Empate que persiste divide a posição;
+  - tela **Campeonato** do painel: abas por categoria, colunas ET1, ET2… com a etapa descartada entre parênteses e
+    "–" para etapa ainda não realizada, "Atualizado após a Etapa N" e **Editar regras** (só o organizador, com
+    auditoria);
+  - **PDF** (uma categoria ou todas) e **planilha** (uma aba por categoria) com a marca do contratante, o nome
+    público dos pilotos e o cabeçalho "Atualizado após a Etapa N — gerado em DD/MM/AAAA HH:MM". Batem número a número
+    com a tela.
+- **Área do piloto** (`/piloto`, com login): **Resumo** (etapas, vitórias e pódios de bateria, melhor dia, posição
+  em cada campeonato e a próxima etapa com **Inscrever-se** ou "Inscrito"), **Campeonatos** (ranking completo da
+  categoria, com a linha dele destacada), **Histórico** (cada prova oficial com a posição no dia, as baterias, os
+  pontos e o PDF oficial) e **Minhas inscrições**. O piloto só vê o ranking das categorias que disputa.
 
 ### Planejadas
 
-Inscrição pública com Pix e confirmação por webhook • check-in e vistoria • geração de grid • regras das demais
-modalidades • campeonato com descarte e desempate • área do
-piloto • Enduro (especiais e controles de horário) • integração com transponder • LGPD (consentimento, exportação e
-anonimização).
+Regras das demais modalidades • Enduro (especiais e controles de horário) • integração com transponder • página
+pública do campeonato • LGPD (exportação e anonimização dos dados do piloto).
 
 ## Princípios de arquitetura
 
@@ -285,9 +299,13 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
 | `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir | Organizador |
 | `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
-| `/painel/<área>` | Cronometragem, Campeonato, Equipe | Organizador / secretaria |
+| `/painel/campeonato` · `?campeonato=<id>` | Ranking do campeonato: abas por categoria, etapas com descarte marcado, "Atualizado após a Etapa N", Exportar PDF e Planilha; **Editar regras** (descarte e desempate) só para o organizador | Organizador / secretaria |
+| `/painel/<área>` | Cronometragem, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
-| `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" | Piloto |
+| `/piloto` | Área do piloto (casa do piloto depois do login): Resumo, com etapas, vitórias, pódios, posição nos campeonatos e a próxima etapa ("Inscrever-se" ou "Inscrito") | Piloto |
+| `/piloto/campeonatos` · `?campeonato=<id>&categoria=<id>` | Ranking completo da categoria que o piloto disputa, com a linha dele destacada | Piloto |
+| `/piloto/historico` · `/piloto/inscricoes` | Histórico das provas oficiais (posição no dia, baterias, pontos e PDF oficial) e as inscrições | Piloto |
+| `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" (os links de pagamento levam para cá) | Piloto |
 | `/cronometragem` | Baterias para cronometrar: baixa cada uma para uso offline ("Pronta para offline", "grid pendente"); offline, mostra só as já baixadas | Cronometrista / organizador |
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
@@ -311,8 +329,10 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/users` | Equipe da organização — **somente organizador** |
 | `GET /api/settings/branding` | Marca do contratante (nome, destaque, cor, logo) — público |
 | `PUT /api/settings/branding` | Altera a marca — **somente organizador** |
-| `GET /api/championships` | Campeonatos com o número de etapas — organizador e secretaria |
-| `POST /api/championships` · `PATCH`/`DELETE /api/championships/:id` | Cria, renomeia e exclui (só sem etapas) — **somente organizador** |
+| `GET /api/championships` · `GET /api/championships/:id` | Campeonatos com o número de etapas e as regras (descarte e desempate) — organizador e secretaria |
+| `POST /api/championships` · `PATCH`/`DELETE /api/championships/:id` | Cria, renomeia, muda as regras (`discardCount` de 0 a 20, `tiebreak` `COUNTBACK` ou `LAST_STAGE`, com auditoria) e exclui (só sem etapas) — **somente organizador** |
+| `GET /api/championships/:id/standings` · `?categoryId=` | Ranking por categoria, calculado na hora a partir dos oficiais vigentes: etapas (realizadas ou não), linhas com nome completo, pontos por etapa, descarte, total, vitórias e pódios. `404 STANDINGS_CATEGORY_NOT_FOUND` para categoria fora do campeonato — organizador e secretaria |
+| `GET /api/championships/:id/standings.pdf` · `?categoryId=` · `.xlsx` | PDF (uma categoria, ou todas, uma por página) e planilha (uma aba por categoria) do ranking, com o nome público dos pilotos; arquivo `campeonato-<slug>-<temporada>-etapa-<N>` — organizador e secretaria |
 | `GET /api/events` · `GET /api/events/:id` | Eventos (filtros `status` e `championshipId`), com a janela de inscrição e se está aberta agora — organizador e secretaria |
 | `GET /api/events/:id/dashboard` | Painel do evento numa resposta só: evento, modalidades, próximas baterias e inscritos por categoria — organizador e secretaria |
 | `POST /api/events` · `PATCH /api/events/:id` | Cria (como rascunho) e edita; as regras entre campos valem no resultado da edição — **somente organizador** |
@@ -328,6 +348,9 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `POST /api/public/events/:id/registrations` | Inscrição (sem login): na primeira vez cria a conta do piloto e já entra; reserva vaga e nº por 30 min e gera o Pix. Conta, inscrição e aceite do termo são gravados juntos (tudo ou nada); limite de tentativas por IP |
 | `GET /api/registrations/:id` · `POST …/pix` | Situação da inscrição para a tela "Aguardando pagamento" (consulta o Mercado Pago a cada ~10 s) e novo Pix depois de vencido — **o próprio piloto** (a equipe também consulta) |
 | `GET /api/me/registrations` | Inscrições do piloto logado |
+| `GET /api/me/pilot/summary` | Resumo do piloto logado: etapas, vitórias e pódios de bateria, melhor posição num dia, campeonatos com posição e total, e a próxima etapa — **somente piloto** |
+| `GET /api/me/pilot/history` | Provas do piloto logado com oficial vigente: evento, categoria, dia, posição, pontos, baterias e o link do PDF oficial — **somente piloto** |
+| `GET /api/me/championships/:id/standings?categoryId=` | Ranking da categoria visto pelo piloto: nome público, sem o id dos outros, linha dele com `isMe`. `404 NOT_IN_CHAMPIONSHIP` se ele não disputa a categoria — **somente piloto** |
 | `GET /api/events/:id/registrations` | Lista de inscritos do evento (sem as reservas vencidas não pagas) — organizador e secretaria |
 | `PATCH …/registrations/:registrationId/inspection` | Vistoria (aprovar, reprovar ou voltar a pendente) de inscrição paga, com quem e quando — organizador e secretaria |
 | `GET`/`POST /api/events/:id/heats/:heatId/grid` | Grid de largada: ver (com "desatualizado" e quem ficou de fora) e gerar de novo antes da largada; cada geração vai para a auditoria — organizador e secretaria |
@@ -377,8 +400,8 @@ deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/000
 ```
 MXPro/
 ├─ apps/
-│  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem, ao vivo (src/live: SSE) e resultado oficial (src/results)
-│  └─ web/                      # Angular: painel, cronometragem, ao vivo
+│  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem, ao vivo (src/live: SSE), resultado oficial (src/results) e campeonato (src/championship)
+│  └─ web/                      # Angular: painel, cronometragem, ao vivo, área do piloto
 │     └─ src/
 │        ├─ styles/tokens.css   # design tokens (claro, escuro e telão)
 │        └─ app/
@@ -388,6 +411,8 @@ MXPro/
 │              ├─ organizer/    #   painel do organizador
 │              ├─ timekeeping/  #   cronometragem offline (IndexedDB/Dexie, sincronização, tela de pista)
 │              ├─ live/         #   ao vivo: página pública para celular e telão (SSE + polling)
+│              ├─ championship/ #   tabela do ranking, usada pelo painel e pela área do piloto
+│              ├─ pilot/        #   área do piloto: resumo, campeonatos, histórico e inscrições
 │              └─ design-system/#   catálogo de componentes
 ├─ packages/
 │  ├─ db/                       # Prisma: schema, migrations, seed e cliente do banco
@@ -502,6 +527,37 @@ oficial, e o painel mostrou "1 evento chegou depois da oficialização".
    **Oficializar** de novo: aparece a "Revisão 2". A revisão 1 continua no histórico, e o PDF dela sai com a marca
    d'água "SUBSTITUÍDO PELA REVISÃO 2".
 
+### Roteiro de teste do campeonato e da área do piloto (manual)
+
+Executado na fase 7 no Chrome com o build de produção, a API real e um banco descartável: com a MX1 oficializada
+em duas etapas, o ranking mostrou 97 × 91; com descarte de 1 etapa, 50 × 47, com a etapa descartada entre
+parênteses; reabrir a Etapa 2 tirou os pontos dela na consulta seguinte ("–" na coluna e "Atualizado após a
+Etapa 1"), e oficializar de novo os devolveu. O PDF e a planilha trouxeram os mesmos números da tela. O piloto viu
+o mesmo ranking com a linha dele destacada e recebeu `404` ao pedir o de uma categoria que não disputa.
+
+1. API e web no ar como no [roteiro do ao vivo](#roteiro-de-teste-do-resultado-ao-vivo-manual) (passo 1). Crie a
+   Etapa 1 do campeonato do seed (`/painel/eventos/novo`, com campeonato e nº da etapa), com a MX1 e duas baterias,
+   e publique. Os dois pilotos da MX1 do seed (`bruno.tavares@` e `marcos.veloso@`) precisam estar inscritos e
+   pagos nela.
+2. Corra as baterias da MX1 das Etapas 1 e 2 até a **BANDEIRADA** e **oficialize** a MX1 de cada etapa em
+   **Resultados**.
+3. Como organizador, abra **Campeonato** (`/painel/campeonato`) e a aba MX1: colunas Et. 1 e Et. 2 com os pontos de
+   cada etapa (soma das baterias), total e "Atualizado após a Etapa 2". A Etapa 3, em rascunho, não aparece.
+4. **Editar regras** → descarte `1` → Salvar: a etapa de menor pontuação de cada piloto aparece entre parênteses e
+   o total muda. A mudança fica no `AuditLog` (`rules.change`, com antes e depois).
+5. **Exportar PDF** (aba MX1) e **Planilha**: os arquivos se chamam `campeonato-copa-verao-de-motocross-2027-etapa-2`
+   e trazem as mesmas posições, pontos, descartes e total da tela, com "Atualizado após a Etapa 2 — gerado em …".
+6. Em **Resultados**, **Reabra** a MX1 da Etapa 2 com motivo e volte ao Campeonato: a coluna Et. 2 mostra "–", o
+   cabeçalho diz "Atualizado após a Etapa 1" e não há descarte (sobra sempre uma etapa). **Oficialize** de novo: os
+   pontos voltam.
+7. Entre como `bruno.tavares@mxpro.test`: o login cai em `/piloto`. **Resumo** com etapas, vitórias e pódios de
+   bateria, melhor dia e a posição na MX1; **Ver ranking** abre o mesmo ranking do painel, com "(você)" na linha
+   dele. **Histórico** lista as duas etapas com as baterias e o link **PDF oficial**. A próxima etapa mostra
+   "Inscrito" quando ele já está inscrito, ou **Inscrever-se** (leva a `/inscricao/<evento>`) numa etapa publicada
+   com inscrições abertas em que ele ainda não está.
+8. Ainda como piloto, `GET /api/me/championships/<id>/standings?categoryId=<MX2>` responde
+   `404 NOT_IN_CHAMPIONSHIP`, e `GET /api/championships/<id>/standings` responde `403`.
+
 ## Roadmap
 
 - [x] **Front-end, primeira fatia:** app Angular, design system, painel do organizador, painel do evento,
@@ -524,7 +580,10 @@ oficial, e o painel mostrou "1 evento chegou depois da oficialização".
 - [x] **Resultado oficial (fase 6b concluída):** ~~vincular passagens "fora da lista"~~ ✓ • ~~correções do organizador
       com motivo~~ ✓ • ~~oficializar e reabrir por categoria no dia, com revisões~~ ✓ • ~~PDF público e planilha~~ ✓ •
       ~~selo "Oficial" no ao vivo~~ ✓. Regras decididas no [ADR 0008](docs/decisions/0008-resultado-oficial.md)
-- [ ] **Campeonato e área do piloto:** pontuação por etapa, descarte, perfil e histórico
+- [x] **Campeonato e área do piloto (fase 7 concluída):** ~~ranking calculado na hora a partir dos oficiais~~ ✓ •
+      ~~descarte e desempate configuráveis, com auditoria~~ ✓ • ~~tela do campeonato com PDF e planilha~~ ✓ •
+      ~~área do piloto com resumo, ranking, histórico e próxima etapa~~ ✓. Regras decididas no
+      [ADR 0009](docs/decisions/0009-campeonato.md)
 - [ ] **Demais modalidades:** Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
 - [ ] **Transponder, financeiro e acabamento:** integração com equipamento, LGPD, backups e testes E2E
 
@@ -546,7 +605,7 @@ oficial, e o painel mostrou "1 evento chegou depois da oficialização".
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
 - [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) ao resultado ao
-  vivo por SSE (0007) e ao resultado oficial (0008).
+  vivo por SSE (0007), ao resultado oficial (0008) e ao campeonato com a área do piloto (0009).
 
 ## Licença
 
