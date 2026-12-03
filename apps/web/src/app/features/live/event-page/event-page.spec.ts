@@ -23,6 +23,7 @@ function summary(id: string, overrides: Partial<LiveHeatSummaryDto> = {}): LiveH
     startedAt: null,
     day: '2026-12-05',
     categoryIds: ['mx2'],
+    version: 1,
     ...overrides,
   };
 }

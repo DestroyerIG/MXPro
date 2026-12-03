@@ -21,6 +21,7 @@ const summary = (id: string, status: LiveHeatSummaryDto['status'] = 'IN_PROGRESS
   startedAt: 1,
   day: '2026-12-05',
   categoryIds: ['mx2'],
+  version: 1,
 });
 /** Evento cujo resumo conhece h1 e h2 (as baterias que os testes usam no stream). */
 const knownEvent = (onAir: string | null = 'h1', ...heats: LiveHeatSummaryDto[]) =>
