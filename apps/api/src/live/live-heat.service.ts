@@ -78,7 +78,8 @@ export interface ResolvedCategory {
 
 export interface ResolvedHeat {
   heat: { id: string; eventId: string; name: string; scheduledAt: Date | null; timeZone: string };
-  status: LiveHeatStatus;
+  /** `CANCELED` só aparece com `includeNonPublic` (o ao vivo público nunca vê bateria cancelada). */
+  status: LiveHeatStatus | 'CANCELED';
   /** Instante da largada efetiva (ms), ou null se ainda não largou. */
   startedAt: number | null;
   /** `fullName` e `bike` só servem à planilha oficial; nunca saem no DTO público. */
@@ -88,12 +89,26 @@ export interface ResolvedHeat {
   unresolved: UnresolvedGroupDto[];
 }
 
+export interface ResolveHeatOptions {
+  /**
+   * Painel do organizador (fase 6b): também resolve bateria cancelada e evento ainda não público (rascunho),
+   * para contar o estado da categoria no dia. O ao vivo público nunca liga esta opção.
+   */
+  includeNonPublic?: boolean;
+}
+
 /**
  * Parte comum ao ao vivo da bateria e ao geral do dia (spec §5.1): carrega a bateria, escolhe a config de
  * cada categoria (a citada na largada; senão a mais alta) e chama o motor UMA vez por categoria, porque ele
- * recebe uma config por chamada. Devolve null para bateria inexistente, cancelada ou de evento não público.
+ * recebe uma config por chamada. Devolve null para bateria inexistente e, sem `includeNonPublic`, para bateria
+ * cancelada ou de evento não público.
  */
-export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLogger = silentLogger): Promise<ResolvedHeat | null> {
+export async function resolveHeat(
+  db: PrismaClient,
+  heatId: string,
+  log: LiveLogger = silentLogger,
+  opts: ResolveHeatOptions = {},
+): Promise<ResolvedHeat | null> {
   const heat = await db.heat.findUnique({
     where: { id: heatId },
     include: {
@@ -101,8 +116,11 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
       categories: { select: { eventCategoryId: true, eventCategory: { select: { category: { select: { id: true, name: true } } } } } },
     },
   });
-  if (!heat || heat.status === 'CANCELED') return null;
-  if (heat.event.status !== 'PUBLISHED' && heat.event.status !== 'FINISHED') return null;
+  if (!heat) return null;
+  if (!opts.includeNonPublic) {
+    if (heat.status === 'CANCELED') return null;
+    if (heat.event.status !== 'PUBLISHED' && heat.event.status !== 'FINISHED') return null;
+  }
 
   const [settings, grid, eventRows] = await Promise.all([
     db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } }),
@@ -118,7 +136,7 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
   const events = resolveTimingEvents(toEngineEvents(eventRows));
   const effective = effectiveTimingEvents(events);
   // Status derivado dos lançamentos (mesma função da ingestão): não depende de a coluna já ter sido atualizada.
-  const status = deriveHeatStatus(heat.status, events) as LiveHeatStatus;
+  const status = deriveHeatStatus(heat.status, events);
   const start = heatStart(events);
   const startEvent = start ? events.find((e) => e.id === start.startEventId) : undefined;
   const citedIds = startEvent?.payload?.configVersionIds ?? [];
@@ -223,8 +241,16 @@ export async function computeLiveHeat(
   log: LiveLogger = silentLogger,
 ): Promise<LiveHeatDto | null> {
   const resolved = await resolveHeat(db, heatId, log);
-  if (!resolved) return null;
+  return resolved ? liveHeatFromResolved(resolved, version, now) : null;
+}
+
+/**
+ * Monta o DTO do ao vivo de uma bateria já resolvida. Separado de `computeLiveHeat` para o painel do
+ * organizador (fase 6b) mostrar a mesma tabela também de evento em rascunho. Bateria cancelada não tem DTO.
+ */
+export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, now: Date): LiveHeatDto | null {
   const { heat, status, startedAt, people } = resolved;
+  if (status === 'CANCELED') return null;
 
   const categories: LiveCategoryDto[] = [];
   const results: { finished: boolean; flagAt: number | null }[] = [];

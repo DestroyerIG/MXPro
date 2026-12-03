@@ -2,7 +2,7 @@ import type { PrismaClient } from '@mxpro/db';
 import { computeDayStandings } from '@mxpro/rules-engine';
 import { type LiveDayDto, type LiveDayRowDto, eventDayKey } from '@mxpro/shared';
 import { PUBLIC_EVENT_STATUSES } from './live-event.service.ts';
-import { type LiveLogger, resolveHeat } from './live-heat.service.ts';
+import { type LiveLogger, type ResolvedHeat, resolveHeat } from './live-heat.service.ts';
 
 /**
  * Geral do dia de uma categoria (spec §5.1): soma as baterias do dia já largadas e não canceladas, na ordem
@@ -29,10 +29,21 @@ export async function computeLiveDay(
   if (!event || !eventCategory) return null;
 
   const resolved = (await Promise.all(event.heats.map((h) => resolveHeat(db, h.id, log)))).flatMap((r) => (r ? [r] : []));
-  const inDay = resolved.filter((r) => {
-    const base = r.startedAt ?? r.heat.scheduledAt?.getTime() ?? null;
-    return base !== null && eventDayKey(base, event.timeZone) === day;
-  });
+  const inDay = resolved.filter((r) => heatDayKey(r) === day);
+  return liveDayFromResolved(inDay, categoryId, eventCategory.id, day);
+}
+
+/** Dia local da bateria: o da largada efetiva ou, sem ela, o do horário previsto (null sem nenhum dos dois). */
+export function heatDayKey(r: ResolvedHeat): string | null {
+  const base = r.startedAt ?? r.heat.scheduledAt?.getTime() ?? null;
+  return base === null ? null : eventDayKey(base, r.heat.timeZone);
+}
+
+/**
+ * Geral do dia a partir das baterias já resolvidas daquele dia (sem as canceladas). Separado de
+ * `computeLiveDay` para o painel do organizador (fase 6b) usar o mesmo cálculo com evento em rascunho.
+ */
+export function liveDayFromResolved(inDay: ResolvedHeat[], categoryId: string, eventCategoryId: string, day: string): LiveDayDto {
   // Provisório enquanto alguma bateria da categoria no dia (inclusive a não largada) não tiver bandeirada.
   const provisional = inDay.some((r) => r.status !== 'FINISHED');
 
@@ -44,7 +55,7 @@ export async function computeLiveDay(
       return cat?.result && cat.config ? [{ heatId: r.heat.id, result: cat.result, config: cat.config, people: r.people }] : [];
     });
 
-  const standings = computeDayStandings({ categoryId: eventCategory.id, heats: played.map(({ heatId, result, config }) => ({ heatId, result, config })) });
+  const standings = computeDayStandings({ categoryId: eventCategoryId, heats: played.map(({ heatId, result, config }) => ({ heatId, result, config })) });
   const people = new Map(played.flatMap((p) => [...p.people]));
   const rows: LiveDayRowDto[] = standings.rows.flatMap((row) => {
     const who = people.get(row.registrationId);
