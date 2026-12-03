@@ -100,7 +100,7 @@ describe('computeLiveHeat', () => {
     expect(cat.totalLaps).toBeNull();
     expect(cat.leaderLaps).toBe(3);
     const engineRows = direct.categories[0]!.rows;
-    expect(cat.rows.map((r) => [r.position, r.laps, r.gap])).toEqual(engineRows.map((r) => [r.position, r.laps, r.gap]));
+    expect(cat.rows.map((r) => [r.position, r.laps, r.gap, r.totalTimeMs])).toEqual(engineRows.map((r) => [r.position, r.laps, r.gap, r.totalTimeMs]));
     expect(cat.rows[0]).toMatchObject({ position: 1, raceNumber: '14', displayName: 'Ricardo Martins da Silva', team: 'Equipe Alfa', laps: 3, lastLapMs: 61_000, bestLapMs: 60_000, gap: { type: 'LEADER' } });
     expect(cat.rows[1]).toMatchObject({ position: 2, raceNumber: '22', laps: 2, lastLapMs: 68_000, gap: { type: 'LAPS', laps: 1 } });
   });

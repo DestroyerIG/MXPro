@@ -60,6 +60,7 @@ function toRow(row: HeatRow, names: Map<string, { displayName: string; raceNumbe
     laps: row.laps,
     bestLapMs: row.bestLapMs,
     lastLapMs: row.lapTimesMs.at(-1) ?? null,
+    totalTimeMs: row.totalTimeMs,
     // O motor já entrega o gap no formato público (LEADER | TIME | LAPS): só repassamos.
     gap: row.gap,
     status: row.status,
@@ -297,6 +298,7 @@ async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, 
       laps: r.laps,
       bestLapMs: r.bestLapMs,
       lastLapMs: null, // o snapshot não guarda a última volta
+      totalTimeMs: r.totalTimeMs,
       gap: r.gap,
       status: r.status,
       penaltyMs: r.penaltyMs,
@@ -336,6 +338,7 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
         laps: 0,
         bestLapMs: null,
         lastLapMs: null,
+        totalTimeMs: null,
         gap: null,
         status: 'DNS',
         penaltyMs: 0,

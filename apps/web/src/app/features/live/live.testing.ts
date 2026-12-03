@@ -82,6 +82,7 @@ export function liveRow(raceNumber: string, position: number | null): LiveRowDto
     laps: 3,
     bestLapMs: 72_431,
     lastLapMs: 73_000,
+    totalTimeMs: 219_000,
     gap: position === 1 ? { type: 'LEADER' } : { type: 'TIME', ms: 1_200 },
     status: 'CLASSIFIED',
     penaltyMs: 0,

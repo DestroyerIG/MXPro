@@ -17,6 +17,8 @@ export interface LiveRowDto {
   laps: number;
   bestLapMs: number | null;
   lastLapMs: number | null;
+  /** Tempo total do motor (com penalidade); nulo sem volta. A revisão do painel mostra na coluna TOTAL. */
+  totalTimeMs: number | null;
   gap: LiveGap | null;
   status: LiveRowStatus;
   penaltyMs: number;
