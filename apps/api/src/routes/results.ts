@@ -9,6 +9,7 @@ import {
   linkUnidentified,
   undoEvent,
 } from '../results/corrections.service.ts';
+import { type OfficialFileFormat, officialFile } from '../results/official-files.ts';
 import { officialize, reopen } from '../results/official.service.ts';
 import { idParam } from './params.ts';
 
@@ -54,6 +55,18 @@ export async function resultsRoutes(app: FastifyInstance): Promise<void> {
   app.post('/events/:id/official-results/:officialResultId/reopen', { preHandler: organizer }, async (request) =>
     reopen(app.db, eventId(request.params), officialResultId(request.params), request.user!.id, request.body, { now: app.now(), live: app.live, log: request.log }),
   );
+
+  // PDF e planilha de qualquer revisão, inclusive as reabertas (com marca d'água no PDF), spec §5.6.
+  for (const format of ['pdf', 'xlsx'] as const satisfies OfficialFileFormat[]) {
+    app.get(`/events/:id/official-results/:officialResultId.${format}`, { preHandler: organizer }, async (request, reply) => {
+      const file = await officialFile(app.db, eventId(request.params), officialResultId(request.params), format, { log: request.log });
+      return reply
+        .header('content-type', file.contentType)
+        .header('content-disposition', `attachment; filename="${file.fileName}"`)
+        .header('cache-control', 'private, no-store')
+        .send(file.body);
+    });
+  }
 
   const actions: Record<string, (ctx: CorrectionContext, body: unknown) => Promise<string[]>> = {
     'corrections/penalty': addPenalty,
