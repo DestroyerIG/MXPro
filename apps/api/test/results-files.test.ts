@@ -232,6 +232,12 @@ describe('fetchLogo', () => {
     expect(await fetchLogo('https://cdn.test/logo.png', async () => response(new Uint8Array(1024 * 1024 + 1), 'image/png'))).toBeNull();
   });
 
+  it('não segue redirecionamento (um 3xx poderia levar a um endereço interno)', async () => {
+    const fetcher = vi.fn(async () => response(new Uint8Array([137, 80, 78, 71]), 'image/png'));
+    await fetchLogo('https://cdn.test/logo.png', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('https://cdn.test/logo.png', expect.objectContaining({ redirect: 'error' }));
+  });
+
   it('PNG, JPEG e SVG aceitos', async () => {
     const png = await fetchLogo('https://cdn.test/logo.png', async () => response(new Uint8Array([137, 80, 78, 71]), 'image/png'));
     expect(png).toEqual({ kind: 'png', data: 'data:image/png;base64,iVBORw==' });
@@ -320,6 +326,8 @@ describe('buildOfficialXlsx', () => {
     const day = wb.getWorksheet('Geral do dia')!;
     expect(rowValues(day, 1)).toEqual(['POS', 'Nº', 'Piloto', 'Equipe', 'Moto', 'Bateria 1', snap.heats[1]!.name, 'Total']);
     expect(rowValues(day, 2)).toEqual([1, '14', 'João Ávila', 'Equipe Serra', 'Honda CRF 250F', 25, 25, 50]);
+    // Igual ao PDF e à tela: DSQ/NC/DNS no lugar dos pontos (não um 0 que parece classificado).
+    expect(rowValues(day, 4)).toEqual([undefined, '31', 'Carlos Lima', undefined, 'KTM 250 SX-F', 'DSQ', 'DSQ', 0]);
 
     const pen = wb.getWorksheet('Penalidades')!;
     expect(rowValues(pen, 1)).toEqual(['Bateria', 'Nº', 'Piloto', 'Tipo', 'Penalidade (ms)', 'Penalidade', 'Motivo', 'Registrado em']);
@@ -467,6 +475,36 @@ describe('rotas', () => {
     expect((await get()).body).not.toBe(a.body);
     expect(render).toHaveBeenCalledTimes(2);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('logo que volta depois da falha: passados 5 min o PDF é gerado de novo, agora com o logo', async () => {
+    const s = await setup();
+    await db.settings.create({ data: { id: 1, brandName: 'Moto Clube Serra', primaryColor: '#E8590C', logoUrl: `https://logo.test/${s.official.id}.png` } });
+    let up = false;
+    const fetcher = vi.fn(async () => (up ? response(SVG_LOGO, 'image/svg+xml') : response('fora do ar', 'text/html', 503)));
+    const render = vi.fn(renderPdf);
+    const get = () => officialFile(db, s.ev.id, s.official.id, 'pdf', { fetcher, render });
+
+    const without = await get();
+    expect(render).toHaveBeenCalledTimes(1);
+    up = true;
+    // Dentro dos 5 min a falha ainda é lembrada: o mesmo PDF sem logo, sem nova busca.
+    expect((await get()).body).toBe(without.body);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    const later = Date.now() + 5 * 60_000 + 1;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      const withLogo = await get();
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(render).toHaveBeenCalledTimes(2);
+      expect(withLogo.body).not.toBe(without.body);
+      // E o PDF com logo fica no cache.
+      expect((await get()).body).toBe(withLogo.body);
+      expect(render).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('organizador: revisão de outro evento → 404 OFFICIAL_NOT_FOUND', async () => {

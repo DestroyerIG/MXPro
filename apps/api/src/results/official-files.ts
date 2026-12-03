@@ -57,7 +57,8 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 const LOGO_KIND: Record<string, PdfLogo['kind']> = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/jpg': 'jpeg', 'image/svg+xml': 'svg' };
 
 async function downloadLogo(url: string, fetcher: Fetcher, signal: AbortSignal): Promise<PdfLogo | null> {
-  const res = await fetcher(url, { signal });
+  // `redirect: 'error'`: um 3xx poderia levar a busca a um endereço interno da rede da API (SSRF).
+  const res = await fetcher(url, { signal, redirect: 'error' });
   if (!res.ok || !res.body) return null;
   const kind = LOGO_KIND[(res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()];
   if (!kind) return null;
@@ -191,8 +192,8 @@ export async function currentOfficialResultId(db: PrismaClient, eventId: string,
 
 /**
  * PDF ou planilha de uma revisão do evento (404 se a revisão não for dele). O cache é por revisão, formato,
- * versão da marca (`settings.updatedAt`) e estado da revisão (a marca d'água muda quando ela é reaberta ou
- * quando sai a seguinte).
+ * versão da marca (`settings.updatedAt`), estado da revisão (a marca d'água muda quando ela é reaberta ou
+ * quando sai a seguinte) e, no PDF, se o logo veio.
  */
 export async function officialFile(
   db: PrismaClient,
@@ -226,7 +227,11 @@ export async function officialFile(
 
   const state = revision.reopened ? `R${revision.supersededBy ?? ''}` : 'C';
   const version = settings?.updatedAt.getTime() ?? 0;
-  const key = `${row.id}|${format}|${version}|${state}`;
+  const brand = settings ?? DEFAULT_BRANDING;
+  // O logo entra na chave do PDF (`L`/`N`): o PDF gerado sem logo numa falha passageira só vale enquanto a
+  // falha é lembrada (5 min). Depois disso o memo busca de novo e, se o logo voltar, sai um PDF novo com ele.
+  const logo = format === 'pdf' ? await brandLogo(brand.logoUrl, version, opts.fetcher) : null;
+  const key = `${row.id}|${format}|${version}|${state}${format === 'pdf' ? `|${logo ? 'L' : 'N'}` : ''}`;
   const cached = cache.get(key);
   if (cached) return { fileName, contentType, body: cached };
 
@@ -234,12 +239,9 @@ export async function officialFile(
   if (!pending) {
     const generate = async (): Promise<Buffer> => {
       if (format === 'xlsx') return buildOfficialXlsx(snapshot, revision);
-      const brand = settings ?? DEFAULT_BRANDING;
-      const logo = await brandLogo(brand.logoUrl, version, opts.fetcher);
       const branding = { brandName: brand.brandName, primaryColor: brand.primaryColor, logo, nameMode: brand.publicNameDisplay };
       return officialPdfBuffer(snapshot, revision, branding, opts.log, opts.render);
     };
-    // Sempre vai para o cache, mesmo sem logo: a falha do logo já é lembrada à parte (5 min).
     pending = generate()
       .then((body) => {
         cache.set(key, body);
