@@ -37,6 +37,15 @@ export class FakeEventSource {
     this.readyState = closed ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
     this.onerror?.(new Event('error'));
   }
+  /**
+   * `event: error` mandado pelo servidor. No navegador, uma mensagem SSE com esse nome dispara um evento
+   * "error" (um `MessageEvent`, com `data`), então chega ao `onerror` como uma queda; a conexão segue aberta.
+   */
+  serverError(data: unknown): void {
+    const e = new MessageEvent('error', { data: JSON.stringify(data) });
+    this.onerror?.(e);
+    for (const fn of this.listeners.get('error') ?? []) fn(e);
+  }
   emit(type: string, data: unknown): void {
     for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data) }));
   }
@@ -59,6 +68,7 @@ export function liveEvent(onAirHeatId: string | null = 'h1', overrides: Partial<
     days: ['2026-12-05'],
     onAirHeatId,
     sponsors: [],
+    officials: [],
     ...overrides,
   };
 }
@@ -72,6 +82,7 @@ export function liveRow(raceNumber: string, position: number | null): LiveRowDto
     laps: 3,
     bestLapMs: 72_431,
     lastLapMs: 73_000,
+    totalTimeMs: 219_000,
     gap: position === 1 ? { type: 'LEADER' } : { type: 'TIME', ms: 1_200 },
     status: 'CLASSIFIED',
     penaltyMs: 0,
@@ -95,7 +106,7 @@ export function liveHeat(
       flagAt: null,
       day: '2026-12-05',
     },
-    categories: [{ categoryId: 'mx2', categoryName: 'MX2', leaderLaps, totalLaps: 10, rows, unavailable: false }],
+    categories: [{ categoryId: 'mx2', categoryName: 'MX2', leaderLaps, totalLaps: 10, rows, unavailable: false, official: null }],
     updatedAt: 1,
     version,
   };

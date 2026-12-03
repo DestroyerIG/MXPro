@@ -8,7 +8,7 @@ import { type RaceConfig, minLapsToClassify } from './config.js';
  * só os horários gravados nos eventos. Regras de negócio: ADR 0003.
  */
 
-export type TimingEventType = 'LAP_PASS' | 'PENALTY' | 'DSQ' | 'UNDO' | 'FINISH_FLAG' | 'HEAT_START';
+export type TimingEventType = 'LAP_PASS' | 'PENALTY' | 'DSQ' | 'UNDO' | 'FINISH_FLAG' | 'HEAT_START' | 'LINK';
 
 /** Evento de cronometragem como o motor precisa (append-only; correção = novo evento). */
 export interface TimingEventInput {
@@ -22,7 +22,15 @@ export interface TimingEventInput {
   registrationId: string | null;
   /** Momento do toque, em ms desde 1970. É ele (e não a chegada ao servidor) que ordena tudo. */
   deviceTimestamp: number;
-  payload?: { penaltyMs?: number; undoneEventId?: string; raceNumber?: string; configVersionIds?: string[] };
+  payload?: {
+    penaltyMs?: number;
+    undoneEventId?: string;
+    raceNumber?: string;
+    configVersionIds?: string[];
+    /** LINK: eventos "fora da lista" que passam a valer para a inscrição do LINK. */
+    linkedEventIds?: string[];
+    reason?: string;
+  };
 }
 
 /** Piloto na bateria. Uma bateria pode juntar categorias; cada piloto é classificado na sua. */

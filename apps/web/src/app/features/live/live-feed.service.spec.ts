@@ -13,7 +13,7 @@ const event = liveEvent;
 const row = liveRow;
 const heat = (id: string, version: number, leaderLaps = 3) => liveHeat(id, version, { leaderLaps });
 const HEAT_URL = (id: string) => `${LIVE_API_URL}/heats/${id}`;
-const summary = (id: string, status: LiveHeatSummaryDto['status'] = 'IN_PROGRESS'): LiveHeatSummaryDto => ({
+const summary = (id: string, status: LiveHeatSummaryDto['status'] = 'IN_PROGRESS', version = 1): LiveHeatSummaryDto => ({
   id,
   name: `Bateria ${id.slice(1)}`,
   status,
@@ -21,6 +21,7 @@ const summary = (id: string, status: LiveHeatSummaryDto['status'] = 'IN_PROGRESS
   startedAt: 1,
   day: '2026-12-05',
   categoryIds: ['mx2'],
+  version,
 });
 /** Evento cujo resumo conhece h1 e h2 (as baterias que os testes usam no stream). */
 const knownEvent = (onAir: string | null = 'h1', ...heats: LiveHeatSummaryDto[]) =>
@@ -150,7 +151,8 @@ describe('LiveFeed', () => {
     expect(feed.mode()).toBe('polling');
     http.match(EVENT_URL).forEach((r) => r.flush(event(null)));
     await vi.advanceTimersByTimeAsync(SSE_RETRY_MS);
-    http.match(EVENT_URL).forEach((r) => r.flush(event(null)));
+    // Os GETs do polling que ficaram sem resposta por mais de 10 s já desistiram (LIVE_HTTP_TIMEOUT_MS).
+    http.match(EVENT_URL).filter((r) => !r.cancelled).forEach((r) => r.flush(event(null)));
     expect(feed.mode()).toBe('polling');
   });
 
@@ -172,16 +174,17 @@ describe('LiveFeed', () => {
     for (let i = 0; i < 5; i++) {
       await vi.advanceTimersByTimeAsync(20_000);
       es.emit('ping', {});
+      if (i === 2) http.expectOne(EVENT_URL).flush(knownEvent()); // releitura do resumo aos 60 s
     }
     expect(feed.stale()).toBe(false); // 100 s só com ping
     expect(feed.heats().size).toBe(0); // o ping não traz dados
-    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura do resumo aos 60 s
 
-    await vi.advanceTimersByTimeAsync(STALE_MS - 1_000);
+    await vi.advanceTimersByTimeAsync(21_000);
+    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura dos 120 s (a resposta não conta como mensagem do stream)
+    await vi.advanceTimersByTimeAsync(STALE_MS - 1_000 - 21_000);
     expect(feed.stale()).toBe(false);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(feed.stale()).toBe(true);
-    http.expectOne(EVENT_URL).flush(knownEvent()); // releitura dos 120 s
   });
 
   it('reconexão do SSE (queda curta): relê o evento e busca as baterias que divergem do resumo novo', async () => {
@@ -235,6 +238,85 @@ describe('LiveFeed', () => {
     http.expectNone(HEAT_URL('h1'));
     await vi.advanceTimersByTimeAsync(0);
     expect(feed.heats().get('h2')?.categories[0].leaderLaps).toBe(6);
+  });
+
+  it('`official` relê o evento e avisa a tela (categoria e dia)', async () => {
+    const { feed, es } = await connect('h1');
+    es.open();
+    expect(feed.officialChanged()).toBeNull();
+    es.emit('official', { categoryId: 'mx2', day: '2026-12-05' });
+    expect(feed.officialChanged()).toEqual({ categoryId: 'mx2', day: '2026-12-05' });
+    http
+      .expectOne(EVENT_URL)
+      .flush({ ...knownEvent('h1'), officials: [{ categoryId: 'mx2', day: '2026-12-05', revision: 1 }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.event()?.officials).toEqual([{ categoryId: 'mx2', day: '2026-12-05', revision: 1 }]);
+
+    // Reabriu e oficializou de novo: um aviso novo, mesmo com o mesmo conteúdo.
+    const first = feed.officialChanged();
+    es.emit('official', { categoryId: 'mx2', day: '2026-12-05' });
+    expect(feed.officialChanged()).not.toBe(first);
+    http.expectOne(EVENT_URL).flush(knownEvent('h1'));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('`event: error` do servidor (foto inicial falhou depois do 200) 3 vezes: polling, mesmo com o onopen no meio', async () => {
+    const { feed, es } = await connect('h1');
+    // O navegador reabre sozinho e o servidor responde 200 de novo: o onopen não pode zerar a contagem.
+    for (let i = 0; i < 2; i++) {
+      es.open();
+      es.serverError({ code: 'SNAPSHOT_FAILED' });
+      expect(feed.mode()).toBe('sse');
+    }
+    es.open();
+    es.serverError({ code: 'SNAPSHOT_FAILED' });
+    expect(feed.mode()).toBe('polling');
+    expect(es.readyState).toBe(FakeEventSource.CLOSED);
+    // Releituras das reaberturas e o primeiro ciclo do polling.
+    http.match(EVENT_URL).forEach((r) => r.flush(knownEvent(null)));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('depois de uma mensagem boa, quedas comuns voltam a ser zeradas pelo onopen', async () => {
+    const { feed, es } = await connect('h1');
+    es.open();
+    es.serverError({ code: 'SNAPSHOT_FAILED' });
+    es.open();
+    es.emit('ping', {}); // a conexão nova está viva
+    es.fail();
+    es.open();
+    es.fail();
+    es.open();
+    es.fail();
+    expect(feed.mode()).toBe('sse');
+    http.match(EVENT_URL).forEach((r) => r.flush(knownEvent('h1'))); // releituras das reconexões
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('em polling, busca de novo a bateria encerrada e fora do ar cuja `version` subiu no resumo (correção do painel)', async () => {
+    const { feed, es } = await connect('h2');
+    es.open();
+    es.emit('heat', liveHeat('h1', 5, { finished: true }));
+    es.emit('heat', heat('h2', 5));
+    es.fail({ closed: true });
+    expect(feed.mode()).toBe('polling');
+
+    // 1º ciclo: nada mudou em h1 (mesma versão).
+    http.expectOne(EVENT_URL).flush(knownEvent('h2', summary('h1', 'FINISHED', 5), summary('h2', 'IN_PROGRESS', 5)));
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(HEAT_URL('h2')).flush(heat('h2', 5));
+    http.expectNone(HEAT_URL('h1'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // 2º ciclo: o painel corrigiu h1 (DSQ desfeito): a versão subiu no resumo.
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    http.expectOne(EVENT_URL).flush(knownEvent('h2', summary('h1', 'FINISHED', 6), summary('h2', 'IN_PROGRESS', 5)));
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(HEAT_URL('h2')).flush(heat('h2', 5));
+    http.expectOne(HEAT_URL('h1')).flush(liveHeat('h1', 6, { finished: true, rows: [liveRow('27', 1), liveRow('33', 2)] }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.heats().get('h1')?.version).toBe(6);
+    expect(feed.heats().get('h1')?.categories[0].rows).toHaveLength(2);
   });
 
   it('`heat` ou `on-air` de uma bateria fora do resumo relê o evento (uma vez por bateria)', async () => {
@@ -305,7 +387,7 @@ describe('LiveFeed', () => {
 
   it('loadDay pede a geral do dia da categoria (com `dia` opcional)', async () => {
     const { feed } = await connect();
-    const dto = { categoryId: 'mx2', day: '2026-12-05', heatIds: [], provisional: true, rows: [] };
+    const dto = { categoryId: 'mx2', day: '2026-12-05', heatIds: [], provisional: true, official: null, rows: [] };
     const result = feed.loadDay('mx2', '2026-12-05');
     const req = http.expectOne(`${EVENT_URL}/categories/mx2/day?dia=2026-12-05`);
     // Ignora o cache do navegador (`max-age=2`): a geral pode mudar duas vezes em menos de 2 s depois da bandeirada.

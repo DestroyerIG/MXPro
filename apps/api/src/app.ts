@@ -17,6 +17,7 @@ import { healthRoutes } from './routes/health.ts';
 import { liveRoutes } from './routes/live.ts';
 import { paymentRoutes } from './routes/payments.ts';
 import { registrationRoutes } from './routes/registrations.ts';
+import { resultsRoutes } from './routes/results.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { timekeepingRoutes } from './routes/timekeeping.ts';
 import { userRoutes } from './routes/users.ts';
@@ -87,6 +88,9 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
   await app.register(cors, {
     origin: config.corsOrigins,
     credentials: true, // o login usa cookie httpOnly
+    // O painel lê o nome do PDF/planilha oficial no `content-disposition`; com front e API em domínios
+    // diferentes, o navegador só mostra esse header ao JS se ele estiver listado aqui.
+    exposedHeaders: ['content-disposition'],
   });
   // Limite de requisições: desligado por padrão, ligado rota a rota (ex.: login).
   await app.register(rateLimit, {
@@ -107,7 +111,8 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(paymentRoutes);
       await api.register(registrationRoutes);
       await api.register(timekeepingRoutes);
-      await api.register(liveRoutes);
+      await api.register(liveRoutes, { publicRateLimitPerMin: config.publicRateLimitPerMin });
+      await api.register(resultsRoutes);
     },
     { prefix: '/api' },
   );

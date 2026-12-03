@@ -1,0 +1,217 @@
+import { createRequire } from 'node:module';
+import { type OfficialCorrectionKind, type OfficialSnapshot, type PublicNameDisplay, publicDisplayName } from '@mxpro/shared';
+import pdfmake from 'pdfmake';
+import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces.js';
+import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
+
+/**
+ * PDF do resultado oficial (spec §5.6). `buildOfficialPdfDoc` é pura: só monta a definição do documento a
+ * partir do snapshot congelado (nada de recalcular posição, pontos ou diferença). LGPD: o PDF é público, então
+ * leva só nº, nome conforme `publicNameDisplay`, equipe, dados de prova e motivos; nunca a moto nem contato.
+ */
+
+export interface PdfRevision {
+  revision: number;
+  officializedAt: number;
+  reopened: boolean;
+  /** Número da revisão seguinte, quando já existe. */
+  supersededBy: number | null;
+}
+
+export type PdfLogo = { kind: 'png' | 'jpeg' | 'svg'; data: string };
+
+export interface PdfBranding {
+  brandName: string;
+  primaryColor: string;
+  /** PNG/JPEG como data URL; SVG como o texto do arquivo. Null: sai o `brandName` em texto. */
+  logo: PdfLogo | null;
+  nameMode: PublicNameDisplay;
+}
+
+/** Paisagem quando a geral do dia tiver mais de 5 baterias (colunas B1…Bn não cabem em retrato). */
+const LANDSCAPE_AFTER_HEATS = 5;
+const MUTED = '#555555';
+const PUBLIC_CORRECTIONS = new Set<OfficialCorrectionKind>(['PENALTY', 'DSQ', 'DISCARD']);
+
+const th = (text: string, alignment: 'left' | 'right' = 'left'): TableCell => ({ text, style: 'th', alignment });
+const num = (text: string): TableCell => ({ text, alignment: 'right' });
+
+function logoOrName(branding: PdfBranding): TableCell {
+  const { logo } = branding;
+  const margin: [number, number, number, number] = [8, 8, 8, 8];
+  if (logo?.kind === 'svg') return { svg: logo.data, fit: [140, 40], margin };
+  if (logo) return { image: logo.data, fit: [140, 40], margin };
+  return { text: branding.brandName, fontSize: 16, bold: true, color: '#FFFFFF', margin };
+}
+
+function watermarkText(revision: PdfRevision): string | null {
+  if (!revision.reopened) return null;
+  return revision.supersededBy === null ? 'REABERTO' : `SUBSTITUÍDO PELA REVISÃO ${revision.supersededBy}`;
+}
+
+export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
+  const name = (fullName: string) => publicDisplayName(fullName, branding.nameMode);
+  const { event, category, heats, dayStandings, corrections } = snapshot;
+
+  const header: Content = {
+    table: {
+      widths: ['auto', '*'],
+      body: [
+        [
+          logoOrName(branding),
+          {
+            stack: [
+              { text: event.name, fontSize: 14, bold: true, color: '#FFFFFF' },
+              { text: 'RESULTADO OFICIAL', fontSize: 11, bold: true, color: '#FFFFFF', characterSpacing: 1 },
+            ],
+            alignment: 'right',
+            margin: [8, 8, 8, 8],
+          },
+        ],
+      ],
+    },
+    layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => branding.primaryColor },
+  };
+
+  const info: Content = {
+    columns: [
+      { text: [{ text: category.name, bold: true }, `  ·  ${dayText(snapshot.day)}  ·  Revisão ${revision.revision}`] },
+      { text: `Oficializado em ${dateTimeText(revision.officializedAt, event.timeZone)}`, alignment: 'right', color: MUTED },
+    ],
+    margin: [0, 8, 0, 4],
+  };
+
+  const heatSections: Content[] = heats.map((heat) => ({
+    stack: [
+      { text: heat.name, style: 'h2' },
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          widths: ['auto', 'auto', '*', '*', 'auto', 'auto', 'auto', 'auto', 'auto'],
+          body: [
+            [th('POS'), th('Nº'), th('PILOTO'), th('EQUIPE'), th('VOLTAS', 'right'), th('TOTAL', 'right'), th('MELHOR', 'right'), th('DIF.', 'right'), th('PTS', 'right')],
+            ...heat.rows.map((r): TableCell[] => [
+              { text: positionText(r.position, r.status), bold: true },
+              { text: r.raceNumber, bold: true },
+              name(r.fullName),
+              r.team ?? '',
+              num(String(r.laps)),
+              num(r.totalTimeMs === null ? '-' : msToDisplay(r.totalTimeMs)),
+              num(r.bestLapMs === null ? '-' : msToDisplay(r.bestLapMs)),
+              num(gapText(r.gap)),
+              num(String(r.points)),
+            ]),
+          ],
+        },
+        layout: 'lightHorizontalLines',
+      },
+    ],
+  }));
+
+  const daySection: Content = {
+    stack: [
+      { text: 'Geral do dia', style: 'h2' },
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          widths: ['auto', 'auto', '*', '*', ...heats.map(() => 'auto'), 'auto'],
+          body: [
+            [th('POS'), th('Nº'), th('PILOTO'), th('EQUIPE'), ...heats.map((_, i) => th(`B${i + 1}`, 'right')), th('TOTAL', 'right')],
+            ...dayStandings.map((r): TableCell[] => [
+              { text: r.position === null ? '-' : String(r.position), bold: true },
+              { text: r.raceNumber, bold: true },
+              name(r.fullName),
+              r.team ?? '',
+              // Igual à tela: pontos de quem foi classificado; DSQ/NC/DNS no lugar dos outros.
+              ...r.heats.map((h) => num(String(dayCellValue(h) ?? '-'))),
+              { text: String(r.totalPoints), alignment: 'right', bold: true },
+            ]),
+          ],
+        },
+        layout: 'lightHorizontalLines',
+      },
+      { text: heats.map((h, i) => `B${i + 1} = ${h.name}`).join('   '), fontSize: 8, color: MUTED, margin: [0, 4, 0, 0] },
+    ],
+  };
+
+  // O PDF é público: só penalidades, desclassificações e descartes (spec §5.4/§5.6). Desfazer e vincular são
+  // notas internas do organizador e ficam só na planilha.
+  const published = corrections.filter((c) => PUBLIC_CORRECTIONS.has(c.kind));
+  const correctionsSection: Content = {
+    stack: [
+      { text: 'Penalidades e desclassificações', style: 'h2' },
+      published.length === 0
+        ? { text: 'Nenhuma penalidade ou correção registrada.', color: MUTED }
+        : {
+            table: {
+              headerRows: 1,
+              dontBreakRows: true,
+              widths: ['auto', 'auto', 'auto', 'auto', 'auto', '*'],
+              body: [
+                [th('BATERIA'), th('Nº'), th('PILOTO'), th('TIPO'), th('PENALIDADE', 'right'), th('MOTIVO')],
+                ...published.map((c): TableCell[] => [
+                  c.heatName,
+                  { text: c.raceNumber, bold: true },
+                  c.fullName === null ? 'Não identificado' : name(c.fullName),
+                  CORRECTION_LABEL[c.kind],
+                  num(c.penaltyMs === null ? '-' : formatPenalty(c.penaltyMs)),
+                  c.reason,
+                ]),
+              ],
+            },
+            layout: 'lightHorizontalLines',
+          },
+    ],
+  };
+
+  const watermark = watermarkText(revision);
+  return {
+    info: { title: `Resultado oficial – ${event.name} – ${category.name} – ${dayText(snapshot.day)} – Revisão ${revision.revision}`, author: branding.brandName },
+    pageSize: 'A4',
+    pageOrientation: heats.length > LANDSCAPE_AFTER_HEATS ? 'landscape' : 'portrait',
+    pageMargins: [32, 32, 32, 48],
+    ...(watermark ? { watermark: { text: watermark, color: '#B91C1C', opacity: 0.15, bold: true } } : {}),
+    content: [header, info, ...heatSections, daySection, correctionsSection],
+    footer: (currentPage: number, pageCount: number) => ({
+      columns: [
+        { text: `Página ${currentPage} de ${pageCount}`, color: MUTED },
+        { text: `Gerado por ${branding.brandName}`, alignment: 'right', color: MUTED },
+      ],
+      fontSize: 8,
+      margin: [32, 16, 32, 0],
+    }),
+    defaultStyle: { font: 'Roboto', fontSize: 9 },
+    styles: {
+      h2: { fontSize: 12, bold: true, margin: [0, 14, 0, 4] },
+      th: { bold: true, fontSize: 8, color: MUTED },
+    },
+  };
+}
+
+// ─── Renderização (Node) ────────────────────────────────────────────────────────────────────────
+
+let configured = false;
+
+/**
+ * Configura o `pdfmake` uma vez: a Roboto que vem no pacote (acentos do pt-BR) e políticas fechadas. O PDF
+ * nunca busca nada na rede (o logo chega pronto, como data URL ou texto SVG) e só lê do disco as fontes.
+ */
+function configure(): void {
+  if (configured) return;
+  const require = createRequire(import.meta.url);
+  // Caminhos absolutos dos .ttf da Roboto no pacote ({ Roboto: { normal, bold, italics, bolditalics } }).
+  const fonts = require('pdfmake/fonts/Roboto') as Record<string, Record<'normal' | 'bold' | 'italics' | 'bolditalics', string>>;
+  const fontFiles = new Set(Object.values(fonts).flatMap((f) => Object.values(f)));
+  pdfmake.setFonts(fonts);
+  pdfmake.setUrlAccessPolicy(() => false);
+  pdfmake.setLocalAccessPolicy((path) => fontFiles.has(path));
+  configured = true;
+}
+
+/** Gera o PDF em memória. */
+export async function renderPdf(doc: TDocumentDefinitions): Promise<Buffer> {
+  configure();
+  return pdfmake.createPdf(doc).getBuffer();
+}

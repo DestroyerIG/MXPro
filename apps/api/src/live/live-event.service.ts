@@ -13,7 +13,13 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
  * Página do evento ao vivo (spec §5.2): categorias, baterias (sem as canceladas), dias, patrocinadores e a
  * bateria "no ar". Só lê. Devolve null para evento inexistente ou não público.
  */
-export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: Date): Promise<LiveEventDto | null> {
+export async function computeLiveEvent(
+  db: PrismaClient,
+  eventId: string,
+  _now: Date,
+  /** Versão atual de cada bateria (a do hub); 0 = nunca calculada. O cliente em polling compara para saber o que rebuscar. */
+  versionOf: (heatId: string) => number = () => 0,
+): Promise<LiveEventDto | null> {
   const event = await db.event.findFirst({
     where: { id: eventId, status: { in: [...PUBLIC_EVENT_STATUSES] } },
     include: {
@@ -52,6 +58,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
       startedAt,
       day: base === null ? null : eventDayKey(base, event.timeZone),
       categoryIds: h.categories.map((c) => c.eventCategory.categoryId),
+      version: versionOf(h.id),
     };
     return { dto, flagAt: flags.length ? Math.max(...flags) : null };
   });
@@ -66,6 +73,15 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
 
   const days = [...new Set(summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])))].sort();
   const sponsors = (await listSponsors(db, eventId)).map(({ name, logoUrl }) => ({ name, logoUrl }));
+  // Revisões vigentes: as não reabertas (só a última de cada categoria no dia pode estar assim).
+  const officials = (
+    await db.officialResult.findMany({
+      where: { eventId, reopenedAt: null },
+      select: { day: true, revision: true, eventCategory: { select: { categoryId: true } } },
+    })
+  )
+    .map((o) => ({ categoryId: o.eventCategory.categoryId, day: o.day, revision: o.revision }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.categoryId.localeCompare(b.categoryId));
 
   return {
     id: event.id,
@@ -81,6 +97,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
     days,
     onAirHeatId: onAir?.dto.id ?? null,
     sponsors,
+    officials,
   };
 }
 

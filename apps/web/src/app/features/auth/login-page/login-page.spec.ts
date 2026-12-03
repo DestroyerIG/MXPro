@@ -7,6 +7,10 @@ import { LOGIN_URL, ME_URL } from '../../../core/auth/session.service';
 import { provideTestHttp, sessionResponse } from '../../../core/auth/session.testing';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
+/** Espera o router sair de /entrar: a área de destino é lazy e pode levar alguns tiques para carregar. */
+async function leftLogin(): Promise<void> {
+  for (let i = 0; i < 200 && TestBed.inject(Router).url.startsWith('/entrar'); i++) await new Promise((r) => setTimeout(r, 10));
+}
 
 describe('LoginPage (/entrar)', () => {
   let http: HttpTestingController;
@@ -86,9 +90,14 @@ describe('LoginPage (/entrar)', () => {
     await type(password, 'senha-de-teste');
     await send();
     http.expectOne(LOGIN_URL).flush(sessionResponse('ORGANIZER'));
-    await settle();
-    await harness.fixture.whenStable();
+    await leftLogin();
     expect(TestBed.inject(Router).url).toBe('/painel/resultados');
+    // A tela de Resultados pede a lista de eventos (httpResource, alguns tiques depois): responde para ela
+    // poder estabilizar.
+    await settle();
+    await settle();
+    http.match('/api/events').forEach((r) => r.flush({ events: [] }));
+    await harness.fixture.whenStable();
   });
 
   it('?voltar= apontando para outro site é ignorado (vai para a área do perfil)', async () => {
@@ -97,8 +106,7 @@ describe('LoginPage (/entrar)', () => {
     await type(password, 'senha-de-teste');
     await send();
     http.expectOne(LOGIN_URL).flush(sessionResponse('ORGANIZER'));
-    await settle();
-    await settle();
+    await leftLogin();
     expect(TestBed.inject(Router).url).toBe('/painel');
     // O painel já pediu a lista de eventos: responde para a tela poder estabilizar.
     http.match('/api/events').forEach((r) => r.flush({ events: [] }));

@@ -398,6 +398,7 @@ describe('streamLiveEvent: assina antes da foto', () => {
       pingMs: 60_000,
       notifyHeatChanged: () => undefined,
       getDay: async () => null,
+      publishOfficial: () => undefined,
       isFull: () => false,
       connections: () => 0,
       trackedHeats: () => 0,
@@ -446,5 +447,18 @@ describe('streamLiveEvent: assina antes da foto', () => {
     const onAirs = c.events().filter((e) => e.startsWith('on-air'));
     expect(onAirs).toEqual(['on-air {"heatId":"h2"}']);
     c.raw.emit('close');
+  });
+
+  it('foto inicial que falha depois do 200: escreve event: error SNAPSHOT_FAILED e fecha', async () => {
+    const { hub } = fakeHub({
+      getHeat: async () => {
+        throw new Error('banco fora');
+      },
+    });
+    const c = fakeConnection();
+    (c.request as unknown as { log: object }).log = { error: () => undefined };
+    await streamLiveEvent(hub, 'ev', c.request, c.reply);
+    expect(c.events()).toEqual(['error {"code":"SNAPSHOT_FAILED"}']);
+    expect(c.raw.writableEnded).toBe(true);
   });
 });

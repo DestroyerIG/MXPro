@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { isOfflineError, toApiProblem } from './api-problem';
+import { apiErrorCode, isOfflineError, toApiProblem } from './api-problem';
 
 const OFFLINE = 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
 const GENERIC = 'Não foi possível concluir agora. Tente de novo em instantes.';
@@ -26,5 +26,13 @@ describe('toApiProblem', () => {
   it('4xx da API: mensagem e campos da API', () => {
     const problem = toApiProblem(res(400, { code: 'VALIDATION_ERROR', message: 'Confira.', details: [{ field: 'name', message: 'Informe.' }] }));
     expect(problem).toEqual({ message: 'Confira.', fields: { name: 'Informe.' } });
+  });
+});
+
+describe('apiErrorCode', () => {
+  it('lê o código do corpo da API; sem corpo da API, nulo', () => {
+    expect(apiErrorCode(res(409, { code: 'UNRESOLVED_PASSES', message: 'Há passagens.' }))).toBe('UNRESOLVED_PASSES');
+    expect(apiErrorCode(res(0, new ProgressEvent('error')))).toBeNull();
+    expect(apiErrorCode(new Error('x'))).toBeNull();
   });
 });

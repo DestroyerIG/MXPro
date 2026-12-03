@@ -17,6 +17,8 @@ export interface LiveRowDto {
   laps: number;
   bestLapMs: number | null;
   lastLapMs: number | null;
+  /** Tempo total do motor (com penalidade); nulo sem volta. A revisão do painel mostra na coluna TOTAL. */
+  totalTimeMs: number | null;
   gap: LiveGap | null;
   status: LiveRowStatus;
   penaltyMs: number;
@@ -30,6 +32,8 @@ export interface LiveCategoryDto {
   rows: LiveRowDto[];
   /** true quando a config da categoria é inválida. */
   unavailable: boolean;
+  /** Revisão oficial vigente desta categoria no dia da bateria: as linhas são as congeladas; nulo = ao vivo. */
+  official: { revision: number } | null;
 }
 
 export interface LiveHeatDto {
@@ -57,6 +61,8 @@ export interface LiveHeatSummaryDto {
   startedAt: number | null;
   day: string | null;
   categoryIds: string[];
+  /** Sobe a cada recálculo da bateria (o front ignora versão menor ou igual). */
+  version: number;
 }
 
 export interface LiveSponsorDto {
@@ -80,6 +86,8 @@ export interface LiveEventDto {
   days: string[];
   onAirHeatId: string | null;
   sponsors: LiveSponsorDto[];
+  /** Categorias/dias com resultado oficial vigente (`categoryId` do catálogo). */
+  officials: { categoryId: string; day: string; revision: number }[];
 }
 
 export interface LiveDayRowDto {
@@ -96,6 +104,8 @@ export interface LiveDayDto {
   day: string;
   heatIds: string[];
   provisional: boolean;
+  /** Revisão oficial vigente desta categoria no dia; nulo = provisório. */
+  official: { revision: number; officializedAt: number } | null;
   rows: LiveDayRowDto[];
 }
 

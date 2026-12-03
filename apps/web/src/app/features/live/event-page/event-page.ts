@@ -13,11 +13,13 @@ import {
 } from '@angular/core';
 import type { LiveCategoryDto, LiveDayDto, LiveDayRowDto, LiveHeatDto, LiveHeatStatus, LiveHeatSummaryDto } from '@mxpro/shared';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
+import { Button } from '../../../shared/ui/button/button';
 import { formatCalendarDay, formatEventClock, formatEventTime } from '../../../shared/format/date-time';
 import { plural } from '../../../shared/format/plural';
 import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/status-badge';
 import { Table } from '../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../shared/ui/tabs/tabs';
+import { officialPdfUrl } from '../live-api';
 import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import { positionText } from '../live.model';
 import { LiveTable } from '../live-table/live-table';
@@ -49,6 +51,8 @@ type HeatPanel =
 
 /** Agrupamento das buscas da geral do dia depois da bandeirada (ver `dayParams`). */
 export const DAY_REFETCH_DEBOUNCE_MS = 2_000;
+/** Geral do dia que não veio (erro no GET): nova tentativa depois deste tempo. */
+export const DAY_RETRY_MS = 5_000;
 
 const STATUS_BADGE: Record<LiveHeatStatus, { label: string; tone: StatusTone }> = {
   SCHEDULED: { label: 'Aguardando', tone: 'idle' },
@@ -63,7 +67,7 @@ const STATUS_BADGE: Record<LiveHeatStatus, { label: string; tone: StatusTone }> 
  */
 @Component({
   selector: 'app-live-event-page',
-  imports: [BrandLogo, LiveTable, StatusBadge, Table, Tabs],
+  imports: [BrandLogo, Button, LiveTable, StatusBadge, Table, Tabs],
   templateUrl: './event-page.html',
   providers: [LiveFeed],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -150,7 +154,9 @@ export class EventPage {
    * Depois da bandeirada o pelotão ainda completa a última volta, e penalidade ou DSQ podem chegar: isso
    * muda a geral, então a assinatura das linhas das encerradas entra na chave. As voltas de uma bateria em
    * prova não entram (seria um GET por espectador a cada lote), nem a `version` (sobe sem mudar nada no
-   * polling). O `equal` compara pela chave, então um signal novo com o mesmo conteúdo não dispara a busca.
+   * polling). A revisão oficial vigente da categoria no dia (do resumo do evento) entra na base: oficializar
+   * ou reabrir busca na hora, mesmo em polling, quando a mensagem `official` do stream não chega.
+   * O `equal` compara pela chave, então um signal novo com o mesmo conteúdo não dispara a busca.
    */
   private readonly dayRequest = computed(
     () => {
@@ -158,7 +164,8 @@ export class EventPage {
       const day = this.day();
       if (!this.event() || !category || !day) return undefined;
       const heats = this.categoryHeats();
-      const base = `${category}|${day}|${heats.map((h) => `${h.summary.id}:${h.status}`).join(',')}`;
+      const revision = this.event()?.officials.find((o) => o.categoryId === category && o.day === day)?.revision ?? 0;
+      const base = `${category}|${day}|rev${revision}|${heats.map((h) => `${h.summary.id}:${h.status}`).join(',')}`;
       const finished = heats
         .filter((h) => h.status === 'FINISHED')
         .map((h) => rowsSignature(h.dto, category))
@@ -180,9 +187,20 @@ export class EventPage {
    * busca de novo e expõe `value()`/`isLoading()`/`error()` como signals. `undefined` = não busca.
    */
   protected readonly dayStandings = resource({
-    params: () => this.dayParams(),
+    params: () => {
+      const params = this.dayParams();
+      // `reload` muda os parâmetros sem mudar a chave: busca de novo na hora (aviso `official`, nova tentativa).
+      return params && { ...params, reload: this.dayReload() };
+    },
     loader: ({ params }) => this.feed.loadDay(params.category, params.day),
   });
+  /**
+   * Força uma nova busca da geral do dia. Um contador nos parâmetros, e não `dayStandings.reload()`: o `reload`
+   * não faz nada enquanto uma busca está em andamento, e essa busca pode ter saído antes da oficialização.
+   */
+  private readonly dayReload = signal(0);
+  /** A última busca da geral do dia falhou (a página tenta de novo em `DAY_RETRY_MS`). */
+  protected readonly dayError = computed(() => this.dayStandings.status() === 'error');
   /**
    * Ao mudar a chave, o `resource` volta a "carregando" e perde o valor; a geral sumiria e voltaria a cada
    * passagem depois da bandeirada. O linkedSignal guarda a última geral que chegou até a nova vir.
@@ -198,7 +216,9 @@ export class EventPage {
     if (standings.rows.length === 0) return null;
     const names = new Map(this.heatViews().map((h) => [h.summary.id, h.summary.name]));
     return {
-      provisional: standings.provisional,
+      // Sem revisão oficial vigente, a geral é provisória (mesmo com todas as baterias encerradas).
+      official: standings.official,
+      pdfUrl: standings.official ? officialPdfUrl(this.eventId(), standings.categoryId, standings.day) : null,
       heatNames: standings.heatIds.map((id, i) => names.get(id) ?? `Bateria ${i + 1}`),
       rows: standings.rows.map((r) => ({ ...r, pos: r.position === null ? '-' : String(r.position), cells: dayCells(r) })),
     };
@@ -256,6 +276,21 @@ export class EventPage {
           retries.add(timer);
         }),
       );
+    });
+    // Oficializou ou reabriu a categoria do dia em tela: busca a geral na hora, sem o agrupamento de 2 s.
+    // A aba e o dia ficam fora das dependências (`untracked`): trocar de aba não é um aviso novo.
+    effect(() => {
+      const change = this.feed.officialChanged();
+      if (!change) return;
+      untracked(() => {
+        if (change.categoryId === this.category() && change.day === this.day()) this.dayReload.update((n) => n + 1);
+      });
+    });
+    // A geral do dia não veio: tenta de novo em 5 s (o onCleanup cancela se a página sair ou a busca mudar).
+    effect((onCleanup) => {
+      if (!this.dayError()) return;
+      const timer = setTimeout(() => this.dayReload.update((n) => n + 1), DAY_RETRY_MS);
+      onCleanup(() => clearTimeout(timer));
     });
     // DestroyRef: a página saiu antes de a nova tentativa vencer; o timer não pode ficar solto.
     inject(DestroyRef).onDestroy(() => {

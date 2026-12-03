@@ -1,0 +1,170 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
+import { EVENTS_URL } from '../../events/events-api';
+import { eventDto, settle } from '../../events/events.testing';
+import { ResultsApi, resultsUrl } from '../results-api';
+import { revisionDto, summaryDto } from '../results.testing';
+import { ResultsList } from './results-list';
+
+const EVENT = eventDto({ startDate: '2099-03-13', endDate: '2099-03-13' });
+
+const SUMMARIES = [
+  summaryDto({ categoryName: 'MX1' }),
+  summaryDto({ eventCategoryId: 'ec-ready', categoryName: 'MX2', state: 'READY', heatsFinished: 2, unresolvedCount: 3 }),
+  summaryDto({
+    eventCategoryId: 'ec-official',
+    categoryName: 'Feminino',
+    state: 'OFFICIAL',
+    heatsFinished: 2,
+    current: revisionDto({ revision: 2, id: 'rev-2' }),
+    lateEventCount: 4,
+  }),
+  summaryDto({ eventCategoryId: 'ec-next-day', categoryName: '65cc', day: '2099-03-14' }),
+];
+
+describe('ResultsList (/painel/resultados)', () => {
+  let http: HttpTestingController;
+  let el: HTMLElement;
+
+  beforeAll(() => {
+    // jsdom não implementa o <dialog> modal.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+  });
+
+  async function setup() {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
+    http = TestBed.inject(HttpTestingController);
+    await signInAs('ORGANIZER');
+    const fixture = TestBed.createComponent(ResultsList);
+    fixture.detectChanges();
+    await settle();
+    http.expectOne(EVENTS_URL).flush({ events: [EVENT] });
+    await settle();
+    TestBed.tick();
+    http.expectOne(resultsUrl(EVENT.id)).flush(SUMMARIES);
+    await settle();
+    await fixture.whenStable();
+    el = fixture.nativeElement as HTMLElement;
+    return fixture;
+  }
+
+  const rows = () => [...el.querySelectorAll('tbody tr')];
+  const rowOf = (name: string) => rows().find((r) => r.querySelector('td')?.textContent?.includes(name))!;
+  const text = (node: Element) => node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const control = (row: Element, label: string) =>
+    [...row.querySelectorAll<HTMLElement>('a, button')].find((c) => text(c).startsWith(label));
+
+  it('mostra os três estados com os textos certos e as baterias encerradas', async () => {
+    await setup();
+    expect(rows()).toHaveLength(3); // só o dia selecionado (13/03)
+    expect(text(rowOf('MX1'))).toContain('Aguardando baterias');
+    expect(text(rowOf('MX1'))).toContain('1/2 baterias encerradas');
+    expect(text(rowOf('MX2'))).toContain('Pronta para oficializar');
+    expect(text(rowOf('Feminino'))).toContain('Oficial · Rev. 2');
+  });
+
+  it('os selos só aparecem quando há valor', async () => {
+    await setup();
+    expect(text(rowOf('MX1'))).not.toContain('Não identificadas');
+    expect(text(rowOf('MX1'))).not.toContain('Eventos depois da oficialização');
+    expect(text(rowOf('MX2'))).toContain('Não identificadas: 3');
+    expect(text(rowOf('Feminino'))).toContain('Eventos depois da oficialização: 4');
+    expect(text(rowOf('Feminino'))).not.toContain('Não identificadas');
+  });
+
+  it('PDF e Planilha só aparecem na categoria oficial', async () => {
+    await setup();
+    expect(control(rowOf('MX2'), 'PDF')).toBeUndefined();
+    expect(control(rowOf('MX1'), 'Planilha')).toBeUndefined();
+    expect(control(rowOf('Feminino'), 'PDF')).toBeDefined();
+    expect(control(rowOf('Feminino'), 'Planilha')).toBeDefined();
+  });
+
+  it('Revisar leva para a revisão da categoria no dia', async () => {
+    await setup();
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    control(rowOf('MX2'), 'Revisar')!.click();
+    expect(navigate).toHaveBeenCalled();
+    expect(String(navigate.mock.calls[0]![0])).toContain(`/painel/resultados/${EVENT.id}/ec-ready/2099-03-13`);
+  });
+
+  it('PDF baixa a revisão atual em pdf e Planilha em xlsx', async () => {
+    const fixture = await setup();
+    const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockResolvedValue(undefined);
+    control(rowOf('Feminino'), 'PDF')!.click();
+    await fixture.whenStable();
+    control(rowOf('Feminino'), 'Planilha')!.click();
+    await fixture.whenStable();
+    expect(download).toHaveBeenNthCalledWith(1, EVENT.id, 'rev-2', 'pdf');
+    expect(download).toHaveBeenNthCalledWith(2, EVENT.id, 'rev-2', 'xlsx');
+  });
+
+  it('download em andamento: PDF e Planilha desabilitados e um segundo clique não baixa de novo', async () => {
+    await setup();
+    let finish!: () => void;
+    const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    control(rowOf('Feminino'), 'PDF')!.click();
+    control(rowOf('Feminino'), 'Planilha')!.click(); // antes da tela atualizar
+    TestBed.tick();
+    expect((control(rowOf('Feminino'), 'PDF') as HTMLButtonElement).disabled).toBe(true);
+    expect((control(rowOf('Feminino'), 'Planilha') as HTMLButtonElement).disabled).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
+    finish();
+    await settle();
+    TestBed.tick();
+    expect((control(rowOf('Feminino'), 'PDF') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('abas trocam o dia', async () => {
+    const fixture = await setup();
+    const tab = [...el.querySelectorAll<HTMLElement>('[role=tab]')].find((t) => text(t).includes('14/03'))!;
+    tab.click();
+    await fixture.whenStable();
+    expect(rows()).toHaveLength(1);
+    expect(text(rows()[0]!)).toContain('65cc');
+  });
+
+  it('Reabrir só na categoria oficial: pede motivo de 10 caracteres, envia e recarrega a lista', async () => {
+    await setup();
+    expect(control(rowOf('MX2'), 'Reabrir')).toBeUndefined();
+    control(rowOf('Feminino'), 'Reabrir')!.click();
+    await settle();
+    TestBed.tick();
+    const dialog = el.querySelector<HTMLDialogElement>('dialog[open]')!;
+    const reason = dialog.querySelector('textarea')!;
+    const confirm = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    reason.value = 'Curto';
+    reason.dispatchEvent(new Event('input'));
+    await settle();
+    TestBed.tick();
+    expect(confirm.disabled).toBe(true);
+    reason.value = 'Volta do 14 chegou depois';
+    reason.dispatchEvent(new Event('input'));
+    await settle();
+    TestBed.tick();
+    confirm.click();
+    confirm.click();
+    await settle();
+    const req = http.expectOne(`${EVENTS_URL}/${EVENT.id}/official-results/rev-2/reopen`);
+    expect(req.request.body).toEqual({ reason: 'Volta do 14 chegou depois' });
+    req.flush(revisionDto({ id: 'rev-2', revision: 2, reopenedAt: Date.now(), reopenReason: 'Volta do 14 chegou depois' }));
+    await settle();
+    await settle();
+    TestBed.tick();
+    http.expectOne(resultsUrl(EVENT.id)).flush(SUMMARIES.map((s) => (s.eventCategoryId === 'ec-official' ? { ...s, state: 'READY' as const, current: null } : s)));
+    await settle();
+    await settle();
+    TestBed.tick();
+    expect(text(rowOf('Feminino'))).toContain('Pronta para oficializar');
+    expect(el.querySelector('dialog[open]')).toBeNull();
+  });
+});

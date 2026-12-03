@@ -35,6 +35,8 @@ const schema = z
     MP_WEBHOOK_SECRET: z.string().trim().min(1).optional(),
     /** "true" = credenciais de teste (sandbox) na troca do código. */
     MP_TEST_MODE: z.enum(['true', 'false']).default('false'),
+    /** Limite por IP das rotas públicas do ao vivo, por minuto (muita gente na pista sai pelo mesmo IP). */
+    PUBLIC_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(300),
     /** Chave de 32 bytes em base64 que criptografa os tokens no banco. Gere com: openssl rand -base64 32 */
     PAYMENT_TOKEN_KEY: z
       .string()
@@ -79,6 +81,8 @@ export interface AppConfig {
   cookieSecure: boolean;
   /** Confiar no X-Forwarded-For (IP real atrás do proxy reverso). */
   trustProxy: boolean;
+  /** Requisições por minuto, por IP, nas rotas públicas `/api/public/live/*`. */
+  publicRateLimitPerMin: number;
   mercadoPago: MercadoPagoConfig | null;
 }
 
@@ -99,6 +103,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
     cookieSecure: e.NODE_ENV === 'production',
     trustProxy: e.TRUST_PROXY ? e.TRUST_PROXY === 'true' : e.NODE_ENV === 'production',
+    publicRateLimitPerMin: e.PUBLIC_RATE_LIMIT_PER_MIN,
     mercadoPago:
       e.MP_CLIENT_ID && e.MP_CLIENT_SECRET && e.MP_REDIRECT_URI && e.MP_WEBHOOK_SECRET && e.PAYMENT_TOKEN_KEY
         ? {

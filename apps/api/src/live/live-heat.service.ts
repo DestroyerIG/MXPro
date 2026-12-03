@@ -6,11 +6,23 @@ import {
   type RaceConfig,
   type TimingEventInput,
   computeHeatResult,
+  effectiveTimingEvents,
   heatStart,
   raceConfigSchema,
+  resolveTimingEvents,
 } from '@mxpro/rules-engine';
 import { deriveHeatStatus } from '../timing/heat-status.ts';
-import { type LiveCategoryDto, type LiveHeatDto, type LiveHeatStatus, type LiveRowDto, eventDayKey, publicDisplayName } from '@mxpro/shared';
+import {
+  type LiveCategoryDto,
+  type LiveHeatDto,
+  type LiveHeatStatus,
+  type LiveRowDto,
+  type OfficialSnapshot,
+  type PublicNameDisplay,
+  type UnresolvedGroupDto,
+  eventDayKey,
+  publicDisplayName,
+} from '@mxpro/shared';
 
 /**
  * Classificação ao vivo de UMA bateria (spec §5.1 e §5.2). Só lê: o resultado é sempre derivado dos
@@ -48,6 +60,7 @@ function toRow(row: HeatRow, names: Map<string, { displayName: string; raceNumbe
     laps: row.laps,
     bestLapMs: row.bestLapMs,
     lastLapMs: row.lapTimesMs.at(-1) ?? null,
+    totalTimeMs: row.totalTimeMs,
     // O motor já entrega o gap no formato público (LEADER | TIME | LAPS): só repassamos.
     gap: row.gap,
     status: row.status,
@@ -66,29 +79,49 @@ export interface ResolvedCategory {
   eventCategoryId: string;
   categoryId: string;
   categoryName: string;
-  /** Inscritos do grid nesta categoria. */
+  /** Inscritos do grid nesta categoria, mais os de fora do grid que têm passagem (identificados pela pista ou por vínculo). */
   own: { id: string; raceNumber: string; team: string | null; eventCategoryId: string }[];
   /** null = sem versão de regras ou config inválida (a categoria fica `unavailable`). */
   config: RaceConfig | null;
+  /** Versão das regras usada (a citada na largada ou a mais alta); vai para o snapshot oficial. */
+  configVersionId: string | null;
   /** null quando não há largada, não há inscritos ou a config está indisponível. */
   result: HeatResult | null;
 }
 
 export interface ResolvedHeat {
   heat: { id: string; eventId: string; name: string; scheduledAt: Date | null; timeZone: string };
-  status: LiveHeatStatus;
+  /** `CANCELED` só aparece com `includeNonPublic` (o ao vivo público nunca vê bateria cancelada). */
+  status: LiveHeatStatus | 'CANCELED';
   /** Instante da largada efetiva (ms), ou null se ainda não largou. */
   startedAt: number | null;
-  people: Map<string, { displayName: string; raceNumber: string; team: string | null; eventCategoryId: string }>;
+  /** `fullName` e `bike` só servem à planilha oficial; nunca saem no DTO público. */
+  people: Map<string, { displayName: string; fullName: string; bike: string; raceNumber: string; team: string | null; eventCategoryId: string }>;
   categories: ResolvedCategory[];
+  /** Passagens, penalidades e DSQ efetivos de número ainda não identificado, agrupados por nº. */
+  unresolved: UnresolvedGroupDto[];
+}
+
+export interface ResolveHeatOptions {
+  /**
+   * Painel do organizador (fase 6b): também resolve bateria cancelada e evento ainda não público (rascunho),
+   * para contar o estado da categoria no dia. O ao vivo público nunca liga esta opção.
+   */
+  includeNonPublic?: boolean;
 }
 
 /**
  * Parte comum ao ao vivo da bateria e ao geral do dia (spec §5.1): carrega a bateria, escolhe a config de
  * cada categoria (a citada na largada; senão a mais alta) e chama o motor UMA vez por categoria, porque ele
- * recebe uma config por chamada. Devolve null para bateria inexistente, cancelada ou de evento não público.
+ * recebe uma config por chamada. Devolve null para bateria inexistente e, sem `includeNonPublic`, para bateria
+ * cancelada ou de evento não público.
  */
-export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLogger = silentLogger): Promise<ResolvedHeat | null> {
+export async function resolveHeat(
+  db: PrismaClient,
+  heatId: string,
+  log: LiveLogger = silentLogger,
+  opts: ResolveHeatOptions = {},
+): Promise<ResolvedHeat | null> {
   const heat = await db.heat.findUnique({
     where: { id: heatId },
     include: {
@@ -96,43 +129,88 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
       categories: { select: { eventCategoryId: true, eventCategory: { select: { category: { select: { id: true, name: true } } } } } },
     },
   });
-  if (!heat || heat.status === 'CANCELED') return null;
-  if (heat.event.status !== 'PUBLISHED' && heat.event.status !== 'FINISHED') return null;
+  if (!heat) return null;
+  if (!opts.includeNonPublic) {
+    if (heat.status === 'CANCELED') return null;
+    if (heat.event.status !== 'PUBLISHED' && heat.event.status !== 'FINISHED') return null;
+  }
 
   const [settings, grid, eventRows] = await Promise.all([
     db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } }),
     db.gridPosition.findMany({
       where: { heatId },
       orderBy: { position: 'asc' },
-      select: { registration: { select: { id: true, raceNumber: true, team: true, eventCategoryId: true, pilot: { select: { name: true } } } } },
+      select: { registration: { select: { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } } } },
     }),
     db.timingEvent.findMany({ where: { heatId }, select: { id: true, type: true, registrationId: true, deviceTimestamp: true, payload: true } }),
   ]);
   const nameMode = settings?.publicNameDisplay ?? 'FULL_NAME';
-  const events = toEngineEvents(eventRows);
+  // Vínculos aplicados: a partir daqui, passagem "fora da lista" já vinculada tem o `registrationId` do vínculo.
+  const events = resolveTimingEvents(toEngineEvents(eventRows));
+  const effective = effectiveTimingEvents(events);
   // Status derivado dos lançamentos (mesma função da ingestão): não depende de a coluna já ter sido atualizada.
-  const status = deriveHeatStatus(heat.status, events) as LiveHeatStatus;
+  const status = deriveHeatStatus(heat.status, events);
   const start = heatStart(events);
   const startEvent = start ? events.find((e) => e.id === start.startEventId) : undefined;
   const citedIds = startEvent?.payload?.configVersionIds ?? [];
 
+  const heatEcIds = heat.categories.map((c) => c.eventCategoryId);
+  const gridRegs = grid.map((g) => g.registration);
+  // Inscritos de fora do grid com passagem efetiva (a pista identificou pelo nº ou houve vínculo): sem eles
+  // as voltas sumiriam do resultado. Entram depois do grid, em qualquer status de inscrição.
+  const gridIds = new Set(gridRegs.map((r) => r.id));
+  const offGridIds = [...new Set(effective.flatMap((e) => (e.registrationId && !gridIds.has(e.registrationId) ? [e.registrationId] : [])))];
+  const offGridRegs = offGridIds.length
+    ? (
+        await db.registration.findMany({
+          where: { id: { in: offGridIds }, eventCategoryId: { in: heatEcIds } },
+          select: { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } },
+        })
+      ).sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }) || a.id.localeCompare(b.id))
+    : [];
+  const allRegs = [...gridRegs, ...offGridRegs];
+
   const people = new Map(
-    grid.map(({ registration: r }) => [
+    allRegs.map((r) => [
       r.id,
-      { displayName: publicDisplayName(r.pilot.name, nameMode), raceNumber: r.raceNumber, team: r.team, eventCategoryId: r.eventCategoryId },
+      {
+        displayName: publicDisplayName(r.pilot.name, nameMode),
+        fullName: r.pilot.name,
+        bike: r.bike,
+        raceNumber: r.raceNumber,
+        team: r.team,
+        eventCategoryId: r.eventCategoryId,
+      },
     ]),
   );
 
+  const unresolvedByNumber = new Map<string, TimingEventInput[]>();
+  for (const e of effective) {
+    const n = e.payload?.raceNumber;
+    if (e.registrationId !== null || !n || (e.type !== 'LAP_PASS' && e.type !== 'PENALTY' && e.type !== 'DSQ')) continue;
+    unresolvedByNumber.set(n, [...(unresolvedByNumber.get(n) ?? []), e]);
+  }
+  const unresolved: UnresolvedGroupDto[] = [...unresolvedByNumber]
+    .map(([raceNumber, list]) => ({
+      heatId: heat.id,
+      heatName: heat.name,
+      raceNumber,
+      eventIds: list.map((e) => e.id),
+      firstAt: list[0]!.deviceTimestamp,
+      lastAt: list.at(-1)!.deviceTimestamp,
+    }))
+    .sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }));
+
   // Versões das regras: a citada na largada (congelada) ou, na falta dela, a de maior número.
   const versions = await db.raceConfigVersion.findMany({
-    where: { eventCategoryId: { in: heat.categories.map((c) => c.eventCategoryId) } },
+    where: { eventCategoryId: { in: heatEcIds } },
     orderBy: { version: 'desc' },
     select: { id: true, eventCategoryId: true, config: true },
   });
 
   const categories: ResolvedCategory[] = heat.categories.map((hc) => {
     const catalog = hc.eventCategory.category;
-    const own = grid.map((g) => g.registration).filter((r) => r.eventCategoryId === hc.eventCategoryId);
+    const own = allRegs.filter((r) => r.eventCategoryId === hc.eventCategoryId);
     const mine = versions.filter((v) => v.eventCategoryId === hc.eventCategoryId);
     const cited = mine.find((v) => citedIds.includes(v.id));
     const chosen = cited ?? mine[0];
@@ -155,7 +233,7 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
             events,
           })
         : null;
-    return { eventCategoryId: hc.eventCategoryId, categoryId: catalog.id, categoryName: catalog.name, own, config, result };
+    return { eventCategoryId: hc.eventCategoryId, categoryId: catalog.id, categoryName: catalog.name, own, config, configVersionId: config ? chosen!.id : null, result };
   });
 
   return {
@@ -164,6 +242,7 @@ export async function resolveHeat(db: PrismaClient, heatId: string, log: LiveLog
     startedAt: start?.startedAt ?? null,
     people,
     categories,
+    unresolved,
   };
 }
 
@@ -176,7 +255,66 @@ export async function computeLiveHeat(
 ): Promise<LiveHeatDto | null> {
   const resolved = await resolveHeat(db, heatId, log);
   if (!resolved) return null;
+  const dto = liveHeatFromResolved(resolved, version, now);
+  return dto ? withOfficialCategories(db, resolved, dto) : null;
+}
+
+/**
+ * Categorias oficiais no dia da bateria (spec §5.5): quando a revisão vigente da categoria existe, não foi
+ * reaberta e congelou ESTA bateria, as linhas saem do snapshot (eventos que chegarem depois não mudam o que o
+ * público vê). As demais categorias de uma bateria mista continuam ao vivo. O nome segue a forma pública
+ * atual; `fullName` e `bike` do snapshot nunca saem daqui.
+ */
+async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, dto: LiveHeatDto): Promise<LiveHeatDto> {
+  const day = dto.heat.day;
+  if (day === null) return dto;
+  // Só a última revisão de cada categoria no dia importa (a vigente, se não foi reaberta).
+  const latest = await db.officialResult.findMany({
+    where: { eventCategoryId: { in: resolved.categories.map((c) => c.eventCategoryId) }, day },
+    orderBy: { revision: 'desc' },
+    distinct: ['eventCategoryId'],
+    select: { eventCategoryId: true, revision: true, reopenedAt: true, snapshot: true },
+  });
+  const frozen = new Map(
+    latest.flatMap((o) => {
+      if (o.reopenedAt !== null) return [];
+      const heat = (o.snapshot as unknown as OfficialSnapshot).heats.find((h) => h.heatId === dto.heat.id);
+      return heat ? [[o.eventCategoryId, { revision: o.revision, heat }] as const] : [];
+    }),
+  );
+  if (frozen.size === 0) return dto;
+
+  const settings = await db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } });
+  const nameMode: PublicNameDisplay = settings?.publicNameDisplay ?? 'FULL_NAME';
+  const catalogToEc = new Map(resolved.categories.map((c) => [c.categoryId, c.eventCategoryId]));
+  const categories = dto.categories.map((c): LiveCategoryDto => {
+    const official = frozen.get(catalogToEc.get(c.categoryId) ?? '');
+    if (!official) return c;
+    const rows: LiveRowDto[] = official.heat.rows.map((r) => ({
+      position: r.position,
+      raceNumber: r.raceNumber,
+      displayName: publicDisplayName(r.fullName, nameMode),
+      team: r.team,
+      laps: r.laps,
+      bestLapMs: r.bestLapMs,
+      lastLapMs: null, // o snapshot não guarda a última volta
+      totalTimeMs: r.totalTimeMs,
+      gap: r.gap,
+      status: r.status,
+      penaltyMs: r.penaltyMs,
+    }));
+    return { ...c, rows, leaderLaps: rows.find((r) => r.position === 1)?.laps ?? 0, official: { revision: official.revision } };
+  });
+  return { ...dto, categories };
+}
+
+/**
+ * Monta o DTO do ao vivo de uma bateria já resolvida. Separado de `computeLiveHeat` para o painel do
+ * organizador (fase 6b) mostrar a mesma tabela também de evento em rascunho. Bateria cancelada não tem DTO.
+ */
+export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, now: Date): LiveHeatDto | null {
   const { heat, status, startedAt, people } = resolved;
+  if (status === 'CANCELED') return null;
 
   const categories: LiveCategoryDto[] = [];
   const results: { finished: boolean; flagAt: number | null }[] = [];
@@ -185,7 +323,7 @@ export async function computeLiveHeat(
     const base = { categoryId: rc.categoryId, categoryName: rc.categoryName };
     const { config } = rc;
     if (!config) {
-      categories.push({ ...base, leaderLaps: 0, totalLaps: null, rows: [], unavailable: true });
+      categories.push({ ...base, leaderLaps: 0, totalLaps: null, rows: [], unavailable: true, official: null });
       continue;
     }
     const totalLaps = config.finish.type === 'FIXED_LAPS' ? config.finish.laps : null;
@@ -200,16 +338,17 @@ export async function computeLiveHeat(
         laps: 0,
         bestLapMs: null,
         lastLapMs: null,
+        totalTimeMs: null,
         gap: null,
         status: 'DNS',
         penaltyMs: 0,
       }));
-      categories.push({ ...base, leaderLaps: 0, totalLaps, rows, unavailable: false });
+      categories.push({ ...base, leaderLaps: 0, totalLaps, rows, unavailable: false, official: null });
       continue;
     }
 
     if (!rc.result) {
-      categories.push({ ...base, leaderLaps: 0, totalLaps, rows: [], unavailable: false });
+      categories.push({ ...base, leaderLaps: 0, totalLaps, rows: [], unavailable: false, official: null });
       continue;
     }
 
@@ -217,7 +356,7 @@ export async function computeLiveHeat(
     results.push({ finished: result.finished, flagAt: result.flagAt });
     const rows = (result.categories[0]?.rows ?? []).map((r) => toRow(r, people));
     const leaderLaps = (result.categories[0]?.rows ?? []).find((r) => r.position === 1)?.laps ?? 0;
-    categories.push({ ...base, leaderLaps, totalLaps, rows, unavailable: false });
+    categories.push({ ...base, leaderLaps, totalLaps, rows, unavailable: false, official: null });
   }
 
   categories.sort((a, b) => a.categoryName.localeCompare(b.categoryName, 'pt-BR'));

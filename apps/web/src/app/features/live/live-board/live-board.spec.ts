@@ -26,6 +26,7 @@ function summary(id: string, overrides: Partial<LiveHeatSummaryDto> = {}): LiveH
     startedAt: 1,
     day: '2026-12-05',
     categoryIds: ['mx2'],
+    version: 1,
     ...overrides,
   };
 }
@@ -42,7 +43,7 @@ function twoCategoryHeat(id: string, version: number, mx1Rows: LiveRowDto[], mx2
   return {
     ...dto,
     categories: [
-      { categoryId: 'mx1', categoryName: 'MX1', leaderLaps: 4, totalLaps: 10, rows: mx1Rows, unavailable: false },
+      { categoryId: 'mx1', categoryName: 'MX1', leaderLaps: 4, totalLaps: 10, rows: mx1Rows, unavailable: false, official: null },
       ...dto.categories,
     ],
   };
@@ -331,6 +332,35 @@ describe('LiveBoard (telão)', () => {
     stable();
     expect(sponsorFooter()!.querySelectorAll('img')).toHaveLength(1);
     expect(sponsorFooter()!.textContent).toContain('Patrocinador 1');
+  });
+
+  it('enquanto o GET do evento não volta: "Carregando…", não "Aguarde a próxima bateria"; depois, sem bateria no ar, "Aguarde…"', async () => {
+    feed = new FakeFeed();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(LiveBoard);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    fixture.detectChanges();
+    const main = () => (fixture.nativeElement as HTMLElement).querySelector('main')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(main()).toBe('Carregando…');
+
+    // O evento chegou, sem bateria no ar.
+    feed.event.set(liveEvent(null));
+    fixture.detectChanges();
+    expect(main()).toBe('Aguarde a próxima bateria');
+  });
+
+  it('com `?bateria` fixada, enquanto nem o evento nem a bateria chegaram: "Carregando…"', async () => {
+    feed = new FakeFeed();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(LiveBoard);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    fixture.componentRef.setInput('bateria', 'h1');
+    fixture.detectChanges();
+    const main = () => (fixture.nativeElement as HTMLElement).querySelector('main')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(main()).toBe('Carregando…');
+    await fixture.whenStable();
   });
 
   it('sem bateria no ar: "Aguarde a próxima bateria"', async () => {

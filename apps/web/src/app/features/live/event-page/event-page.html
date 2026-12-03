@@ -35,6 +35,9 @@
               @if (mainPanel(); as p) {
                 @if (p.kind === 'table') {
                   <span class="text-sm font-bold">{{ p.lapLabel }}</span>
+                  @if (p.category.official; as o) {
+                    <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+                  }
                 }
               }
               <ui-status-badge [tone]="badge[heat.status].tone">{{ badge[heat.status].label }}</ui-status-badge>
@@ -63,7 +66,12 @@
           <h2 class="text-base font-bold">Baterias encerradas</h2>
           @for (heat of closedHeats(); track heat.id) {
             <details class="rounded-lg border border-line bg-surface" (toggle)="onToggle(heat.id, $event)">
-              <summary class="cursor-pointer px-4 py-3 font-bold">{{ heat.name }}</summary>
+              <summary class="cursor-pointer px-4 py-3 font-bold">
+                {{ heat.name }}
+                @if (heat.panel.kind === 'table' && heat.panel.category.official; as o) {
+                  <ui-status-badge tone="ok" class="ml-2">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+                }
+              </summary>
               <div class="px-4 pb-4">
                 @if (heat.panel.kind === 'table') {
                   <app-live-table [rows]="heat.panel.category.rows" [compact]="true" />
@@ -80,14 +88,26 @@
         </section>
       }
 
+      @if (dayError()) {
+        <p role="alert" class="rounded-lg bg-warn px-4 py-2 text-sm font-bold text-on-warn">
+          Não foi possível carregar a geral do dia.
+        </p>
+      }
+
       @if (dayTable(); as d) {
         <section data-testid="day-standings" class="rounded-lg border border-line bg-surface p-4">
-          <div class="mb-3 flex items-center justify-between gap-2">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-bold">Geral do dia</h2>
-            @if (d.provisional) {
+            @if (d.official; as o) {
+              <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+            } @else {
               <ui-status-badge tone="warn">Provisório</ui-status-badge>
             }
           </div>
+          @if (d.pdfUrl; as url) {
+            <!-- Link comum com `download`: a rota do PDF é pública, o navegador baixa sem passar pelo HttpClient. -->
+            <a uiButton variant="secondary" size="sm" class="mb-3" [href]="url" download>Baixar resultado oficial (PDF)</a>
+          }
           <div class="overflow-x-auto">
             <table uiTable>
               <caption class="sr-only">Geral do dia</caption>

@@ -3,7 +3,7 @@ import { AppError } from '../errors.ts';
 import type { LiveHub, LiveStreamEvent } from './live-bus.ts';
 
 /** Nomes que saem no stream: os do barramento e o `ping`, que é só do stream (mantém a conexão viva). */
-export type SseEventName = LiveStreamEvent | 'ping';
+export type SseEventName = LiveStreamEvent | 'ping' | 'error';
 
 /** Uma mensagem SSE: nome + JSON numa linha só (JSON.stringify nunca quebra linha), terminada por linha vazia. */
 export function sseMessage(event: SseEventName, data: unknown): string {
@@ -83,8 +83,10 @@ export async function streamLiveEvent(hub: LiveHub, eventId: string, request: Fa
     if (!liveOnAirSent) write(sseMessage('on-air', { heatId: onAirHeatId }));
     if (onAir) write(sseMessage('heat', onAir));
   } catch (err) {
-    // Já respondemos 200 (hijack): sem a foto, fecha; o EventSource reconecta (retry: 3000) e tenta de novo.
+    // Já respondemos 200 (hijack): não dá mais para mudar o status. Avisa com `event: error` (o front distingue
+    // falha de servidor de queda de rede) e fecha; o EventSource reconecta (retry: 3000) e tenta de novo.
     request.log.error({ err, eventId }, 'ao vivo: falha ao montar o estado inicial do stream');
+    write(sseMessage('error', { code: 'SNAPSHOT_FAILED' }));
     cleanup();
   }
 }

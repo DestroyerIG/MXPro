@@ -11,7 +11,7 @@ import { type LiveLogger, computeLiveHeat } from './live-heat.service.ts';
  * Só lê `timing_events`; nunca grava.
  */
 
-export type LiveStreamEvent = 'heat' | 'on-air';
+export type LiveStreamEvent = 'heat' | 'on-air' | 'official';
 export type LiveSend = (event: LiveStreamEvent, data: unknown) => void;
 
 export interface LiveHubOptions {
@@ -38,6 +38,13 @@ export interface LiveHub {
   getHeat(heatId: string): Promise<LiveHeatDto | null>;
   getEvent(eventId: string): Promise<LiveEventDto | null>;
   getDay(eventId: string, categoryId: string, day: string): Promise<LiveDayDto | null>;
+  /**
+   * A categoria no dia foi oficializada ou reaberta (spec §5.5): limpa o cache do resumo e dos dias do evento
+   * (o próximo GET já serve o valor novo) e manda `official` `{ categoryId, day }` para quem assiste.
+   * `categoryId` é o do catálogo, como nas rotas públicas. As baterias do snapshot (`heatIds`) saem do cache e
+   * são recalculadas: a tabela delas passa a mostrar (ou deixa de mostrar) o congelado. Nunca lança.
+   */
+  publishOfficial(eventId: string, categoryId: string, day: string, heatIds: readonly string[]): void;
   /** Assina o evento. `end` é chamado se o hub fechar (desligamento da API). Devolve a função que desinscreve. */
   subscribe(eventId: string, send: LiveSend, end?: () => void): () => void;
   /** true quando já há `maxConnections` streams abertos. */
@@ -91,7 +98,7 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
 
   const getEvent = (eventId: string) =>
     eventCache.get(eventId, async () => {
-      const dto = await computeLiveEvent(db, eventId, now());
+      const dto = await computeLiveEvent(db, eventId, now(), (id) => versions.get(id) ?? 0);
       // Referência para detectar a troca de bateria no ar (comparada em `recompute`).
       if (dto && !onAir.has(eventId)) onAir.set(eventId, dto.onAirHeatId);
       return dto;
@@ -154,23 +161,45 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
     );
   }
 
+  function notifyHeatChanged(heatId: string): void {
+    try {
+      // Sobe a versão JÁ, não só no recálculo (que pode nem acontecer sem ninguém assistindo): quem faz polling do
+      // resumo do evento vê a bateria mudar, mesmo uma bateria FINISHED corrigida pelo painel. O resumo em cache
+      // (TTL de 2 s) também sai, para não esconder a versão nova.
+      if (!closed) {
+        versions.set(heatId, Math.max((versions.get(heatId) ?? 0) + 1, now().getTime()));
+        eventCache.clear();
+      }
+      if (closed || timers.has(heatId)) return; // já agendado: a mesma rodada cobre este lote
+      if (running.has(heatId)) {
+        dirty.add(heatId);
+        return;
+      }
+      schedule(heatId);
+    } catch (err) {
+      log.error({ err, heatId }, 'ao vivo: falha ao agendar o recálculo');
+    }
+  }
+
   return {
     pingMs,
-    notifyHeatChanged(heatId) {
-      try {
-        if (closed || timers.has(heatId)) return; // já agendado: a mesma rodada cobre este lote
-        if (running.has(heatId)) {
-          dirty.add(heatId);
-          return;
-        }
-        schedule(heatId);
-      } catch (err) {
-        log.error({ err, heatId }, 'ao vivo: falha ao agendar o recálculo');
-      }
-    },
+    notifyHeatChanged,
     getHeat,
     getEvent,
     getDay,
+    publishOfficial(eventId, categoryId, day, heatIds) {
+      try {
+        if (closed) return;
+        eventCache.delete(eventId);
+        dayCache.deleteWhere((key) => key.startsWith(`${eventId}|`));
+        for (const heatId of heatIds) heatCache.delete(heatId);
+        publish(eventId, 'official', { categoryId, day });
+        // Mesmo caminho de um lote da pista: quem assiste recebe a tabela nova da bateria.
+        for (const heatId of heatIds) notifyHeatChanged(heatId);
+      } catch (err) {
+        log.error({ err, eventId }, 'ao vivo: falha ao publicar o resultado oficial');
+      }
+    },
     subscribe(eventId, send, end) {
       const sub: Subscriber = { send, end };
       const set = subscribers.get(eventId) ?? new Set<Subscriber>();

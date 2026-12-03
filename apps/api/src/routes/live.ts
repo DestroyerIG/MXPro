@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../errors.ts';
 import { findCurrentLiveEventId } from '../live/live-event.service.ts';
+import { currentOfficialResultId, officialFile } from '../results/official-files.ts';
 import { streamLiveEvent } from '../live/live-stream.ts';
 import { eventDayKey } from '@mxpro/shared';
 import { idParam } from './params.ts';
@@ -17,11 +18,11 @@ function validDay(value: string): boolean {
 }
 
 /**
- * Rotas públicas do ao vivo (spec §5.3): só GET, sem login, só leitura. O rate limit é folgado (300/min por IP)
+ * Rotas públicas do ao vivo (spec §5.3): só GET, sem login, só leitura. O rate limit é folgado (padrão 300/min por IP, `PUBLIC_RATE_LIMIT_PER_MIN`)
  * porque muita gente na pista sai pelo mesmo IP; o cache do barramento (`app.live`) absorve o resto.
  */
-export async function liveRoutes(app: FastifyInstance): Promise<void> {
-  const opts = { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } };
+export async function liveRoutes(app: FastifyInstance, options: { publicRateLimitPerMin: number }): Promise<void> {
+  const opts = { config: { rateLimit: { max: options.publicRateLimitPerMin, timeWindow: '1 minute' } } };
   const cache = (reply: { header: (k: string, v: string) => unknown }) => reply.header('cache-control', 'public, max-age=2');
 
   app.get('/public/live/current', opts, async (_request, reply) => {
@@ -62,6 +63,23 @@ export async function liveRoutes(app: FastifyInstance): Promise<void> {
     const dto = await app.live.getDay(evId, catId, day);
     if (!dto) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.');
     return dto;
+  });
+
+  // PDF oficial da revisão vigente (spec §5.6). Cache curto: reabrir ou sair revisão nova muda o arquivo.
+  app.get('/public/live/events/:eventId/official/:categoryId/:day.pdf', opts, async (request, reply) => {
+    const evId = eventId(request.params);
+    const catId = categoryId(request.params);
+    const { day } = request.params as { day: string };
+    if (!validDay(day)) throw new AppError(400, 'INVALID_DAY', 'Dia inválido. Use o formato AAAA-MM-DD.');
+    // Mesma regra das rotas vizinhas: evento em rascunho ou cancelado não existe para o público.
+    if (!(await app.live.getEvent(evId))) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+    const id = await currentOfficialResultId(app.db, evId, catId, day);
+    const file = await officialFile(app.db, evId, id, 'pdf', { log: request.log });
+    return reply
+      .header('content-type', file.contentType)
+      .header('content-disposition', `attachment; filename="${file.fileName}"`)
+      .header('cache-control', 'public, max-age=30')
+      .send(file.body);
   });
 
   // Sem rate limit por IP de propósito (spec §5.3): o teto é global, de conexões abertas (`LIVE_BUSY`).

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@mxpro/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ingestTimingBatch } from '../src/timing/timing-events.service.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Recebimento idempotente dos lançamentos da pista (fase 5, spec §5.1 e §5.3). */
@@ -393,5 +394,43 @@ describe('GET /api/timekeeping/heats/:heatId/events?since=', () => {
     expect((await tk('GET', '/api/timekeeping/heats/019a0000-0000-7000-8000-000000000000/events')).json().code).toBe('HEAT_NOT_FOUND');
     expect((await (await actingAs(app, db, 'PILOT'))('GET', s.url)).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: s.url })).statusCode).toBe(401);
+  });
+});
+
+describe('LINK (vínculo de passagem fora da lista)', () => {
+  const linkOf = (s: Awaited<ReturnType<typeof setup>>, target: string) =>
+    lap(s, s.r1.id, T0 + 5000, { type: 'LINK', deviceId: 'painel', payload: { linkedEventIds: [target], reason: 'Era o 14' } });
+
+  it('pela rota de pista é rejeitado como INVALID e nada é gravado', async () => {
+    const s = await setup();
+    const off = lap(s, null, T0 + 1000, { payload: { raceNumber: '88' } });
+    await tk('POST', s.url, { events: [off] });
+    const link = linkOf(s, off.id);
+    const res = await tk('POST', s.url, { events: [link] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().rejected).toEqual([{ id: link.id, code: 'INVALID' }]);
+    expect(res.json().accepted).toEqual([]);
+    expect(await db.timingEvent.count({ where: { type: 'LINK' } })).toBe(0);
+  });
+
+  it('com origin PANEL o serviço aceita e grava o LINK', async () => {
+    const s = await setup();
+    const off = lap(s, null, T0 + 1000, { payload: { raceNumber: '88' } });
+    await tk('POST', s.url, { events: [off] });
+    const link = linkOf(s, off.id);
+    const res = await ingestTimingBatch(db, s.heat.id, tkId, { events: [link] }, () => now, 'PANEL');
+    expect(res.rejected).toEqual([]);
+    expect(res.accepted).toEqual([link.id]);
+    expect(await db.timingEvent.count({ where: { type: 'LINK' } })).toBe(1);
+  });
+
+  it('com origin PANEL, LINK que cita passagem de outra bateria é INVALID', async () => {
+    const s = await setup();
+    const other = (await org('POST', `/api/events/${s.ev.id}/heats`, { name: 'Bateria 2', eventCategoryIds: [s.mx2.id] })).json();
+    const off = lap({ heat: other }, null, T0 + 1000, { payload: { raceNumber: '88' } });
+    await tk('POST', `/api/timekeeping/heats/${other.id}/events`, { events: [off] });
+    const link = linkOf(s, off.id);
+    const res = await ingestTimingBatch(db, s.heat.id, tkId, { events: [link] }, () => now, 'PANEL');
+    expect(res.rejected).toEqual([{ id: link.id, code: 'INVALID' }]);
   });
 });

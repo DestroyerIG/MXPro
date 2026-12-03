@@ -145,11 +145,22 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   - **patrocinadores** do evento (nome e URL do logo) em rodízio no rodapé do telão, cadastrados pelo organizador;
   - sem conexão, aparece "Sem conexão. Classificação atualizada às HH:MM"; ao voltar, retoma sozinho;
   - só nº, nome (completo ou iniciais, conforme a configuração) e equipe: nenhum dado pessoal nas rotas públicas.
+- **Resultado oficial** ([ADR 0008](docs/decisions/0008-resultado-oficial.md)):
+  - tela **Resultados** do organizador: escolhe evento e dia e vê cada categoria com o estado (em andamento, pronta
+    para oficializar ou oficial), as baterias encerradas e as passagens não identificadas;
+  - **revisão da categoria no dia:** resultado de cada bateria e geral do dia, com **+ Penalidade**,
+    **Desclassificar** e **Desfazer…** por piloto, sempre com motivo. Passagens "fora da lista" são **vinculadas** a
+    uma inscrição ou **descartadas** por um evento novo (nunca por edição), com motivo e auditoria;
+  - **oficializar** congela o resultado da categoria no dia numa **revisão** (1, 2, 3…). Evento que chega depois não
+    muda o oficial: o painel avisa e oferece **Reabrir**, com motivo. A revisão anterior continua guardada;
+  - **PDF** (público, na página ao vivo) e **planilha `.xlsx`** (só o organizador), gerados no servidor a partir da
+    revisão, com a marca do contratante. O PDF lista as penalidades e desclassificações com os motivos;
+  - a página pública mostra "Oficial · Revisão N" e o link do PDF em segundos, sem recarregar.
 
 ### Planejadas
 
 Inscrição pública com Pix e confirmação por webhook • check-in e vistoria • geração de grid • regras das demais
-modalidades • resultado oficial em PDF e planilha • campeonato com descarte e desempate • área do
+modalidades • campeonato com descarte e desempate • área do
 piloto • Enduro (especiais e controles de horário) • integração com transponder • LGPD (consentimento, exportação e
 anonimização).
 
@@ -272,7 +283,9 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/inscricoes` | Inscritos - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
-| `/painel/<área>` | Cronometragem, Resultados, Campeonato, Equipe | Organizador / secretaria |
+| `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir | Organizador |
+| `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
+| `/painel/<área>` | Cronometragem, Campeonato, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
 | `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" | Piloto |
 | `/cronometragem` | Baterias para cronometrar: baixa cada uma para uso offline ("Pronta para offline", "grid pendente"); offline, mostra só as já baixadas | Cronometrista / organizador |
@@ -329,7 +342,15 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/public/live/events/:eventId` | Evento ao vivo: datas, local, fuso, categorias, dias, baterias com status e horário, patrocinadores e a bateria no ar. Só `PUBLISHED`/`FINISHED`; senão `404` — público |
 | `GET /api/public/live/heats/:heatId` | Classificação da bateria calculada pelo motor (também é o polling de reserva). Só nº, nome de exibição e equipe — público |
 | `GET /api/public/live/events/:eventId/categories/:categoryId/day?dia=AAAA-MM-DD` | Geral do dia da categoria (pontos por bateria e total; provisório até todas terminarem) — público |
-| `GET /api/public/live/events/:eventId/stream` | **SSE** do evento: `heat` (classificação), `on-air` (bateria no ar), `ping` a cada 20 s. Teto global de 2000 conexões (`503 LIVE_BUSY`) — público |
+| `GET /api/public/live/events/:eventId/stream` | **SSE** do evento: `heat` (classificação), `on-air` (bateria no ar), `official` (categoria oficializada ou reaberta), `ping` a cada 20 s. Teto global de 2000 conexões (`503 LIVE_BUSY`) — público |
+| `GET /api/public/live/events/:eventId/official/:categoryId/:day.pdf` | PDF da revisão **vigente** da categoria (id do catálogo) no dia; `404 OFFICIAL_NOT_FOUND` sem oficial ou depois de reabrir — público |
+| `GET /api/events/:id/results` | Categorias por dia do evento, com estado (`PENDING`/`READY`/`OFFICIAL`), baterias e não identificadas — **somente organizador** |
+| `GET /api/events/:id/results/:eventCategoryId/:day` | Revisão da categoria no dia: baterias, geral, pessoas, não identificadas, eventos que dá para desfazer, revisões e avisos (eventos atrasados, baterias mudadas) — **somente organizador** |
+| `POST /api/events/:id/heats/:heatId/corrections/penalty` · `/dsq` · `/undo` | Penalidade em ms, desclassificação e desfazer um evento, com motivo (5 a 200 caracteres); `409 CATEGORY_DAY_OFFICIAL` se a categoria já é oficial — **somente organizador** |
+| `POST /api/events/:id/heats/:heatId/unidentified/link` · `/discard` | Vincula todas as passagens não identificadas de um nº a uma inscrição da bateria (evento `LINK`) ou as descarta (`UNDO`), com motivo — **somente organizador** |
+| `POST /api/events/:id/results/:eventCategoryId/:day/officialize` | Oficializa: grava a próxima revisão congelada. `409` se houver bateria em andamento, passagem não identificada ou se já for oficial — **somente organizador** |
+| `POST /api/events/:id/official-results/:officialResultId/reopen` | Reabre a revisão vigente com motivo (10 a 500 caracteres) — **somente organizador** |
+| `GET /api/events/:id/official-results/:officialResultId.pdf` · `.xlsx` | PDF e planilha de qualquer revisão, inclusive reaberta (com marca d'água no PDF) — **somente organizador** |
 | `GET /api/payments/mercadopago/callback` | Retorno do Mercado Pago (navegação do navegador): confere o `state`, troca o código pelos tokens e volta para `/painel/financeiro?mercadopago=<resultado>` |
 
 Autenticação por sessão em cookie `httpOnly` com senha **argon2id**, autorização por perfil no back-end e proteção
@@ -342,8 +363,9 @@ reiniciar.
 
 Todo erro da API segue o formato `{ code, message, details? }`, com mensagens em português.
 
-As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP (o stream não tem limite por IP, só o
-teto global). Atrás de proxy reverso, ligue `TRUST_PROXY=true` para o rate limit ver o IP real; o proxy precisa
+As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP, ajustável pela variável
+`PUBLIC_RATE_LIMIT_PER_MIN` (inteiro ≥ 1, padrão 300; vale também para o PDF oficial). Aumente quando o público
+acompanhar a prova pelo mesmo Wi‑Fi ou pela mesma operadora. O stream não tem limite por IP, só o teto global. Atrás de proxy reverso, ligue `TRUST_PROXY=true` para o rate limit ver o IP real; o proxy precisa
 deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)).
 
 > Na tela de cronometragem, em modo de desenvolvimento, a opção **"Simular queda de internet"** permite testar o
@@ -355,7 +377,7 @@ deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/000
 ```
 MXPro/
 ├─ apps/
-│  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem e ao vivo (src/live: SSE)
+│  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem, ao vivo (src/live: SSE) e resultado oficial (src/results)
 │  └─ web/                      # Angular: painel, cronometragem, ao vivo
 │     └─ src/
 │        ├─ styles/tokens.css   # design tokens (claro, escuro e telão)
@@ -454,6 +476,32 @@ conferências; sem rede e de volta, a página retomou sozinha em ~2 s; o telão 
 6. **BANDEIRADA** na pista: o telão mostra "BANDEIRADA" e o geral do dia da categoria muda (pontos da bateria; sai
    o "Provisório" quando era a última do dia).
 
+### Roteiro de teste do resultado oficial (manual)
+
+Executado na fase 6b no Chrome com o build de produção e a API real: a página pública mostrou "Oficial · Revisão 1"
+0,14 s depois da resposta do oficializar e "Revisão 2" em 0,07 s, e voltou a "Provisório", sem o link do PDF, 0,2 s
+depois de reabrir. O PDF baixado trouxe as mesmas posições, tempos e pontos da tela. Um lote atrasado não mudou o
+oficial, e o painel mostrou "1 evento chegou depois da oficialização".
+
+1. API e web no ar como no [roteiro do ao vivo](#roteiro-de-teste-do-resultado-ao-vivo-manual) (passo 1).
+2. Corra as baterias da MX2 da Etapa 2 até a **BANDEIRADA**. Numa delas, lance pelo **Piloto fora da lista** um
+   número que não está no grid (ex.: 99).
+3. Deixe aberta, num celular (ou janela estreita), a página `/ao-vivo/<eventId>` na aba MX2 e no dia das baterias:
+   a geral do dia mostra "Provisório".
+4. Como `organizador@mxpro.test`, abra **Resultados** (`/painel/resultados`), escolha o evento e clique em
+   **Revisar** na MX2. O **Oficializar** fica bloqueado enquanto houver passagem não identificada.
+5. No quadro "Passagens não identificadas", use **Vincular a…** no #99, escolha a inscrição certa e informe o motivo.
+   As voltas entram no resultado do piloto, mesmo que ele não esteja no grid.
+6. Num piloto, **+ Penalidade** de `10` s com motivo. O total e a diferença mudam na tela.
+7. **Oficializar**: a confirmação mostra o pódio. Em poucos segundos, a página pública mostra
+   "Oficial · Revisão 1" e o link **Baixar resultado oficial (PDF)**. Baixe o PDF e compare com a tela: posições,
+   tempos, pontos e o motivo da penalidade. No histórico de revisões, baixe também o PDF e a planilha.
+8. Envie um lote atrasado (um aparelho que estava offline sincroniza uma volta). O oficial público não muda, e a
+   revisão no painel mostra "N eventos chegaram depois da oficialização", com o botão **Reabrir**.
+9. **Reabrir** com motivo (mínimo de 10 caracteres): a página pública volta a "Provisório" e o link do PDF some.
+   **Oficializar** de novo: aparece a "Revisão 2". A revisão 1 continua no histórico, e o PDF dela sai com a marca
+   d'água "SUBSTITUÍDO PELA REVISÃO 2".
+
 ## Roadmap
 
 - [x] **Front-end, primeira fatia:** app Angular, design system, painel do organizador, painel do evento,
@@ -473,7 +521,9 @@ conferências; sem rede e de volta, a página retomou sozinha em ~2 s; o telão 
 - [x] **Resultados ao vivo (fase 6a concluída):** ~~classificação no servidor com o motor~~ ✓ • ~~geral do dia com a
       config de cada bateria~~ ✓ • ~~SSE com polling de reserva~~ ✓ • ~~página pública para celular~~ ✓ • ~~telão com
       dados reais~~ ✓ • ~~patrocinadores~~ ✓. Regras decididas no [ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)
-- [ ] **Resultado oficial (fase 6b):** vincular passagens "fora da lista", fechar/oficializar, PDF e planilha
+- [x] **Resultado oficial (fase 6b concluída):** ~~vincular passagens "fora da lista"~~ ✓ • ~~correções do organizador
+      com motivo~~ ✓ • ~~oficializar e reabrir por categoria no dia, com revisões~~ ✓ • ~~PDF público e planilha~~ ✓ •
+      ~~selo "Oficial" no ao vivo~~ ✓. Regras decididas no [ADR 0008](docs/decisions/0008-resultado-oficial.md)
 - [ ] **Campeonato e área do piloto:** pontuação por etapa, descarte, perfil e histórico
 - [ ] **Demais modalidades:** Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
 - [ ] **Transponder, financeiro e acabamento:** integração com equipamento, LGPD, backups e testes E2E
@@ -496,7 +546,7 @@ conferências; sem rede e de volta, a página retomou sozinha em ~2 s; o telão 
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
 - [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) ao resultado ao
-  vivo por SSE (0007).
+  vivo por SSE (0007) e ao resultado oficial (0008).
 
 ## Licença
 
