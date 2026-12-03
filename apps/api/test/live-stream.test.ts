@@ -398,6 +398,7 @@ describe('streamLiveEvent: assina antes da foto', () => {
       pingMs: 60_000,
       notifyHeatChanged: () => undefined,
       getDay: async () => null,
+      publishOfficial: () => undefined,
       isFull: () => false,
       connections: () => 0,
       trackedHeats: () => 0,

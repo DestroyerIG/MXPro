@@ -6,6 +6,7 @@ import type {
   LiveDayDto,
   LiveHeatDto,
   OfficialRevisionDto,
+  OfficialSnapshot,
   TimingEventDto,
   UnresolvedGroupDto,
 } from '@mxpro/shared';
@@ -53,16 +54,23 @@ export interface CategoryDayDetailDto {
 export const UNDOABLE_TYPES: readonly TimingEventDto['type'][] = ['LAP_PASS', 'PENALTY', 'DSQ', 'LINK'];
 
 /**
- * Estado derivado (spec §5.1), nunca gravado:
+ * Estado derivado (spec §5.1), nunca gravado, nesta precedência:
+ * - OFFICIAL: a última revisão existe e não foi reaberta. Vale mesmo se depois surgiu ou reabriu uma bateria
+ *   no dia: o oficial continua de pé e o painel mostra o aviso `heatsChanged` (spec §5.4);
  * - PENDING: alguma bateria não está encerrada nem cancelada, ou nenhuma está encerrada;
- * - OFFICIAL: a última revisão existe e não foi reaberta;
  * - READY: os outros casos.
  */
 export function categoryDayState(statuses: readonly HeatStatus[], latest: Pick<OfficialRevisionDto, 'reopenedAt'> | null): CategoryDayState {
-  if (statuses.some((s) => s !== 'FINISHED' && s !== 'CANCELED') || !statuses.includes('FINISHED')) return 'PENDING';
   if (latest && latest.reopenedAt === null) return 'OFFICIAL';
+  if (statuses.some((s) => s !== 'FINISHED' && s !== 'CANCELED') || !statuses.includes('FINISHED')) return 'PENDING';
   return 'READY';
 }
+
+/** Baterias que contam para o total e para as pendências: as não canceladas (o resultado delas entra no dia). */
+export const activeHeats = (heats: ResolvedHeat[]) => heats.filter((h) => h.status !== 'CANCELED');
+
+/** Passagens não identificadas pendentes da categoria no dia: as mesmas na lista do painel e no 409 de oficializar. */
+export const unresolvedOf = (heats: ResolvedHeat[]): UnresolvedGroupDto[] => activeHeats(heats).flatMap((h) => h.unresolved);
 
 /** Revisões oficiais de um evento, por "categoria|dia", em ordem crescente de revisão. */
 export async function loadRevisions(db: PrismaClient, eventId: string, filter: { eventCategoryId?: string; day?: string } = {}) {
@@ -127,26 +135,86 @@ interface CategoryRef {
   categoryName: string;
 }
 
-function summarize(cat: CategoryRef, day: string, heats: ResolvedHeat[], revisions: OfficialRevisionDto[]): CategoryDaySummaryDto {
+async function summarize(db: PrismaClient, cat: CategoryRef, day: string, heats: ResolvedHeat[], revisions: OfficialRevisionDto[]): Promise<CategoryDaySummaryDto> {
   const current = revisions.at(-1) ?? null;
   // Bateria cancelada não conta no total nem nas pendências: o resultado dela não entra no dia.
-  const active = heats.filter((h) => h.status !== 'CANCELED');
+  const active = activeHeats(heats);
+  const state = categoryDayState(heats.map((h) => h.status), current);
+  const drift = state === 'OFFICIAL' ? await officialDrift(db, cat, heats, current!.id) : { lateEventCount: 0, heatsChanged: false };
   return {
     eventCategoryId: cat.eventCategoryId,
     categoryId: cat.categoryId,
     categoryName: cat.categoryName,
     day,
-    state: categoryDayState(heats.map((h) => h.status), current),
+    state,
     heatsFinished: active.filter((h) => h.status === 'FINISHED').length,
     heatsTotal: active.length,
     // Soma os grupos de TODAS as baterias da categoria no dia: a passagem não identificada de uma bateria
     // mista bloqueia todas as categorias dela, porque não se sabe de quem é (spec §5.1).
-    unresolvedCount: active.reduce((n, h) => n + h.unresolved.length, 0),
+    unresolvedCount: unresolvedOf(heats).length,
     current,
-    // Preenchidos na oficialização (Task 5).
-    lateEventCount: 0,
-    heatsChanged: false,
+    ...drift,
   };
+}
+
+/**
+ * Instantes de chegada (`serverReceivedAt`, ms) dos eventos que entram no "corte" da categoria (spec §5.4):
+ * os da bateria toda (`HEAT_START`, `FINISH_FLAG`), os de inscrições desta categoria (já com o vínculo
+ * aplicado), os não identificados e os `LINK`/`UNDO` que mexem em algum desses. Evento de piloto de outra
+ * categoria numa bateria mista fica de fora, para não gerar aviso falso.
+ */
+export async function categoryEventStamps(db: PrismaClient, heatIds: string[], eventCategoryId: string): Promise<number[]> {
+  if (heatIds.length === 0) return [];
+  const rows = await db.timingEvent.findMany({
+    where: { heatId: { in: heatIds } },
+    select: { id: true, heatId: true, type: true, registrationId: true, deviceTimestamp: true, serverReceivedAt: true, payload: true },
+  });
+  const regIds = [...new Set(rows.flatMap((r) => (r.registrationId ? [r.registrationId] : [])))];
+  const mine = new Set(
+    (await db.registration.findMany({ where: { id: { in: regIds }, eventCategoryId }, select: { id: true } })).map((r) => r.id),
+  );
+
+  const stamps: number[] = [];
+  for (const heatId of heatIds) {
+    const heatRows = rows.filter((r) => r.heatId === heatId);
+    const raw: TimingEventInput[] = heatRows.map((r) => ({ id: r.id, type: r.type, registrationId: r.registrationId, deviceTimestamp: r.deviceTimestamp.getTime(), payload: (r.payload ?? {}) as TimingEventInput['payload'] }));
+    const byId = new Map(raw.map((e) => [e.id, e]));
+    const owner = new Map(resolveTimingEvents(raw).map((e) => [e.id, e.registrationId]));
+    const affects = (id: string | undefined, depth = 0): boolean => {
+      const e = id === undefined ? undefined : byId.get(id);
+      if (!e || depth > raw.length) return false;
+      if (e.type === 'HEAT_START' || e.type === 'FINISH_FLAG') return true;
+      if (e.type === 'LINK') return e.registrationId !== null && mine.has(e.registrationId);
+      if (e.type === 'UNDO') return affects(e.payload?.undoneEventId, depth + 1);
+      const reg = owner.get(e.id) ?? null;
+      return reg === null || mine.has(reg); // não identificado: pode ser de qualquer categoria da bateria
+    };
+    for (const r of heatRows) if (affects(r.id)) stamps.push(r.serverReceivedAt.getTime());
+  }
+  return stamps;
+}
+
+/**
+ * Avisos da revisão vigente (spec §5.4):
+ * - `lateEventCount`: eventos do corte que chegaram depois do último considerado, mais a diferença de contagem
+ *   (cobre evento gravado no mesmo milissegundo do corte);
+ * - `heatsChanged`: as baterias do snapshot não estão mais todas encerradas no dia, ou surgiu outra bateria que
+ *   entraria no resultado (criada, reaberta ou encerrada depois).
+ */
+async function officialDrift(db: PrismaClient, cat: CategoryRef, heats: ResolvedHeat[], revisionId: string): Promise<{ lateEventCount: number; heatsChanged: boolean }> {
+  const rev = await db.officialResult.findUnique({ where: { id: revisionId }, select: { snapshot: true, lastEventReceivedAt: true, eventCount: true } });
+  if (!rev) return { lateEventCount: 0, heatsChanged: false };
+  const frozen = new Set((rev.snapshot as unknown as OfficialSnapshot).heats.map((h) => h.heatId));
+  const current = new Map(heats.map((h) => [h.heat.id, h]));
+  const wouldPlay = (h: ResolvedHeat) => h.startedAt !== null && h.categories.some((c) => c.categoryId === cat.categoryId && c.result && c.config);
+  const heatsChanged =
+    [...frozen].some((id) => current.get(id)?.status !== 'FINISHED') ||
+    heats.some((h) => !frozen.has(h.heat.id) && h.status !== 'CANCELED' && (h.status !== 'FINISHED' || wouldPlay(h)));
+
+  const stamps = await categoryEventStamps(db, [...frozen], cat.eventCategoryId);
+  const cut = rev.lastEventReceivedAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const after = stamps.filter((t) => t > cut).length;
+  return { lateEventCount: after + Math.max(0, stamps.length - after - rev.eventCount), heatsChanged };
 }
 
 /** Uma entrada por (categoria do evento × dia com bateria), em ordem de dia e de nome da categoria. */
@@ -170,9 +238,11 @@ export async function listCategoryDays(db: PrismaClient, eventId: string, log?: 
     }
   }
   const nameOrder = byName<CategoryRef>((c) => c.categoryName);
-  return [...groups.values()]
-    .sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat))
-    .map((g) => summarize(g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? []));
+  return Promise.all(
+    [...groups.values()]
+      .sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat))
+      .map((g) => summarize(db, g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? [])),
+  );
 }
 
 /** Inscrições que podem receber correção ou vínculo: as já resolvidas na bateria e as demais das categorias dela. */
@@ -231,8 +301,8 @@ export async function getCategoryDayDetail(db: PrismaClient, eventId: string, ev
   if (heats.length === 0) throw new AppError(404, 'DAY_NOT_FOUND', 'Esta categoria não tem baterias neste dia.');
 
   const revisions = (await loadRevisions(db, eventId, { eventCategoryId, day })).get(`${eventCategoryId}|${day}`) ?? [];
-  const summary = summarize({ eventCategoryId, categoryId: ec.category.id, categoryName: ec.category.name }, day, heats, revisions);
-  const active = heats.filter((h) => h.status !== 'CANCELED');
+  const summary = await summarize(db, { eventCategoryId, categoryId: ec.category.id, categoryName: ec.category.name }, day, heats, revisions);
+  const active = activeHeats(heats);
 
   const heatDtos = await Promise.all(
     active.map(async (r) => ({ ...liveHeatFromResolved(r, now.getTime(), now)!, people: await reviewPeople(db, r) })),
@@ -251,5 +321,5 @@ export async function getCategoryDayDetail(db: PrismaClient, eventId: string, ev
     .map((e) => ({ ...e, raceNumber: raceNumbers.get(e.registrationId!) ?? e.raceNumber }))
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 
-  return { summary, heats: heatDtos, unresolved: active.flatMap((r) => r.unresolved), day: dayDto, revisions, events };
+  return { summary, heats: heatDtos, unresolved: unresolvedOf(heats), day: dayDto, revisions, events };
 }

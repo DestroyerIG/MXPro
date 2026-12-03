@@ -338,7 +338,8 @@ describe('bloqueio por oficialização', () => {
         officializedAt: now,
         officializedById: user.id,
         eventCount: 0,
-        snapshot: {},
+        // Linha montada à mão (o #99 pendente impediria oficializar pela rota): basta o que o aviso lê.
+        snapshot: { schemaVersion: 1, heats: [] },
         ...(reopened ? { reopenedAt: now, reopenedById: user.id, reopenReason: 'Reaberta para correção' } : {}),
       },
     });

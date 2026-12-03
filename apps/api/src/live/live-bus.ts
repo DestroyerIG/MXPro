@@ -38,6 +38,12 @@ export interface LiveHub {
   getHeat(heatId: string): Promise<LiveHeatDto | null>;
   getEvent(eventId: string): Promise<LiveEventDto | null>;
   getDay(eventId: string, categoryId: string, day: string): Promise<LiveDayDto | null>;
+  /**
+   * A categoria no dia foi oficializada ou reaberta (spec §5.5): limpa o cache do resumo e dos dias do evento
+   * (o próximo GET já serve o valor novo) e manda `official` `{ categoryId, day }` para quem assiste.
+   * `categoryId` é o do catálogo, como nas rotas públicas. Nunca lança.
+   */
+  publishOfficial(eventId: string, categoryId: string, day: string): void;
   /** Assina o evento. `end` é chamado se o hub fechar (desligamento da API). Devolve a função que desinscreve. */
   subscribe(eventId: string, send: LiveSend, end?: () => void): () => void;
   /** true quando já há `maxConnections` streams abertos. */
@@ -171,6 +177,16 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
     getHeat,
     getEvent,
     getDay,
+    publishOfficial(eventId, categoryId, day) {
+      try {
+        if (closed) return;
+        eventCache.delete(eventId);
+        dayCache.deleteWhere((key) => key.startsWith(`${eventId}|`));
+        publish(eventId, 'official', { categoryId, day });
+      } catch (err) {
+        log.error({ err, eventId }, 'ao vivo: falha ao publicar o resultado oficial');
+      }
+    },
     subscribe(eventId, send, end) {
       const sub: Subscriber = { send, end };
       const set = subscribers.get(eventId) ?? new Set<Subscriber>();

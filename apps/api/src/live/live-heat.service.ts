@@ -72,6 +72,8 @@ export interface ResolvedCategory {
   own: { id: string; raceNumber: string; team: string | null; eventCategoryId: string }[];
   /** null = sem versão de regras ou config inválida (a categoria fica `unavailable`). */
   config: RaceConfig | null;
+  /** Versão das regras usada (a citada na largada ou a mais alta); vai para o snapshot oficial. */
+  configVersionId: string | null;
   /** null quando não há largada, não há inscritos ou a config está indisponível. */
   result: HeatResult | null;
 }
@@ -220,7 +222,7 @@ export async function resolveHeat(
             events,
           })
         : null;
-    return { eventCategoryId: hc.eventCategoryId, categoryId: catalog.id, categoryName: catalog.name, own, config, result };
+    return { eventCategoryId: hc.eventCategoryId, categoryId: catalog.id, categoryName: catalog.name, own, config, configVersionId: config ? chosen!.id : null, result };
   });
 
   return {

@@ -9,11 +9,13 @@ import {
   linkUnidentified,
   undoEvent,
 } from '../results/corrections.service.ts';
+import { officialize, reopen } from '../results/official.service.ts';
 import { idParam } from './params.ts';
 
 const eventId = (p: unknown) => idParam(p, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
 const heatId = (p: unknown) => idParam(p, 'HEAT_NOT_FOUND', 'Bateria não encontrada.', 'heatId');
 const eventCategoryId = (p: unknown) => idParam(p, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.', 'eventCategoryId');
+const officialResultId = (p: unknown) => idParam(p, 'OFFICIAL_NOT_FOUND', 'Resultado oficial não encontrado.', 'officialResultId');
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Dia `AAAA-MM-DD` que existe no calendário (400 se não). */
@@ -37,6 +39,20 @@ export async function resultsRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/events/:id/results/:eventCategoryId/:day', { preHandler: organizer }, async (request) =>
     getCategoryDayDetail(app.db, eventId(request.params), eventCategoryId(request.params), validDay(request.params), app.now(), request.log),
+  );
+
+  // Oficializar e reabrir (spec §5.4): o service publica `official` no ao vivo depois do commit.
+  app.post('/events/:id/results/:eventCategoryId/:day/officialize', { preHandler: organizer }, async (request, reply) => {
+    const dto = await officialize(app.db, eventId(request.params), eventCategoryId(request.params), validDay(request.params), request.user!.id, {
+      now: app.now(),
+      live: app.live,
+      log: request.log,
+    });
+    return reply.status(201).send(dto);
+  });
+
+  app.post('/events/:id/official-results/:officialResultId/reopen', { preHandler: organizer }, async (request) =>
+    reopen(app.db, eventId(request.params), officialResultId(request.params), request.user!.id, request.body, { now: app.now(), live: app.live, log: request.log }),
   );
 
   const actions: Record<string, (ctx: CorrectionContext, body: unknown) => Promise<string[]>> = {

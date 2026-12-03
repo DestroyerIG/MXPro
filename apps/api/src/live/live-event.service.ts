@@ -67,6 +67,15 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
 
   const days = [...new Set(summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])))].sort();
   const sponsors = (await listSponsors(db, eventId)).map(({ name, logoUrl }) => ({ name, logoUrl }));
+  // Revisões vigentes: as não reabertas (só a última de cada categoria no dia pode estar assim).
+  const officials = (
+    await db.officialResult.findMany({
+      where: { eventId, reopenedAt: null },
+      select: { day: true, revision: true, eventCategory: { select: { categoryId: true } } },
+    })
+  )
+    .map((o) => ({ categoryId: o.eventCategory.categoryId, day: o.day, revision: o.revision }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.categoryId.localeCompare(b.categoryId));
 
   return {
     id: event.id,
@@ -82,7 +91,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
     days,
     onAirHeatId: onAir?.dto.id ?? null,
     sponsors,
-    officials: [], // a Task 5 preenche
+    officials,
   };
 }
 
