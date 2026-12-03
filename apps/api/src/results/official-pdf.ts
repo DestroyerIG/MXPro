@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { type OfficialCorrectionKind, type OfficialSnapshot, type PublicNameDisplay, publicDisplayName } from '@mxpro/shared';
 import pdfmake from 'pdfmake';
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces.js';
-import { CORRECTION_LABEL, dateTimeText, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
+import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
 
 /**
  * PDF do resultado oficial (spec §5.6). `buildOfficialPdfDoc` é pura: só monta a definição do documento a
@@ -125,7 +125,7 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
               name(r.fullName),
               r.team ?? '',
               // Igual à tela: pontos de quem foi classificado; DSQ/NC/DNS no lugar dos outros.
-              ...r.heats.map((h) => num(h === null ? '-' : h.status === 'CLASSIFIED' ? String(h.points) : positionText(h.position, h.status))),
+              ...r.heats.map((h) => num(String(dayCellValue(h) ?? '-'))),
               { text: String(r.totalPoints), alignment: 'right', bold: true },
             ]),
           ],

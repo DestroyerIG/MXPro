@@ -36,6 +36,15 @@ export function positionText(position: number | null, status: LiveRowStatus): st
   return STATUS_CODE[status] ?? (position === null ? '-' : String(position));
 }
 
+/**
+ * Célula de uma bateria na geral do dia: os pontos de quem foi classificado (número, para a planilha somar),
+ * DSQ/NC/DNS no lugar dos outros e null se o piloto não correu aquela bateria. Igual à tela e ao público.
+ */
+export function dayCellValue(cell: { status: LiveRowStatus; position: number | null; points: number } | null): number | string | null {
+  if (cell === null) return null;
+  return cell.status === 'CLASSIFIED' ? cell.points : positionText(cell.position, cell.status);
+}
+
 /** "dd/mm/aaaa hh:mm" no fuso do evento. */
 export function dateTimeText(at: number, timeZone: string): string {
   const parts = Object.fromEntries(

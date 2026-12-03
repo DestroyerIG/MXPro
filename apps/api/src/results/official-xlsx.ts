@@ -1,6 +1,6 @@
 import type { LiveRowStatus, OfficialSnapshot } from '@mxpro/shared';
 import ExcelJS from 'exceljs';
-import { CORRECTION_LABEL, dateTimeText, dayText, formatPenalty, gapText, msToDisplay } from './official-format.ts';
+import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay } from './official-format.ts';
 import type { PdfRevision } from './official-pdf.ts';
 
 /**
@@ -87,7 +87,7 @@ export async function buildOfficialXlsx(snapshot: OfficialSnapshot, revision: Pd
     { header: 'Total', width: 8 },
   ]);
   for (const r of snapshot.dayStandings) {
-    day.addRow([r.position, r.raceNumber, r.fullName, r.team, r.bike, ...r.heats.map((h) => h?.points ?? null), r.totalPoints]);
+    day.addRow([r.position, r.raceNumber, r.fullName, r.team, r.bike, ...r.heats.map(dayCellValue), r.totalPoints]);
   }
 
   const penalties = addSheet(wb, 'Penalidades', [
