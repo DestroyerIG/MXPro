@@ -3,7 +3,8 @@
  * (o bundle `live` não leva o Zod); os schemas de corpo de requisição só são usados pela API.
  */
 import { z } from 'zod';
-import type { LiveGap, LiveRowStatus } from './live.js';
+import type { LiveDayDto, LiveGap, LiveHeatDto, LiveRowStatus } from './live.js';
+import type { TimingEventDto } from './timing.js';
 
 export type CategoryDayState = 'PENDING' | 'READY' | 'OFFICIAL';
 
@@ -97,6 +98,35 @@ export interface UnresolvedGroupDto {
   eventIds: string[];
   firstAt: number;
   lastAt: number;
+}
+
+/** Uma pessoa que pode receber correção ou vínculo na bateria (só para o painel; tem nome completo). */
+export interface ReviewPersonDto {
+  registrationId: string;
+  raceNumber: string;
+  fullName: string;
+  team: string | null;
+}
+
+/** Lançamento efetivo que o organizador pode desfazer na tela "Desfazer…". */
+export interface UndoableEventDto {
+  heatId: string;
+  id: string;
+  type: TimingEventDto['type'];
+  registrationId: string | null;
+  raceNumber: string | null;
+  at: number;
+  reason: string | null;
+}
+
+/** Resposta de `GET /events/:id/results/:eventCategoryId/:day` (a tela de revisão). */
+export interface CategoryDayDetailDto {
+  summary: CategoryDaySummaryDto;
+  heats: (LiveHeatDto & { people: ReviewPersonDto[] })[];
+  unresolved: UnresolvedGroupDto[];
+  day: LiveDayDto;
+  revisions: OfficialRevisionDto[];
+  events: UndoableEventDto[];
 }
 
 export const reasonSchema = z.string().trim().min(5, 'Informe o motivo.').max(200, 'O motivo deve ter até 200 caracteres.');

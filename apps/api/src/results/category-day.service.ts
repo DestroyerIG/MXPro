@@ -2,12 +2,14 @@ import type { PrismaClient } from '@mxpro/db';
 import { effectiveTimingEvents, resolveTimingEvents, type TimingEventInput } from '@mxpro/rules-engine';
 import type {
   CategoryDayState,
+  CategoryDayDetailDto,
   CategoryDaySummaryDto,
   LiveDayDto,
-  LiveHeatDto,
   OfficialRevisionDto,
   OfficialSnapshot,
+  ReviewPersonDto,
   TimingEventDto,
+  UndoableEventDto,
   UnresolvedGroupDto,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
@@ -21,34 +23,6 @@ import { type LiveLogger, type ResolvedHeat, liveHeatFromResolved, resolveHeat }
  */
 
 type HeatStatus = ResolvedHeat['status'];
-
-/** Uma pessoa que pode receber correção ou vínculo na bateria (só para o painel; tem nome completo). */
-export interface ReviewPerson {
-  registrationId: string;
-  raceNumber: string;
-  fullName: string;
-  team: string | null;
-}
-
-/** Lançamento efetivo que o organizador pode desfazer na tela "Desfazer…". */
-export interface UndoableEventDto {
-  heatId: string;
-  id: string;
-  type: TimingEventDto['type'];
-  registrationId: string | null;
-  raceNumber: string | null;
-  at: number;
-  reason: string | null;
-}
-
-export interface CategoryDayDetailDto {
-  summary: CategoryDaySummaryDto;
-  heats: (LiveHeatDto & { people: ReviewPerson[] })[];
-  unresolved: UnresolvedGroupDto[];
-  day: LiveDayDto;
-  revisions: OfficialRevisionDto[];
-  events: UndoableEventDto[];
-}
 
 /** Tipos que o painel deixa desfazer: os que mudam o resultado de um piloto. */
 export const UNDOABLE_TYPES: readonly TimingEventDto['type'][] = ['LAP_PASS', 'PENALTY', 'DSQ', 'LINK'];
@@ -246,13 +220,13 @@ export async function listCategoryDays(db: PrismaClient, eventId: string, log?: 
 }
 
 /** Inscrições que podem receber correção ou vínculo: as já resolvidas na bateria e as demais das categorias dela. */
-async function reviewPeople(db: PrismaClient, r: ResolvedHeat): Promise<ReviewPerson[]> {
+async function reviewPeople(db: PrismaClient, r: ResolvedHeat): Promise<ReviewPersonDto[]> {
   const ecIds = r.categories.map((c) => c.eventCategoryId);
   const others = await db.registration.findMany({
     where: { eventCategoryId: { in: ecIds }, status: { not: 'CANCELED' }, id: { notIn: [...r.people.keys()] } },
     select: { id: true, raceNumber: true, team: true, pilot: { select: { name: true } } },
   });
-  const list: ReviewPerson[] = [
+  const list: ReviewPersonDto[] = [
     ...[...r.people].map(([registrationId, p]) => ({ registrationId, raceNumber: p.raceNumber, fullName: p.fullName, team: p.team })),
     ...others.map((o) => ({ registrationId: o.id, raceNumber: o.raceNumber, fullName: o.pilot.name, team: o.team })),
   ];

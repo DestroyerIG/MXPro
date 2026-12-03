@@ -1,13 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type {
-  CategoryDaySummaryDto,
-  LiveDayDto,
-  LiveHeatDto,
-  OfficialRevisionDto,
-  TimingEventDto,
-  UnresolvedGroupDto,
-} from '@mxpro/shared';
+import type { CategoryDayDetailDto, CategoryDaySummaryDto, OfficialRevisionDto } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 import { EVENTS_URL } from '../events/events-api';
 
@@ -18,35 +11,6 @@ export const officialFileUrl = (eventId: string, officialResultId: string, forma
 const heatActionUrl = (eventId: string, heatId: string, path: string) => `${EVENTS_URL}/${eventId}/heats/${heatId}/${path}`;
 
 export type OfficialFormat = 'pdf' | 'xlsx';
-
-/** Quem pode receber correção ou vínculo na bateria (espelha `ReviewPerson` da API). */
-export interface ReviewPerson {
-  registrationId: string;
-  raceNumber: string;
-  fullName: string;
-  team: string | null;
-}
-
-/** Lançamento que o organizador pode desfazer (espelha `UndoableEventDto` da API). */
-export interface UndoableEvent {
-  heatId: string;
-  id: string;
-  type: TimingEventDto['type'];
-  registrationId: string | null;
-  raceNumber: string | null;
-  at: number;
-  reason: string | null;
-}
-
-/** Resposta de `GET /api/events/:id/results/:eventCategoryId/:day` (a tela de revisão). */
-export interface CategoryDayDetail {
-  summary: CategoryDaySummaryDto;
-  heats: (LiveHeatDto & { people: ReviewPerson[] })[];
-  unresolved: UnresolvedGroupDto[];
-  day: LiveDayDto;
-  revisions: OfficialRevisionDto[];
-  events: UndoableEvent[];
-}
 
 export interface PenaltyBody {
   registrationId: string;
@@ -82,8 +46,8 @@ export class ResultsApi {
   list(eventId: string): Promise<CategoryDaySummaryDto[]> {
     return firstValueFrom(this.http.get<CategoryDaySummaryDto[]>(resultsUrl(eventId)));
   }
-  detail(eventId: string, eventCategoryId: string, day: string): Promise<CategoryDayDetail> {
-    return firstValueFrom(this.http.get<CategoryDayDetail>(categoryDayUrl(eventId, eventCategoryId, day)));
+  detail(eventId: string, eventCategoryId: string, day: string): Promise<CategoryDayDetailDto> {
+    return firstValueFrom(this.http.get<CategoryDayDetailDto>(categoryDayUrl(eventId, eventCategoryId, day)));
   }
 
   // ─── Correções e passagens não identificadas (todas devolvem os ids aceitos) ───
