@@ -11,7 +11,13 @@ import { LiveBoard } from './live-board/live-board';
  */
 export default [
   { path: '', pathMatch: 'full', canActivate: [redirectToCurrentEvent()], component: NoLiveEvent, title: 'Ao vivo | MXPro' },
-  { path: 'telao', canActivate: [redirectToCurrentEvent('telao')], component: NoLiveEvent, title: 'Telão ao vivo | MXPro' },
+  {
+    path: 'telao',
+    canActivate: [redirectToCurrentEvent('telao')],
+    component: NoLiveEvent,
+    data: { suffix: ['telao'] },
+    title: 'Telão ao vivo | MXPro',
+  },
   { path: ':eventId', component: EventPage, title: 'Ao vivo | MXPro' },
   { path: ':eventId/telao', component: LiveBoard, title: 'Telão ao vivo | MXPro' },
 ] satisfies Routes;

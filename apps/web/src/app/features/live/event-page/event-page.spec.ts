@@ -4,12 +4,13 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { CURRENT_RETRY_MS } from '../current-event';
 import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRowDto } from '@mxpro/shared';
 import { LIVE_API_URL } from '../live-api';
 import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import liveRoutes from '../live.routes';
 import { FakeEventSource, TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
-import { DAY_REFETCH_DEBOUNCE_MS, EventPage } from './event-page';
+import { DAY_REFETCH_DEBOUNCE_MS, DAY_RETRY_MS, EventPage } from './event-page';
 
 /** 05/12/2026 13:00 UTC = 10:00 em São Paulo. */
 const SCHEDULED_UTC = Date.UTC(2026, 11, 5, 13, 0);
@@ -65,6 +66,7 @@ class FakeFeed {
   readonly onAirHeatId = signal<string | null>(null);
   readonly stale = signal(false);
   readonly mode = signal<'sse' | 'polling'>('sse');
+  readonly officialChanged = signal<{ categoryId: string; day: string } | null>(null);
   readonly connect = vi.fn();
   readonly loadHeat = vi.fn(async (_heatId: string): Promise<void> => undefined);
   readonly loadDay = vi.fn(async (_categoryId: string, _day?: string) => DAY);
@@ -499,6 +501,135 @@ describe('EventPage (página pública ao vivo)', () => {
     expect(sse.el.querySelector('[data-testid="main-heat"]')?.textContent).toContain('Em prova');
   });
 
+  describe('resultado oficial', () => {
+    const PDF_URL = `${LIVE_API_URL}/events/${TEST_EVENT_ID}/official/mx2/2026-12-05.pdf`;
+    const OFFICIAL_DAY: LiveDayDto = { ...DAY, provisional: false, official: { revision: 1, officializedAt: 1 } };
+    const finishedEvent = (overrides: Partial<LiveEventDto> = {}) =>
+      liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })], ...overrides });
+    const dayBox = (el: HTMLElement) => el.querySelector('[data-testid="day-standings"]') as HTMLElement;
+    const pdfLink = (el: HTMLElement) =>
+      Array.from(dayBox(el).querySelectorAll('a')).find((a) => a.textContent?.includes('Baixar resultado oficial (PDF)'));
+
+    it('`official` da categoria e do dia em tela: busca a geral na hora; selo "Oficial · Revisão 1" e o link do PDF', async () => {
+      const { el, fixture } = await setup(finishedEvent(), [liveHeat('h1', 1, { finished: true })]);
+      await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+      await fixture.whenStable();
+      expect(dayBox(el).textContent).toContain('Provisório');
+      expect(pdfLink(el)).toBeUndefined();
+
+      feed.loadDay.mockResolvedValue(OFFICIAL_DAY);
+      const tick = await fakeClock(fixture);
+      try {
+        feed.officialChanged.set({ categoryId: 'mx2', day: '2026-12-05' });
+        await tick(0); // sem o agrupamento de 2 s
+        expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+      await fixture.whenStable();
+      expect(dayBox(el).textContent).toContain('Oficial · Revisão 1');
+      expect(dayBox(el).textContent).not.toContain('Provisório');
+      const link = pdfLink(el);
+      expect(link?.getAttribute('href')).toBe(PDF_URL);
+      expect(link?.hasAttribute('download')).toBe(true);
+
+      // Reaberto: novo `official`, agora a geral do dia volta sem revisão oficial.
+      feed.loadDay.mockResolvedValue({ ...DAY, provisional: false, official: null });
+      feed.officialChanged.set({ categoryId: 'mx2', day: '2026-12-05' });
+      await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(3));
+      await fixture.whenStable();
+      expect(dayBox(el).textContent).toContain('Provisório');
+      expect(dayBox(el).textContent).not.toContain('Oficial');
+      expect(pdfLink(el)).toBeUndefined();
+    });
+
+    it('`official` de outra categoria ou de outro dia não busca a geral de novo', async () => {
+      const { fixture } = await setup(finishedEvent(), [liveHeat('h1', 1, { finished: true })]);
+      await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+      feed.officialChanged.set({ categoryId: 'mx1', day: '2026-12-05' });
+      await fixture.whenStable();
+      feed.officialChanged.set({ categoryId: 'mx2', day: '2026-12-06' });
+      await fixture.whenStable();
+      expect(feed.loadDay).toHaveBeenCalledTimes(1);
+    });
+
+    it('a revisão oficial nova no resumo do evento (polling) também busca a geral na hora', async () => {
+      const { fixture } = await setup(finishedEvent(), [liveHeat('h1', 1, { finished: true })]);
+      await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+      const tick = await fakeClock(fixture);
+      try {
+        feed.event.set(finishedEvent({ officials: [{ categoryId: 'mx2', day: '2026-12-05', revision: 1 }] }));
+        await tick(0);
+        expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('bateria de categoria oficial mostra o selo da revisão no cabeçalho da tabela', async () => {
+      const dto = liveHeat('h1', 1, { finished: true });
+      dto.categories[0].official = { revision: 2 };
+      const { el } = await setup(
+        liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] }),
+        [dto],
+      );
+      expect(el.querySelector('[data-testid="main-heat"]')?.textContent).toContain('Oficial · Revisão 2');
+    });
+  });
+
+  it(`erro na geral do dia: avisa e tenta de novo em ${DAY_RETRY_MS / 1000} s`, async () => {
+    const { el, fixture } = await setup(
+      liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] }),
+      [liveHeat('h1', 1, { finished: true })],
+    );
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    // Uma passagem depois da bandeirada pede a geral de novo, e essa busca falha.
+    feed.loadDay.mockRejectedValueOnce(new Error('500'));
+    const tick = await fakeClock(fixture);
+    try {
+      feed.setHeats(liveHeat('h1', 2, { finished: true, rows: [{ ...liveRow('27', 1), laps: 9 }] }));
+      await tick(DAY_REFETCH_DEBOUNCE_MS);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não foi possível carregar a geral do dia.');
+      // A última geral que chegou continua na tela.
+      expect(el.querySelector('[data-testid="day-standings"]')?.textContent).toContain('Piloto 27');
+      await tick(DAY_RETRY_MS - 1);
+      expect(feed.loadDay).toHaveBeenCalledTimes(2);
+      await tick(1);
+      expect(feed.loadDay).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+    await fixture.whenStable();
+    expect(el.textContent).not.toContain('Não foi possível carregar a geral do dia.');
+  });
+
+  it('erro já na primeira busca da geral do dia também aparece', async () => {
+    feed = new FakeFeed();
+    feed.loadDay.mockRejectedValue(new Error('500'));
+    TestBed.overrideComponent(EventPage, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(EventPage);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    feed.event.set(liveEvent('h1', { heats: [summary('h1', { status: 'FINISHED', startedAt: 1 })] }));
+    feed.setHeats(liveHeat('h1', 1, { finished: true }));
+    await vi.waitFor(() => expect(feed.loadDay).toHaveBeenCalledTimes(1));
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não foi possível carregar a geral do dia.');
+  });
+
+  it('enquanto o evento carrega: "Carregando…", nunca "Aguarde a próxima bateria"', async () => {
+    feed = new FakeFeed();
+    TestBed.overrideComponent(EventPage, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(EventPage);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    await fixture.whenStable();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Carregando…');
+    expect(text).not.toContain('Aguarde a próxima bateria');
+    expect(text).not.toContain('Nenhuma bateria');
+  });
+
   it('avisa quando os dados podem estar desatualizados', async () => {
     const dto = liveHeat('h1', 1);
     dto.updatedAt = Date.UTC(2026, 11, 5, 13, 4, 5); // 10:04:05 em São Paulo
@@ -550,6 +681,34 @@ describe('Rotas do ao vivo', () => {
   it('/ao-vivo/telao leva ao telão do evento atual', async () => {
     const { url } = await open('/ao-vivo/telao', TEST_EVENT_ID);
     expect(url).toBe(`/ao-vivo/${TEST_EVENT_ID}/telao`);
+  });
+
+  it(`falha do /current: avisa que não conectou e tenta de novo em ${CURRENT_RETRY_MS / 1000} s`, async () => {
+    const harness = await RouterTestingHarness.create();
+    const http = TestBed.inject(HttpTestingController);
+    const navigation = harness.navigateByUrl('/ao-vivo/telao');
+    await settle();
+    // Relógio falso antes de a tela de aviso nascer: o timer da nova tentativa é agendado nele.
+    vi.useFakeTimers();
+    try {
+      http.expectOne(`${LIVE_API_URL}/current`).flush(null, { status: 500, statusText: 'Erro' });
+      await vi.advanceTimersByTimeAsync(0);
+      await navigation;
+      harness.fixture.detectChanges();
+      const root = harness.fixture.nativeElement as HTMLElement;
+      expect(root.textContent).toContain('Não foi possível conectar. Tentando de novo…');
+      expect(root.textContent).not.toContain('Nenhuma prova ao vivo agora');
+
+      await vi.advanceTimersByTimeAsync(CURRENT_RETRY_MS - 1);
+      http.expectNone(`${LIVE_API_URL}/current`);
+      await vi.advanceTimersByTimeAsync(1);
+      http.expectOne(`${LIVE_API_URL}/current`).flush({ eventId: TEST_EVENT_ID });
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe(`/ao-vivo/${TEST_EVENT_ID}/telao`);
   });
 
   it('sem evento publicado, avisa que não há prova ao vivo', async () => {

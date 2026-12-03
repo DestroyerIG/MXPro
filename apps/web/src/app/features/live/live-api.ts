@@ -8,6 +8,14 @@ export const LIVE_API_URL = '/api/public/live';
 
 const segment = encodeURIComponent;
 
+/**
+ * PDF do resultado oficial vigente da categoria (`categoryId` do catálogo) no dia (AAAA-MM-DD); 404 se não
+ * estiver oficial. Rota pública: a página usa num `<a href download>` comum, sem passar pelo HttpClient.
+ */
+export function officialPdfUrl(eventId: string, categoryId: string, day: string): string {
+  return `${LIVE_API_URL}/events/${segment(eventId)}/official/${segment(categoryId)}/${segment(day)}.pdf`;
+}
+
 /** Rotas públicas (sem login, só leitura) do resultado ao vivo (spec §5.3). */
 @Injectable({ providedIn: 'root' })
 export class LiveApi {

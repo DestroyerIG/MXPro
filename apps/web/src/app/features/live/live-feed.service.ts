@@ -3,7 +3,16 @@ import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto } from '
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { LiveApi } from './live-api';
 
-/** Quedas seguidas do SSE (sem nenhum `onopen` no meio) antes de passar para o polling. */
+/** Categoria e dia cujo resultado oficial mudou (mensagem `official` do stream). */
+export interface OfficialChange {
+  categoryId: string;
+  day: string;
+}
+
+/**
+ * Quedas seguidas do SSE (sem nenhum `onopen` nem mensagem no meio) antes de passar para o polling. Depois de um
+ * `event: error` do servidor, o `onopen` não zera a contagem: só uma mensagem.
+ */
 export const SSE_MAX_ERRORS = 3;
 /** Intervalo do polling de reserva. */
 export const POLL_MS = 3_000;
@@ -21,14 +30,14 @@ export const EVENT_REFRESH_MS = 60_000;
  * Fonte da classificação ao vivo (spec §5.4), usada pela página pública e pelo telão.
  *
  * **SSE (Server-Sent Events):** o `EventSource` do navegador mantém UMA resposta HTTP aberta e o servidor
- * empurra mensagens (`heat`, `on-air`) por ela. É só servidor → cliente, que é tudo o que o ao vivo precisa,
+ * empurra mensagens (`heat`, `on-air`, `official`) por ela. É só servidor → cliente, que é tudo o que o ao vivo precisa,
  * e o navegador já reconecta sozinho. Se ele cair 3 vezes seguidas (ou não existir), o feed passa a perguntar
  * por GET a cada 3 s e tenta o SSE de novo a cada 60 s.
  *
  * Mensagens perdidas (queda curta, API reiniciando, polling) se recuperam assim: a cada reconexão o feed relê
  * o evento e busca de novo as baterias guardadas que divergem do resumo; em SSE, o resumo é relido a cada 60 s
  * e quando o stream cita uma bateria que ele não conhece; em polling, cada ciclo busca também as baterias
- * guardadas que mudaram de status ou seguem em prova.
+ * guardadas cuja `version` no resumo passou a delas, que mudaram de status ou que seguem em prova.
  *
  * `@Injectable()` SEM `providedIn`: cada tela o coloca no próprio `providers`, então nasce com a tela e
  * morre com ela (o `DestroyRef` fecha a conexão e os timers). Um service de root ficaria com o stream aberto
@@ -51,6 +60,12 @@ export class LiveFeed {
   readonly onAirHeatId = this._onAirHeatId.asReadonly();
   private readonly _mode = signal<'sse' | 'polling'>('sse');
   readonly mode = this._mode.asReadonly();
+  /**
+   * Último aviso `official` do stream (oficializou ou reabriu uma categoria num dia; `categoryId` do catálogo).
+   * Um objeto novo a cada mensagem, então duas mensagens iguais seguidas também avisam a tela.
+   */
+  private readonly _officialChanged = signal<OfficialChange | null>(null);
+  readonly officialChanged = this._officialChanged.asReadonly();
 
   private readonly silent = signal(false);
   /** Offline ou mais de 45 s sem notícia do servidor: os dados na tela podem estar velhos. */
@@ -59,6 +74,11 @@ export class LiveFeed {
   private eventId: string | null = null;
   private source: EventSource | null = null;
   private errors = 0;
+  /**
+   * O servidor mandou `event: error` (a foto inicial falhou depois do 200). O navegador reabre sozinho e o
+   * `onopen` da reabertura não zera a contagem: só uma mensagem de verdade prova que o stream voltou a funcionar.
+   */
+  private serverFailed = false;
   /** O stream já disse qual bateria está no ar: o GET do evento (que pode vir de cache) não sobrescreve. */
   private onAirFromStream = false;
   private lastMessageAt = 0;
@@ -154,15 +174,19 @@ export class LiveFeed {
   }
 
   /**
-   * Baterias guardadas que o resumo diz estarem diferentes: status mudou, ou (com `includeRunning`) seguem em
-   * prova e podem ter mudado desde a última classificação recebida.
+   * Baterias guardadas que o resumo diz estarem diferentes: a `version` do resumo passou a da guardada (ex.: o
+   * painel corrigiu uma bateria encerrada), o status mudou, ou (com `includeRunning`) seguem em prova e podem
+   * ter mudado desde a última classificação recebida.
    */
   private staleHeats(summaries: readonly LiveHeatSummaryDto[], includeRunning: boolean): string[] {
     const stored = this._heats();
     return summaries
       .filter((s) => {
         const dto = stored.get(s.id);
-        return dto !== undefined && (dto.heat.status !== s.status || (includeRunning && s.status === 'IN_PROGRESS'));
+        return (
+          dto !== undefined &&
+          (s.version > dto.version || dto.heat.status !== s.status || (includeRunning && s.status === 'IN_PROGRESS'))
+        );
       })
       .map((s) => s.id);
   }
@@ -200,7 +224,7 @@ export class LiveFeed {
     const es = new EventSource(this.api.streamUrl(id));
     this.source = es;
     es.onopen = () => {
-      this.errors = 0;
+      if (!this.serverFailed) this.errors = 0;
       this.touch();
       // Reconexão (o navegador reabriu sozinho) ou volta do polling: o que mudou no intervalo pode ter se perdido.
       const afterGap = this.opened || this._mode() === 'polling';
@@ -209,9 +233,12 @@ export class LiveFeed {
       this._mode.set('sse');
       if (afterGap) void this.resync(true);
     };
-    es.onerror = () => {
+    es.onerror = (e) => {
       // Já em polling, esta era a nova tentativa de SSE: desiste e espera a próxima (60 s).
       if (this._mode() === 'polling') return this.closeSource();
+      // `event: error` do servidor chega aqui também: uma mensagem SSE chamada "error" dispara o evento
+      // "error" do EventSource, mas como `MessageEvent` (com `data`). Uma queda de rede é um `Event` comum.
+      if (e instanceof MessageEvent) this.serverFailed = true;
       this.errors++;
       // CLOSED = o navegador não vai reconectar sozinho (ex.: 503 LIVE_BUSY, servidor lotado).
       if (this.errors >= SSE_MAX_ERRORS || es.readyState === EventSource.CLOSED) {
@@ -220,27 +247,43 @@ export class LiveFeed {
       }
     };
     // Ping: só avisa que a conexão está viva (zera o contador do `stale`); não traz dados.
-    es.addEventListener('ping', () => this.touch());
+    es.addEventListener('ping', () => this.received());
     es.addEventListener('heat', (e) => {
-      this.touch();
+      this.received();
       const dto = JSON.parse((e as MessageEvent<string>).data) as LiveHeatDto;
       this.mergeHeat(dto);
       this.ensureKnown(dto.heat.id);
     });
     es.addEventListener('on-air', (e) => {
-      this.touch();
+      this.received();
       const { heatId } = JSON.parse((e as MessageEvent<string>).data) as { heatId: string | null };
       this.onAirFromStream = true;
       this._onAirHeatId.set(heatId);
       this._event.update((ev) => (ev ? { ...ev, onAirHeatId: heatId } : ev));
       this.ensureKnown(heatId);
     });
+    // Oficializou ou reabriu: o resumo do evento (revisões vigentes) mudou. As baterias afetadas chegam
+    // pelo próprio stream (`heat`); a geral do dia é a tela que busca, ao ver o aviso.
+    es.addEventListener('official', (e) => {
+      this.received();
+      const change = JSON.parse((e as MessageEvent<string>).data) as OfficialChange;
+      this._officialChanged.set({ categoryId: change.categoryId, day: change.day });
+      if (this.eventId !== null) void this.loadEvent(this.eventId);
+    });
+  }
+
+  /** Chegou uma mensagem do stream: a conexão está viva e funcionando. */
+  private received(): void {
+    this.touch();
+    this.errors = 0;
+    this.serverFailed = false;
   }
 
   private startPolling(): void {
     this.stopPolling();
     this._mode.set('polling');
     this.errors = 0;
+    this.serverFailed = false;
     void this.poll();
     this.pollTimer = setInterval(() => void this.poll(), POLL_MS);
     this.retryTimer = setInterval(() => this.openStream(), SSE_RETRY_MS);
@@ -300,5 +343,6 @@ export class LiveFeed {
     this.staleTimer = this.refreshTimer = undefined;
     this.eventId = null;
     this.errors = 0;
+    this.serverFailed = false;
   }
 }

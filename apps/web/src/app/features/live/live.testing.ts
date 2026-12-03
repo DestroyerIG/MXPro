@@ -37,6 +37,15 @@ export class FakeEventSource {
     this.readyState = closed ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
     this.onerror?.(new Event('error'));
   }
+  /**
+   * `event: error` mandado pelo servidor. No navegador, uma mensagem SSE com esse nome dispara um evento
+   * "error" (um `MessageEvent`, com `data`), então chega ao `onerror` como uma queda; a conexão segue aberta.
+   */
+  serverError(data: unknown): void {
+    const e = new MessageEvent('error', { data: JSON.stringify(data) });
+    this.onerror?.(e);
+    for (const fn of this.listeners.get('error') ?? []) fn(e);
+  }
   emit(type: string, data: unknown): void {
     for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data) }));
   }
