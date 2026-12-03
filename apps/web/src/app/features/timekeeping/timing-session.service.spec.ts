@@ -138,7 +138,10 @@ describe('TimingSession', () => {
     const { session } = await startedSetup();
     const lap = (await session.recordLap(regId('27')))!;
     expect((await session.undoLast())?.id).toBe(lap.id);
-    expect(session.events().at(-1)).toMatchObject({ type: 'UNDO', payload: { undoneEventId: lap.id } });
+    // Volta e UNDO podem cair no mesmo ms; a ordem entre eles é por UUID (aleatória), então busca pelo tipo.
+    const undos = session.events().filter((e) => e.type === 'UNDO');
+    expect(undos).toHaveLength(1);
+    expect(undos[0]).toMatchObject({ type: 'UNDO', payload: { undoneEventId: lap.id } });
     expect(session.events().some((e) => e.id === lap.id)).toBe(true);
   });
 
