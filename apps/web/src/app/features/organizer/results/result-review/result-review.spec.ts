@@ -315,4 +315,52 @@ describe('ResultReview (/painel/resultados/:eventId/:eventCategoryId/:day)', () 
     expect(download).toHaveBeenNthCalledWith(1, EVENT.id, 'rev-1', 'pdf');
     expect(download).toHaveBeenNthCalledWith(2, EVENT.id, 'rev-2', 'xlsx');
   });
+
+  it('bateria mista: penalidade na tabela da MX2 vai para o #7 da MX2, mesmo com o #7 da MX1 na mesma bateria', async () => {
+    const MX1_CAT = '019a8f00-0000-7000-8000-0000000001a0';
+    const MX2_CAT = '019a8f00-0000-7000-8000-0000000001a2';
+    const MX1_7 = '019a8f00-0000-7000-8000-0000000007a0'; // vem antes na ordem da API (mesmo nº, id menor)
+    const MX2_7 = '019a8f00-0000-7000-8000-0000000007a1';
+    const base = detailDto({ categoryId: MX2_CAT, categoryName: 'MX2', unresolvedCount: 0 }, { unresolved: [], events: [] });
+    const heat = base.heats[0]!;
+    const dns = { position: null, raceNumber: '7', displayName: 'Piloto 7', team: null, laps: 0, bestLapMs: null, lastLapMs: null, totalTimeMs: null, gap: null, status: 'DNS' as const, penaltyMs: 0 };
+    const mixed: CategoryDayDetailDto = {
+      ...base,
+      heats: [
+        {
+          ...heat,
+          categories: [
+            { ...heat.categories[0]!, categoryId: MX1_CAT, categoryName: 'MX1', rows: [{ ...dns, position: 1, laps: 3, status: 'CLASSIFIED' as const }] },
+            { ...heat.categories[0]!, categoryId: MX2_CAT, categoryName: 'MX2', rows: [dns] },
+          ],
+          people: [
+            { registrationId: MX1_7, raceNumber: '7', fullName: 'Diego Souza', team: null, categoryId: MX1_CAT },
+            { registrationId: MX2_7, raceNumber: '7', fullName: 'Paulo Lima', team: null, categoryId: MX2_CAT },
+          ],
+        },
+      ],
+    };
+    await setup(mixed);
+    const table = el.querySelector('[data-heat="' + HEAT_ID + '"]')!;
+    expect(text(table)).toContain('Paulo Lima');
+    expect(text(table)).not.toContain('Diego Souza');
+    button('Penalidade 7')!.click();
+    await stable();
+    await type(openDialog().querySelector<HTMLInputElement>('input[type=text]')!, '10');
+    await type(reasonField(), 'Largada queimada');
+    submitButton().click();
+    await stable();
+    const req = await accept(heatUrl('corrections/penalty'));
+    expect(req.request.body).toEqual({ registrationId: MX2_7, penaltyMs: 10_000, reason: 'Largada queimada' });
+  });
+
+  it('linha sem inscrição da categoria: sem ações (nunca cai no nº sozinho)', async () => {
+    const base = detailDto({ unresolvedCount: 0 }, { unresolved: [] });
+    const heat = base.heats[0]!;
+    const otherCategory = heat.people.map((p) => (p.raceNumber === '27' ? { ...p, categoryId: 'outra-categoria' } : p));
+    await setup({ ...base, heats: [{ ...heat, people: otherCategory }] });
+    expect(button('Penalidade 27')).toBeUndefined();
+    expect(button('Desclassificar 27')).toBeUndefined();
+    expect(button('Penalidade 14')).toBeDefined();
+  });
 });

@@ -222,13 +222,21 @@ export async function listCategoryDays(db: PrismaClient, eventId: string, log?: 
 /** Inscrições que podem receber correção ou vínculo: as já resolvidas na bateria e as demais das categorias dela. */
 async function reviewPeople(db: PrismaClient, r: ResolvedHeat): Promise<ReviewPersonDto[]> {
   const ecIds = r.categories.map((c) => c.eventCategoryId);
+  // O front acha a inscrição de cada linha por (categoria do catálogo, nº): numa bateria mista o nº se repete.
+  const catalogOf = new Map(r.categories.map((c) => [c.eventCategoryId, c.categoryId]));
   const others = await db.registration.findMany({
     where: { eventCategoryId: { in: ecIds }, status: { not: 'CANCELED' }, id: { notIn: [...r.people.keys()] } },
-    select: { id: true, raceNumber: true, team: true, pilot: { select: { name: true } } },
+    select: { id: true, raceNumber: true, team: true, eventCategoryId: true, pilot: { select: { name: true } } },
   });
   const list: ReviewPersonDto[] = [
-    ...[...r.people].map(([registrationId, p]) => ({ registrationId, raceNumber: p.raceNumber, fullName: p.fullName, team: p.team })),
-    ...others.map((o) => ({ registrationId: o.id, raceNumber: o.raceNumber, fullName: o.pilot.name, team: o.team })),
+    ...[...r.people].map(([registrationId, p]) => ({
+      registrationId,
+      raceNumber: p.raceNumber,
+      fullName: p.fullName,
+      team: p.team,
+      categoryId: catalogOf.get(p.eventCategoryId)!,
+    })),
+    ...others.map((o) => ({ registrationId: o.id, raceNumber: o.raceNumber, fullName: o.pilot.name, team: o.team, categoryId: catalogOf.get(o.eventCategoryId)! })),
   ];
   return list.sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }) || a.registrationId.localeCompare(b.registrationId));
 }

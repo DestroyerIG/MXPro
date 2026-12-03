@@ -109,11 +109,11 @@ export class ResultReview {
   protected readonly heats = computed(() => {
     const d = this.data();
     if (!d) return [];
-    const mine = new Set(d.events.map((e) => e.registrationId));
+    const categoryId = d.summary.categoryId;
     return d.heats.map((h) => {
-      const category = h.categories.find((c) => c.categoryId === d.summary.categoryId) ?? null;
+      const category = h.categories.find((c) => c.categoryId === categoryId) ?? null;
       const rows: ReviewRow[] = (category?.rows ?? []).map((row) => {
-        const person = personFor(h, row.raceNumber, mine);
+        const person = personFor(h, categoryId, row.raceNumber);
         const events = person ? d.events.filter((e) => e.heatId === h.heat.id && e.registrationId === person.registrationId) : [];
         return { row, person, events };
       });
@@ -316,10 +316,10 @@ function normalize(text: string): string {
 }
 
 /**
- * A inscrição de uma linha. O ao vivo só traz o nº; numa bateria mista o mesmo nº pode existir em
- * duas categorias, então, havendo empate, fica a que tem lançamentos desta categoria.
+ * A inscrição de uma linha. O ao vivo só traz o nº, e numa bateria mista o mesmo nº pode existir em duas
+ * categorias; o par (categoria do catálogo, nº) é único. Sem par, nulo: a linha fica sem ações, para a
+ * correção nunca ir para o piloto de outra categoria.
  */
-function personFor(heat: ReviewHeat, raceNumber: string, mine: Set<string | null>): ReviewPersonDto | null {
-  const candidates = heat.people.filter((p) => p.raceNumber === raceNumber);
-  return candidates.find((p) => mine.has(p.registrationId)) ?? candidates[0] ?? null;
+function personFor(heat: ReviewHeat, categoryId: string, raceNumber: string): ReviewPersonDto | null {
+  return heat.people.find((p) => p.categoryId === categoryId && p.raceNumber === raceNumber) ?? null;
 }

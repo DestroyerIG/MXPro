@@ -106,6 +106,11 @@ export interface ReviewPersonDto {
   raceNumber: string;
   fullName: string;
   team: string | null;
+  /**
+   * Categoria do catálogo (o mesmo `categoryId` de `LiveCategoryDto`). Numa bateria mista o mesmo nº pode
+   * existir em duas categorias: a linha da tabela acha a inscrição pelo par (categoria, nº), que é único.
+   */
+  categoryId: string;
 }
 
 /** Lançamento efetivo que o organizador pode desfazer na tela "Desfazer…". */

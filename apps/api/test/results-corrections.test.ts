@@ -304,9 +304,9 @@ describe('categoria no dia', () => {
     expect(d.heats[0].heat).toMatchObject({ id: s.heat.id, status: 'FINISHED' });
     expect(d.heats[0].people).toEqual(
       expect.arrayContaining([
-        { registrationId: s.a.id, raceNumber: '14', fullName: 'Ricardo Martins', team: null },
+        { registrationId: s.a.id, raceNumber: '14', fullName: 'Ricardo Martins', team: null, categoryId: s.mx2.cat.id },
         // C não está no grid, mas é uma inscrição da categoria: pode receber um vínculo.
-        { registrationId: s.c.id, raceNumber: '33', fullName: 'Carla Dias', team: null },
+        { registrationId: s.c.id, raceNumber: '33', fullName: 'Carla Dias', team: null, categoryId: s.mx2.cat.id },
       ]),
     );
     expect(d.heats[0].people.some((p: { registrationId: string }) => p.registrationId === s.d.id)).toBe(false);

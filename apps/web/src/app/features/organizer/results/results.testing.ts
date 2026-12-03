@@ -81,9 +81,9 @@ export function detailDto(summary: Partial<CategoryDaySummaryDto> = {}, patch: P
         updatedAt: T0 + 1_000_000,
         version: 9,
         people: [
-          { registrationId: REG_14, raceNumber: '14', fullName: 'Ricardo Martins da Silva', team: 'Equipe Alfa' },
-          { registrationId: REG_27, raceNumber: '27', fullName: 'Rafael Menezes', team: null },
-          { registrationId: REG_33, raceNumber: '33', fullName: 'Bruno Costa', team: null },
+          { registrationId: REG_14, raceNumber: '14', fullName: 'Ricardo Martins da Silva', team: 'Equipe Alfa', categoryId: s.categoryId },
+          { registrationId: REG_27, raceNumber: '27', fullName: 'Rafael Menezes', team: null, categoryId: s.categoryId },
+          { registrationId: REG_33, raceNumber: '33', fullName: 'Bruno Costa', team: null, categoryId: s.categoryId },
         ],
       },
     ],
