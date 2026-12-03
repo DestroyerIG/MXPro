@@ -255,8 +255,8 @@
                 </td>
                 <td>
                   <span class="flex justify-end gap-2">
-                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF da revisão ' + rev.revision" (click)="download(rev, 'pdf')">PDF</button>
-                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha da revisão ' + rev.revision" (click)="download(rev, 'xlsx')">
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF da revisão ' + rev.revision" [disabled]="downloading()" (click)="download(rev, 'pdf')">PDF</button>
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha da revisão ' + rev.revision" [disabled]="downloading()" (click)="download(rev, 'xlsx')">
                       Planilha
                     </button>
                   </span>
@@ -291,7 +291,8 @@
   @switch (action()?.kind) {
     @case ('penalty') {
       <ui-form-field label="Penalidade" required hint="Em segundos (10) ou minutos (1:05)." [error]="penaltyError()">
-        <input uiControl type="text" inputmode="numeric" autocomplete="off" [formField]="penaltyForm.time" />
+        <!-- Sem inputmode="numeric": o teclado numérico do iOS não tem ":" e o formato m:ss ficaria impossível. -->
+        <input uiControl type="text" autocomplete="off" [formField]="penaltyForm.time" />
       </ui-form-field>
     }
     @case ('dsq') {

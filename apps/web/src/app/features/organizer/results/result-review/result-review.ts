@@ -1,4 +1,4 @@
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormField as SignalFormField, form, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
@@ -13,7 +13,7 @@ import {
   type UndoableEventDto,
   type UnresolvedGroupDto,
 } from '@mxpro/shared';
-import { apiErrorCode, toApiProblem } from '../../../../core/http/api-problem';
+import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatEventClock, formatEventDayTime } from '../../../../shared/format/date-time';
 import { plural } from '../../../../shared/format/plural';
 import { formatGap, formatPenalty, msToDisplay } from '../../../../shared/format/race-time';
@@ -24,6 +24,7 @@ import { Control, FormField } from '../../../../shared/ui/form-field/form-field'
 import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { Table } from '../../../../shared/ui/table/table';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
+import { positionText } from '../../../live/live.model';
 import { EVENTS_URL } from '../../events/events-api';
 import { stateBadge } from '../category-day-state';
 import { ReasonDialog } from '../reason-dialog/reason-dialog';
@@ -147,9 +148,10 @@ export class ResultReview {
   protected when(ms: number): string {
     return formatEventDayTime(ms, this.timeZone());
   }
+  /** Igual à página pública e ao PDF: pontos de quem foi classificado; DSQ/NC/DNS no lugar dos outros. */
   protected dayCell(cell: LiveDayRowDto['heats'][number]): string {
     if (!cell) return '-';
-    return cell.status === 'DSQ' ? 'DSQ' : String(cell.points);
+    return cell.status === 'CLASSIFIED' ? String(cell.points) : positionText({ position: cell.position, status: cell.status });
   }
   protected eventLabel(e: UndoableEventDto): string {
     return `${EVENT_LABEL[e.type] ?? e.type} • ${this.clock(e.at)}${e.reason ? ` • ${e.reason}` : ''}`;
@@ -276,8 +278,9 @@ export class ResultReview {
       return { value };
     } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
-      // Alguém vinculou/descartou ou lançou algo enquanto a tela estava aberta: mostra o estado atual.
-      if (apiErrorCode(err) === 'UNRESOLVED_PASSES') this.detail.reload();
+      // 409 = o estado mudou enquanto a tela estava aberta (oficializada ou reaberta em outra aba, passagem
+      // nova não identificada…): recarrega para mostrar o estado atual e os botões certos.
+      if (err instanceof HttpErrorResponse && err.status === 409) this.detail.reload();
       return null;
     } finally {
       this.pending.set(null);
@@ -300,10 +303,19 @@ export class ResultReview {
     this.reopenDialog()?.open();
   }
 
-  protected download(revision: OfficialRevisionDto, format: OfficialFormat): void {
-    this.api.downloadOfficial(this.eventId(), revision.id, format).catch((err: unknown) => {
+  /** Download em andamento: enquanto houver um, PDF e Planilha ficam desabilitados (sem baixar duas vezes). */
+  protected readonly downloading = signal(false);
+
+  protected async download(revision: OfficialRevisionDto, format: OfficialFormat): Promise<void> {
+    if (this.downloading()) return;
+    this.downloading.set(true);
+    try {
+      await this.api.downloadOfficial(this.eventId(), revision.id, format);
+    } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
-    });
+    } finally {
+      this.downloading.set(false);
+    }
   }
 }
 

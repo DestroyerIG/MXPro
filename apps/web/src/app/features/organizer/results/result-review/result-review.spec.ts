@@ -144,6 +144,8 @@ describe('ResultReview (/painel/resultados/:eventId/:eventCategoryId/:day)', () 
     button('Penalidade 14')!.click();
     await stable();
     const time = openDialog().querySelector<HTMLInputElement>('input[type=text]')!;
+    // O teclado numérico do iOS não tem ":"; o campo precisa aceitar m:ss.
+    expect(time.getAttribute('inputmode')).toBeNull();
     await type(time, '1,5');
     await type(reasonField(), 'Corte de pista');
     expect(text(openDialog())).toContain('Use segundos (10) ou minutos (1:05).');
@@ -299,6 +301,27 @@ describe('ResultReview (/painel/resultados/:eventId/:eventCategoryId/:day)', () 
     await stable();
     expect(toasts()).toContainEqual(expect.objectContaining({ message, tone: 'danger' }));
     expect(submitButton().disabled).toBe(false); // pode tentar de novo ou cancelar
+    // Oficializada em outra aba: a tela recarrega e as correções ficam desabilitadas.
+    const official = revisionDto();
+    http.expectOne(DETAIL_URL).flush(detailDto({ state: 'OFFICIAL', unresolvedCount: 0, current: official }, { unresolved: [], revisions: [official] }));
+    await stable();
+    expect(button('Desclassificar 14')!.disabled).toBe(true);
+  });
+
+  it('geral do dia: pontos de quem foi classificado; DSQ, NC e DNS no lugar dos outros (igual ao público)', async () => {
+    const base = detailDto();
+    const cell = (status: 'DSQ' | 'NOT_CLASSIFIED' | 'DNS') => [{ heatId: HEAT_ID, status, position: null, points: 0 }];
+    const extra = [
+      { position: null, raceNumber: '31', displayName: 'Carlos Lima', team: null, totalPoints: 0, heats: cell('DSQ') },
+      { position: null, raceNumber: '32', displayName: 'Diego Souza', team: null, totalPoints: 0, heats: cell('NOT_CLASSIFIED') },
+      { position: null, raceNumber: '33', displayName: 'Eduardo Reis', team: null, totalPoints: 0, heats: cell('DNS') },
+    ];
+    await setup({ ...base, day: { ...base.day, rows: [...base.day.rows, ...extra] } });
+    const dayRows = [...el.querySelectorAll('[data-section="day"] tbody tr')];
+    const cellOf = (raceNumber: string) => [...dayRows.find((tr) => text(tr).includes(raceNumber === '31' ? 'Carlos' : raceNumber === '32' ? 'Diego' : 'Eduardo'))!.querySelectorAll('td.num')].map(text);
+    expect(cellOf('31')).toContain('DSQ');
+    expect(cellOf('32')).toContain('NC');
+    expect(cellOf('33')).toContain('DNS');
   });
 
   it('histórico de revisões mostra quem, quando, o motivo da reabertura e baixa PDF e planilha', async () => {
@@ -311,9 +334,28 @@ describe('ResultReview (/painel/resultados/:eventId/:eventCategoryId/:day)', () 
     expect(text(history)).toContain('13/03 17:00'); // 20:00 UTC no fuso do evento
     const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockResolvedValue(undefined);
     button('Baixar o PDF da revisão 1', history)!.click();
+    await stable();
     button('Baixar a planilha da revisão 2', history)!.click();
+    await stable();
     expect(download).toHaveBeenNthCalledWith(1, EVENT.id, 'rev-1', 'pdf');
     expect(download).toHaveBeenNthCalledWith(2, EVENT.id, 'rev-2', 'xlsx');
+  });
+
+  it('download em andamento: PDF e Planilha desabilitados e um segundo clique não baixa de novo', async () => {
+    const rev = revisionDto({ id: 'rev-1' });
+    await setup(detailDto({ state: 'OFFICIAL', unresolvedCount: 0, current: rev }, { unresolved: [], revisions: [rev] }));
+    const history = el.querySelector('[data-section="history"]')!;
+    let finish!: () => void;
+    const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    button('Baixar o PDF da revisão 1', history)!.click();
+    button('Baixar o PDF da revisão 1', history)!.click(); // antes da tela atualizar
+    await stable();
+    expect(button('Baixar o PDF da revisão 1', history)!.disabled).toBe(true);
+    expect(button('Baixar a planilha da revisão 1', history)!.disabled).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
+    finish();
+    await stable();
+    expect(button('Baixar o PDF da revisão 1', history)!.disabled).toBe(false);
   });
 
   it('bateria mista: penalidade na tabela da MX2 vai para o #7 da MX2, mesmo com o #7 da MX1 na mesma bateria', async () => {
