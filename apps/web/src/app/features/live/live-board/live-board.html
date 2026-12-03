@@ -25,7 +25,9 @@
   }
 
   <main class="mt-[1.5vh] min-h-0 flex-1">
-    @if (waitingNextHeat()) {
+    @if (loading()) {
+      <p class="grid h-full place-items-center text-[3vh] text-live-muted">Carregando…</p>
+    } @else if (waitingNextHeat()) {
       <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguarde a próxima bateria</p>
     } @else if (unavailable()) {
       <p class="grid h-full place-items-center text-[3vh] text-live-muted">Classificação indisponível nesta categoria.</p>

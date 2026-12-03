@@ -334,6 +334,35 @@ describe('LiveBoard (telão)', () => {
     expect(sponsorFooter()!.textContent).toContain('Patrocinador 1');
   });
 
+  it('enquanto o GET do evento não volta: "Carregando…", não "Aguarde a próxima bateria"; depois, sem bateria no ar, "Aguarde…"', async () => {
+    feed = new FakeFeed();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(LiveBoard);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    fixture.detectChanges();
+    const main = () => (fixture.nativeElement as HTMLElement).querySelector('main')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(main()).toBe('Carregando…');
+
+    // O evento chegou, sem bateria no ar.
+    feed.event.set(liveEvent(null));
+    fixture.detectChanges();
+    expect(main()).toBe('Aguarde a próxima bateria');
+  });
+
+  it('com `?bateria` fixada, enquanto nem o evento nem a bateria chegaram: "Carregando…"', async () => {
+    feed = new FakeFeed();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(LiveBoard);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    fixture.componentRef.setInput('bateria', 'h1');
+    fixture.detectChanges();
+    const main = () => (fixture.nativeElement as HTMLElement).querySelector('main')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(main()).toBe('Carregando…');
+    await fixture.whenStable();
+  });
+
   it('sem bateria no ar: "Aguarde a próxima bateria"', async () => {
     const { el, title } = await setup(liveEvent(null), []);
     expect(title()).toBe('AO VIVO');

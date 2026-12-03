@@ -64,11 +64,17 @@ export class LiveBoard {
     if (pinned && (!event || event.heats.some((h) => h.id === pinned) || this.feed.heats().has(pinned))) return pinned;
     return this.feed.onAirHeatId();
   });
-  protected readonly waitingNextHeat = computed(() => this.heatId() === null);
   private readonly dto = computed(() => {
     const id = this.heatId();
     return id === null ? null : (this.feed.heats().get(id) ?? null);
   });
+  /**
+   * O GET do evento ainda não voltou (nem a classificação da bateria fixada): sem o evento, "nenhuma bateria
+   * no ar" ainda não é verdade. Se o GET falhar ou o evento não existir, o feed segue tentando e o telão segue
+   * em "Carregando…", como a página pública.
+   */
+  protected readonly loading = computed(() => this.feed.event() === null && this.dto() === null);
+  protected readonly waitingNextHeat = computed(() => this.heatId() === null);
   /** Nome da bateria: do stream e, enquanto a classificação não chega, do resumo do evento. */
   private readonly heatName = computed(() => {
     const id = this.heatId();

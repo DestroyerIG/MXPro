@@ -618,16 +618,19 @@ describe('EventPage (página pública ao vivo)', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não foi possível carregar a geral do dia.');
   });
 
-  it('enquanto o evento carrega: "Carregando…", nunca "Aguarde a próxima bateria"', async () => {
+  it('enquanto o evento carrega, o conteúdo é só "Carregando…" (nenhum aviso de bateria)', async () => {
     feed = new FakeFeed();
     TestBed.overrideComponent(EventPage, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
     const fixture = TestBed.createComponent(EventPage);
     fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
     await fixture.whenStable();
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Carregando…');
-    expect(text).not.toContain('Aguarde a próxima bateria');
-    expect(text).not.toContain('Nenhuma bateria');
+    const main = () => (fixture.nativeElement as HTMLElement).querySelector('main')?.textContent?.replace(/\s+/g, ' ').trim();
+    // Igualdade exata: qualquer outro texto (ex.: "Aguarde a próxima bateria") no lugar ou junto falha.
+    expect(main()).toBe('Carregando…');
+
+    feed.event.set(liveEvent(null));
+    await fixture.whenStable();
+    expect(main()).not.toContain('Carregando…');
   });
 
   it('avisa quando os dados podem estar desatualizados', async () => {
