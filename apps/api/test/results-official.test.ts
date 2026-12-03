@@ -2,6 +2,7 @@ import type { PrismaClient } from '@mxpro/db';
 import { MOTOCROSS_TEMPLATE, type TimingEventInput } from '@mxpro/rules-engine';
 import type { CategoryDaySummaryDto, LiveDayDto, LiveEventDto, LiveHeatDto, OfficialSnapshot } from '@mxpro/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildOfficialPdfDoc } from '../src/results/official-pdf.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Oficializar e reabrir a categoria no dia (fase 6b, spec §5.4 e §5.5): revisões, corte, aviso e ao vivo com o oficial. Banco real. */
@@ -173,6 +174,28 @@ describe('oficializar', () => {
     expect(await publicDay(s)).toEqual({ ...before, provisional: false, official: { revision: 1, officializedAt: now.getTime() } });
     expect((await publicEvent(s)).officials).toEqual([{ categoryId: s.mx2.cat.id, day: DAY, revision: 1 }]);
     expect(await summaryOf(s)).toMatchObject({ state: 'OFFICIAL', current: { revision: 1 }, lateEventCount: 0, heatsChanged: false });
+  });
+
+  it('penalidade e DSQ lançadas pela pista sem motivo entram nas correções com "Registrada na pista" (e no PDF)', async () => {
+    const s = await setup();
+    await runHeat(s, { finish: false });
+    // O tablet manda só `{ penaltyMs }` (penalidade padrão) e o DSQ sem payload.
+    await put(s, s.heat.id, 'PENALTY', T0 + 182_000, s.b.id, { penaltyMs: 10_000 });
+    await put(s, s.heat.id, 'DSQ', T0 + 183_000, s.a.id, { reason: '   ' });
+    await put(s, s.heat.id, 'FINISH_FLAG', T0 + 185_000, null);
+
+    const res = await officialize(s);
+    expect(res.statusCode).toBe(201);
+    const snap = (await db.officialResult.findUniqueOrThrow({ where: { id: res.json().id } })).snapshot as unknown as OfficialSnapshot;
+    expect(snap.corrections).toEqual([
+      { heatId: s.heat.id, heatName: 'Bateria 1', raceNumber: '22', fullName: 'Bruno Costa', kind: 'PENALTY', penaltyMs: 10_000, reason: 'Registrada na pista', at: T0 + 182_000 },
+      { heatId: s.heat.id, heatName: 'Bateria 1', raceNumber: '14', fullName: 'Ricardo Martins', kind: 'DSQ', penaltyMs: null, reason: 'Registrada na pista', at: T0 + 183_000 },
+    ]);
+    const pdf = JSON.stringify(
+      buildOfficialPdfDoc(snap, { revision: 1, officializedAt: now.getTime(), reopened: false, supersededBy: null }, { brandName: 'MXPro', primaryColor: '#E8590C', logo: null, nameMode: 'FULL_NAME' }),
+    );
+    expect(pdf).toContain('Registrada na pista');
+    expect(pdf).toContain('+10 s');
   });
 
   it('duas chamadas ao mesmo tempo: uma 201, uma 409 e uma só linha no banco', async () => {

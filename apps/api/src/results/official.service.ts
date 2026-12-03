@@ -57,6 +57,9 @@ async function dayHeats(db: PrismaClient, eventId: string, eventCategoryId: stri
   return heats;
 }
 
+/** Motivo mostrado para a penalidade ou o DSQ que a pista lançou sem motivo. */
+const TRACK_REASON = 'Registrada na pista';
+
 /**
  * Correções com motivo que valem nas baterias do snapshot: penalidade, DSQ, vínculo e desfazer de pilotos
  * desta categoria; o desfazer de passagem não identificada vira `DISCARD` (vale para todas as categorias
@@ -89,7 +92,10 @@ async function corrections(db: PrismaClient, heats: ResolvedHeat[], eventCategor
     );
     const base = { heatId: h.heat.id, heatName: h.heat.name };
     for (const e of candidates) {
-      const reason = e.payload?.reason;
+      const given = e.payload?.reason?.trim() || null;
+      // A pista lança penalidade (a padrão, "+10 s") e DSQ sem motivo; no documento oficial elas aparecem com
+      // um texto padrão, senão o total do piloto mudaria sem explicação. Vincular e desfazer sempre têm motivo.
+      const reason = given ?? (e.type === 'PENALTY' || e.type === 'DSQ' ? TRACK_REASON : null);
       if (!reason) continue;
       const at = e.deviceTimestamp;
       if (e.type === 'PENALTY' || e.type === 'DSQ' || e.type === 'LINK') {
