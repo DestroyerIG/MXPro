@@ -111,6 +111,34 @@ async function audit(ctx: CorrectionContext, action: string, entityId: string, r
   await ctx.db.auditLog.create({ data: { entityType: 'timing_event', entityId, action, reason, before: before ?? undefined, after: after ?? undefined, userId: ctx.userId } });
 }
 
+interface AuditEntry {
+  action: string;
+  reason: string;
+  before: object | null;
+  /** O "depois": em geral relê a bateria, por isso roda só depois do commit. */
+  after: () => Promise<object | null>;
+}
+
+/**
+ * Passos depois do commit do evento: o "depois" e a auditoria. O evento gravado já é a fonte da verdade (autor,
+ * horário e motivo), então uma falha aqui não pode virar 500: o organizador tentaria de novo e gravaria OUTRA
+ * correção. Se falhar, a auditoria é gravada sem o "depois" (`{ auditError: true }`); se nem isso der, fica no log.
+ */
+async function afterCommit(ctx: CorrectionContext, accepted: string[], entry: AuditEntry): Promise<string[]> {
+  const entityId = accepted[0]!;
+  try {
+    await audit(ctx, entry.action, entityId, entry.reason, entry.before, await entry.after());
+  } catch (err) {
+    ctx.log?.error({ err, heatId: ctx.heatId, accepted }, 'resultados: falha ao auditar a correção; gravando sem o resultado depois');
+    try {
+      await audit(ctx, entry.action, entityId, entry.reason, entry.before, { auditError: true });
+    } catch (fallbackErr) {
+      ctx.log?.error({ err: fallbackErr, heatId: ctx.heatId, accepted }, 'resultados: correção gravada sem auditoria');
+    }
+  }
+  return accepted;
+}
+
 /** Penalidade ou desclassificação de um piloto da bateria. */
 async function pilotCorrection(ctx: CorrectionContext, registrationId: string, reason: string, event: NewEvent, action: string): Promise<string[]> {
   const resolved = await loadHeat(ctx);
@@ -118,9 +146,7 @@ async function pilotCorrection(ctx: CorrectionContext, registrationId: string, r
   await assertNotOfficial(ctx, resolved, [ecId]);
   const before = snapshot(resolved, registrationId);
   const accepted = await ingest(ctx, [event]);
-  const after = snapshot(await loadHeat(ctx), registrationId);
-  await audit(ctx, action, accepted[0]!, reason, before, after);
-  return accepted;
+  return afterCommit(ctx, accepted, { action, reason, before, after: async () => snapshot(await loadHeat(ctx), registrationId) });
 }
 
 export async function addPenalty(ctx: CorrectionContext, body: unknown): Promise<string[]> {
@@ -149,9 +175,12 @@ export async function undoEvent(ctx: CorrectionContext, body: unknown): Promise<
 
   const before = pilot ? snapshot(resolved, pilot) : null;
   const accepted = await ingest(ctx, [{ type: 'UNDO', registrationId: null, payload: { undoneEventId: eventId, reason } }]);
-  const after = pilot ? snapshot(await loadHeat(ctx), pilot) : null;
-  await audit(ctx, 'correction.undo', accepted[0]!, reason, { ...before, undoneEventId: eventId, type: target.type }, after);
-  return accepted;
+  return afterCommit(ctx, accepted, {
+    action: 'correction.undo',
+    reason,
+    before: { ...before, undoneEventId: eventId, type: target.type },
+    after: async () => (pilot ? snapshot(await loadHeat(ctx), pilot) : null),
+  });
 }
 
 /** Categoria de uma inscrição que já tem lançamento na bateria (pelo mapa resolvido ou, se faltar, pelo banco). */
@@ -183,9 +212,12 @@ export async function linkUnidentified(ctx: CorrectionContext, body: unknown): P
 
   const before = snapshot(resolved, registrationId);
   const accepted = await ingest(ctx, [{ type: 'LINK', registrationId, payload: { linkedEventIds: group.eventIds, reason } }]);
-  const after = snapshot(await loadHeat(ctx), registrationId);
-  await audit(ctx, 'unidentified.link', accepted[0]!, reason, { ...before, raceNumber }, { ...after, linkedEventIds: group.eventIds });
-  return accepted;
+  return afterCommit(ctx, accepted, {
+    action: 'unidentified.link',
+    reason,
+    before: { ...before, raceNumber },
+    after: async () => ({ ...snapshot(await loadHeat(ctx), registrationId), linkedEventIds: group.eventIds }),
+  });
 }
 
 /**
@@ -199,6 +231,10 @@ export async function discardUnidentified(ctx: CorrectionContext, body: unknown)
     ctx,
     group.eventIds.map((undoneEventId) => ({ type: 'UNDO', registrationId: null, payload: { undoneEventId, reason } })),
   );
-  await audit(ctx, 'unidentified.discard', accepted[0]!, reason, { raceNumber, eventIds: group.eventIds }, { undoEventIds: accepted });
-  return accepted;
+  return afterCommit(ctx, accepted, {
+    action: 'unidentified.discard',
+    reason,
+    before: { raceNumber, eventIds: group.eventIds },
+    after: async () => ({ undoEventIds: accepted }),
+  });
 }

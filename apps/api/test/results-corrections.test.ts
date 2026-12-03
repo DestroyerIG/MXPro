@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
 import { MOTOCROSS_TEMPLATE, type TimingEventInput } from '@mxpro/rules-engine';
 import type { CategoryDaySummaryDto, LiveHeatDto } from '@mxpro/shared';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Resultados do organizador (fase 6b, spec §5.1, §5.2, §5.3 e §5.7): categoria no dia, correções, vínculo e descarte. Banco real. */
@@ -198,6 +198,57 @@ describe('correções do organizador', () => {
         const res = await as(method as 'GET' | 'POST', url, body);
         expect(res.statusCode, `${role} ${method} ${url}`).toBe(403);
       }
+    }
+    expect(await db.timingEvent.count({ where: { deviceId: 'painel' } })).toBe(0);
+  });
+
+  it('auditoria falha depois do commit: 201, um só evento, auditoria sem o "depois" e o ao vivo avisado', async () => {
+    const s = await setup();
+    await runHeat(s);
+    const notify = vi.spyOn(app.live, 'notifyHeatChanged');
+    const create = vi.spyOn(app.db.auditLog, 'create').mockRejectedValueOnce(new Error('conexão perdida'));
+    try {
+      const res = await org('POST', `${base(s)}/corrections/penalty`, { registrationId: s.a.id, penaltyMs: 10_000, reason: REASON });
+      expect(res.statusCode).toBe(201);
+      const { accepted } = res.json() as { accepted: string[] };
+      expect(await db.timingEvent.count({ where: { deviceId: 'painel' } })).toBe(1);
+      expect(notify).toHaveBeenCalledWith(s.heat.id);
+      const log = await db.auditLog.findFirstOrThrow({ where: { action: 'correction.penalty' } });
+      expect(log).toMatchObject({ entityId: accepted[0], reason: REASON, after: { auditError: true } });
+      expect(log.before).toMatchObject({ penaltyMs: 0 });
+    } finally {
+      create.mockRestore();
+      notify.mockRestore();
+    }
+  });
+
+  it('auditoria e a tentativa sem o "depois" falham: ainda 201 com um só evento e o ao vivo avisado', async () => {
+    const s = await setup();
+    await runHeat(s);
+    const notify = vi.spyOn(app.live, 'notifyHeatChanged');
+    const create = vi.spyOn(app.db.auditLog, 'create').mockRejectedValue(new Error('conexão perdida'));
+    try {
+      const res = await org('POST', `${base(s)}/corrections/dsq`, { registrationId: s.a.id, reason: REASON });
+      expect(res.statusCode).toBe(201);
+      expect(await db.timingEvent.count({ where: { deviceId: 'painel' } })).toBe(1);
+      expect(notify).toHaveBeenCalledWith(s.heat.id);
+    } finally {
+      create.mockRestore();
+      notify.mockRestore();
+    }
+    expect(await db.auditLog.count({ where: { action: 'correction.dsq' } })).toBe(0);
+  });
+
+  it('erro na correção (422): o ao vivo também é avisado, sem gravar nada', async () => {
+    const s = await setup();
+    await runHeat(s);
+    const notify = vi.spyOn(app.live, 'notifyHeatChanged');
+    try {
+      const res = await org('POST', `${base(s)}/corrections/penalty`, { registrationId: s.a.id, penaltyMs: 10_000, reason: '' });
+      expect(res.statusCode).toBe(422);
+      expect(notify).toHaveBeenCalledWith(s.heat.id);
+    } finally {
+      notify.mockRestore();
     }
     expect(await db.timingEvent.count({ where: { deviceId: 'painel' } })).toBe(0);
   });

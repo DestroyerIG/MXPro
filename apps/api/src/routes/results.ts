@@ -86,10 +86,14 @@ export async function resultsRoutes(app: FastifyInstance): Promise<void> {
         clock: app.now,
         log: request.log,
       };
-      const accepted = await action(ctx, request.body);
-      // Mesmo caminho da pista: o ao vivo (público e telão) recalcula a bateria.
-      app.live.notifyHeatChanged(ctx.heatId);
-      return reply.status(201).send({ accepted });
+      try {
+        const accepted = await action(ctx, request.body);
+        return reply.status(201).send({ accepted });
+      } finally {
+        // Mesmo caminho da pista: o ao vivo (público e telão) recalcula a bateria. Fica no `finally` porque um
+        // erro depois do commit não pode deixar o ao vivo velho; avisar sem mudança só custa um recálculo.
+        app.live.notifyHeatChanged(ctx.heatId);
+      }
     });
   }
 }
