@@ -91,6 +91,8 @@ describe('segurança', () => {
     const ok = await app.inject({ method: 'GET', url: '/api/health', headers: { origin: TEST_ORIGIN } });
     expect(ok.headers['access-control-allow-origin']).toBe(TEST_ORIGIN);
     expect(ok.headers['access-control-allow-credentials']).toBe('true');
+    // O painel lê o nome do arquivo oficial (PDF/planilha) no content-disposition.
+    expect(ok.headers['access-control-expose-headers']).toBe('content-disposition');
 
     const evil = await app.inject({ method: 'GET', url: '/api/health', headers: { origin: 'https://site-malicioso.com' } });
     expect(evil.headers['access-control-allow-origin']).toBeUndefined();

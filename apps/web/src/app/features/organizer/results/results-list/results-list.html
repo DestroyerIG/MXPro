@@ -63,8 +63,8 @@
                 <span class="flex justify-end gap-2">
                   <a uiButton size="sm" [routerLink]="['/painel/resultados', selectedId(), r.eventCategoryId, r.day]" [attr.aria-label]="'Revisar ' + r.categoryName">Revisar</a>
                   @if (r.state === 'OFFICIAL' && r.current) {
-                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF de ' + r.categoryName" (click)="download(r, 'pdf')">PDF</button>
-                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha de ' + r.categoryName" (click)="download(r, 'xlsx')">Planilha</button>
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar o PDF de ' + r.categoryName" [disabled]="downloading()" (click)="download(r, 'pdf')">PDF</button>
+                    <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Baixar a planilha de ' + r.categoryName" [disabled]="downloading()" (click)="download(r, 'xlsx')">Planilha</button>
                     <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Reabrir ' + r.categoryName" (click)="openReopen(r)">Reabrir</button>
                   }
                 </span>

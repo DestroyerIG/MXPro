@@ -76,14 +76,20 @@ export class ResultsList {
     return `${e.name} (${formatDateRange(e.startDate, e.endDate)})${e.status === 'PUBLISHED' ? '' : ` - ${EVENT_STATUS[e.status].label}`}`;
   }
 
+  /** Download em andamento: enquanto houver um, os botões PDF e Planilha ficam desabilitados (sem baixar duas vezes). */
+  protected readonly downloading = signal(false);
+
   protected async download(row: CategoryDaySummaryDto, format: OfficialFormat): Promise<void> {
     const id = this.selectedId();
-    if (!id || !row.current) return;
+    if (!id || !row.current || this.downloading()) return;
     this.error.set(null);
+    this.downloading.set(true);
     try {
       await this.api.downloadOfficial(id, row.current.id, format);
     } catch (err) {
       this.error.set(toApiProblem(err).message);
+    } finally {
+      this.downloading.set(false);
     }
   }
 

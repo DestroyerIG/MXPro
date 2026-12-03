@@ -98,12 +98,30 @@ describe('ResultsList (/painel/resultados)', () => {
   });
 
   it('PDF baixa a revisão atual em pdf e Planilha em xlsx', async () => {
-    await setup();
+    const fixture = await setup();
     const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockResolvedValue(undefined);
     control(rowOf('Feminino'), 'PDF')!.click();
+    await fixture.whenStable();
     control(rowOf('Feminino'), 'Planilha')!.click();
+    await fixture.whenStable();
     expect(download).toHaveBeenNthCalledWith(1, EVENT.id, 'rev-2', 'pdf');
     expect(download).toHaveBeenNthCalledWith(2, EVENT.id, 'rev-2', 'xlsx');
+  });
+
+  it('download em andamento: PDF e Planilha desabilitados e um segundo clique não baixa de novo', async () => {
+    await setup();
+    let finish!: () => void;
+    const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    control(rowOf('Feminino'), 'PDF')!.click();
+    control(rowOf('Feminino'), 'Planilha')!.click(); // antes da tela atualizar
+    TestBed.tick();
+    expect((control(rowOf('Feminino'), 'PDF') as HTMLButtonElement).disabled).toBe(true);
+    expect((control(rowOf('Feminino'), 'Planilha') as HTMLButtonElement).disabled).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
+    finish();
+    await settle();
+    TestBed.tick();
+    expect((control(rowOf('Feminino'), 'PDF') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('abas trocam o dia', async () => {

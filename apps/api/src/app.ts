@@ -88,6 +88,9 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
   await app.register(cors, {
     origin: config.corsOrigins,
     credentials: true, // o login usa cookie httpOnly
+    // O painel lê o nome do PDF/planilha oficial no `content-disposition`; com front e API em domínios
+    // diferentes, o navegador só mostra esse header ao JS se ele estiver listado aqui.
+    exposedHeaders: ['content-disposition'],
   });
   // Limite de requisições: desligado por padrão, ligado rota a rota (ex.: login).
   await app.register(rateLimit, {

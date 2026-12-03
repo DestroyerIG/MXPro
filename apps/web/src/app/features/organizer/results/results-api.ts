@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, type HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { CategoryDayDetailDto, CategoryDaySummaryDto, OfficialRevisionDto } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
@@ -82,20 +82,63 @@ export class ResultsApi {
    * Baixa o PDF ou a planilha de uma revisão. Um `<a href>` simples não serve: a rota exige o cookie de
    * sessão e o interceptor do app, e o download aberto pelo navegador perderia o tratamento de erro.
    * Por isso pedimos o arquivo pelo HttpClient como `Blob`, criamos uma URL temporária (`createObjectURL`)
-   * e clicamos num `<a download>` invisível; a URL é liberada logo depois para não vazar memória.
+   * e clicamos num `<a download>` invisível.
+   * `observe: 'response'` devolve a resposta inteira (não só o corpo), para lermos o nome do arquivo no
+   * `content-disposition`: cada categoria, dia e revisão sai com um nome diferente.
    */
   async downloadOfficial(eventId: string, officialResultId: string, format: OfficialFormat): Promise<void> {
-    const blob = await firstValueFrom(this.http.get(officialFileUrl(eventId, officialResultId, format), { responseType: 'blob' }));
-    const url = URL.createObjectURL(blob);
+    let res: HttpResponse<Blob>;
     try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `resultado-oficial.${format}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } finally {
-      URL.revokeObjectURL(url);
+      res = await firstValueFrom(this.http.get(officialFileUrl(eventId, officialResultId, format), { responseType: 'blob', observe: 'response' }));
+    } catch (err) {
+      throw await withJsonErrorBody(err);
     }
+    const url = URL.createObjectURL(res.body ?? new Blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileNameFromDisposition(res.headers.get('content-disposition')) ?? `resultado-oficial.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Liberar a URL na hora cancela o download em alguns navegadores: espera o clique ser processado.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+/**
+ * Nome do arquivo no `content-disposition`: `filename*=UTF-8''…` (com acento, codificado) vence
+ * `filename="…"`. Fica só o nome (sem pastas); nulo se não houver um nome utilizável.
+ */
+export function fileNameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const encoded = /filename\*\s*=\s*UTF-8''([^;\s]+)/i.exec(header)?.[1];
+  if (encoded) {
+    try {
+      const name = baseName(decodeURIComponent(encoded.replace(/^"|"$/g, '')));
+      if (name) return name;
+    } catch {
+      // Codificação inválida: tenta o `filename` simples.
+    }
+  }
+  const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(header);
+  return baseName((plain?.[1] ?? plain?.[2] ?? '').trim());
+}
+
+function baseName(name: string): string | null {
+  const last = name.split(/[\\/]/).pop()?.trim() ?? '';
+  return last && last !== '.' && last !== '..' ? last : null;
+}
+
+/**
+ * Com `responseType: 'blob'`, o corpo de um erro também chega como `Blob`, e o `toApiProblem` não acharia a
+ * mensagem da API. Lemos o texto e, se for o JSON `{ code, message }`, devolvemos o erro com o corpo já lido.
+ */
+async function withJsonErrorBody(err: unknown): Promise<unknown> {
+  if (!(err instanceof HttpErrorResponse) || !(err.error instanceof Blob)) return err;
+  try {
+    const body: unknown = JSON.parse(await err.error.text());
+    return new HttpErrorResponse({ error: body, headers: err.headers, status: err.status, statusText: err.statusText, url: err.url ?? undefined });
+  } catch {
+    return err;
   }
 }
