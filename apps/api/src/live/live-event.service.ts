@@ -13,7 +13,13 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
  * Página do evento ao vivo (spec §5.2): categorias, baterias (sem as canceladas), dias, patrocinadores e a
  * bateria "no ar". Só lê. Devolve null para evento inexistente ou não público.
  */
-export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: Date): Promise<LiveEventDto | null> {
+export async function computeLiveEvent(
+  db: PrismaClient,
+  eventId: string,
+  _now: Date,
+  /** Versão atual de cada bateria (a do hub); 0 = nunca calculada. O cliente em polling compara para saber o que rebuscar. */
+  versionOf: (heatId: string) => number = () => 0,
+): Promise<LiveEventDto | null> {
   const event = await db.event.findFirst({
     where: { id: eventId, status: { in: [...PUBLIC_EVENT_STATUSES] } },
     include: {
@@ -52,7 +58,7 @@ export async function computeLiveEvent(db: PrismaClient, eventId: string, _now: 
       startedAt,
       day: base === null ? null : eventDayKey(base, event.timeZone),
       categoryIds: h.categories.map((c) => c.eventCategory.categoryId),
-      version: 0, // a Task 7 preenche
+      version: versionOf(h.id),
     };
     return { dto, flagAt: flags.length ? Math.max(...flags) : null };
   });

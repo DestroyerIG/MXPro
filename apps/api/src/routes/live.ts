@@ -18,11 +18,11 @@ function validDay(value: string): boolean {
 }
 
 /**
- * Rotas públicas do ao vivo (spec §5.3): só GET, sem login, só leitura. O rate limit é folgado (300/min por IP)
+ * Rotas públicas do ao vivo (spec §5.3): só GET, sem login, só leitura. O rate limit é folgado (padrão 300/min por IP, `PUBLIC_RATE_LIMIT_PER_MIN`)
  * porque muita gente na pista sai pelo mesmo IP; o cache do barramento (`app.live`) absorve o resto.
  */
-export async function liveRoutes(app: FastifyInstance): Promise<void> {
-  const opts = { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } };
+export async function liveRoutes(app: FastifyInstance, options: { publicRateLimitPerMin: number }): Promise<void> {
+  const opts = { config: { rateLimit: { max: options.publicRateLimitPerMin, timeWindow: '1 minute' } } };
   const cache = (reply: { header: (k: string, v: string) => unknown }) => reply.header('cache-control', 'public, max-age=2');
 
   app.get('/public/live/current', opts, async (_request, reply) => {

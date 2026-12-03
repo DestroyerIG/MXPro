@@ -108,7 +108,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(paymentRoutes);
       await api.register(registrationRoutes);
       await api.register(timekeepingRoutes);
-      await api.register(liveRoutes);
+      await api.register(liveRoutes, { publicRateLimitPerMin: config.publicRateLimitPerMin });
       await api.register(resultsRoutes);
     },
     { prefix: '/api' },

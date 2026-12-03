@@ -98,7 +98,7 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
 
   const getEvent = (eventId: string) =>
     eventCache.get(eventId, async () => {
-      const dto = await computeLiveEvent(db, eventId, now());
+      const dto = await computeLiveEvent(db, eventId, now(), (id) => versions.get(id) ?? 0);
       // Referência para detectar a troca de bateria no ar (comparada em `recompute`).
       if (dto && !onAir.has(eventId)) onAir.set(eventId, dto.onAirHeatId);
       return dto;
@@ -163,6 +163,13 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
 
   function notifyHeatChanged(heatId: string): void {
     try {
+      // Sobe a versão JÁ, não só no recálculo (que pode nem acontecer sem ninguém assistindo): quem faz polling do
+      // resumo do evento vê a bateria mudar, mesmo uma bateria FINISHED corrigida pelo painel. O resumo em cache
+      // (TTL de 2 s) também sai, para não esconder a versão nova.
+      if (!closed) {
+        versions.set(heatId, Math.max((versions.get(heatId) ?? 0) + 1, now().getTime()));
+        eventCache.clear();
+      }
       if (closed || timers.has(heatId)) return; // já agendado: a mesma rodada cobre este lote
       if (running.has(heatId)) {
         dirty.add(heatId);

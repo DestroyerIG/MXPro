@@ -448,4 +448,17 @@ describe('streamLiveEvent: assina antes da foto', () => {
     expect(onAirs).toEqual(['on-air {"heatId":"h2"}']);
     c.raw.emit('close');
   });
+
+  it('foto inicial que falha depois do 200: escreve event: error SNAPSHOT_FAILED e fecha', async () => {
+    const { hub } = fakeHub({
+      getHeat: async () => {
+        throw new Error('banco fora');
+      },
+    });
+    const c = fakeConnection();
+    (c.request as unknown as { log: object }).log = { error: () => undefined };
+    await streamLiveEvent(hub, 'ev', c.request, c.reply);
+    expect(c.events()).toEqual(['error {"code":"SNAPSHOT_FAILED"}']);
+    expect(c.raw.writableEnded).toBe(true);
+  });
 });

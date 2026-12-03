@@ -263,4 +263,28 @@ describe('rotas públicas do ao vivo', () => {
     expect(await current()).toBe(running.id);
     expect(past.id).not.toBe(running.id);
   });
+  it('a version da bateria no resumo do evento sobe depois de uma correção numa bateria FINISHED', async () => {
+    const s = await setup();
+    const h1 = await s.heat('Bateria 1');
+    await s.run(h1.id, s.v1.id, T0, s.a, s.b);
+    const versionOf = async () => (await get(`/api/public/live/events/${s.ev.id}`)).json().heats.find((h: { id: string }) => h.id === h1.id).version;
+    const before = await versionOf();
+    expect((await get(`/api/public/live/heats/${h1.id}`)).json().version).toBeGreaterThan(0);
+
+    const res = await org('POST', `/api/events/${s.ev.id}/heats/${h1.id}/corrections/penalty`, {
+      registrationId: s.a.id,
+      penaltyMs: 10_000,
+      reason: 'Corte de pista na curva 3',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(await versionOf()).toBeGreaterThan(before);
+  });
+
+  it('PUBLIC_RATE_LIMIT_PER_MIN=2: o 3º GET público no minuto dá 429', async () => {
+    await app.close();
+    app = await integrationApp(db, { PUBLIC_RATE_LIMIT_PER_MIN: '2' }, { now: () => now, liveOptions: { cacheTtlMs: 0 } });
+    expect((await get('/api/public/live/current')).statusCode).toBe(200);
+    expect((await get('/api/public/live/current')).statusCode).toBe(200);
+    expect((await get('/api/public/live/current')).statusCode).toBe(429);
+  });
 });

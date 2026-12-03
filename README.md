@@ -342,7 +342,7 @@ reiniciar.
 
 Todo erro da API segue o formato `{ code, message, details? }`, com mensagens em português.
 
-As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP (o stream não tem limite por IP, só o
+As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP, ajustável por `PUBLIC_RATE_LIMIT_PER_MIN` (inteiro ≥ 1; vale também para o PDF oficial; o stream não tem limite por IP, só o
 teto global). Atrás de proxy reverso, ligue `TRUST_PROXY=true` para o rate limit ver o IP real; o proxy precisa
 deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)).
 
