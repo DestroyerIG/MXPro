@@ -5,7 +5,9 @@ import ExcelJS from 'exceljs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type PdfBranding, type PdfRevision, buildOfficialPdfDoc, renderPdf } from '../src/results/official-pdf.ts';
 import { buildOfficialXlsx } from '../src/results/official-xlsx.ts';
-import { FileCache, fetchLogo, officialFileName, officialPdfBuffer } from '../src/results/official-files.ts';
+import { FileCache, fetchLogo, officialFile, officialFileName, officialPdfBuffer } from '../src/results/official-files.ts';
+import { formatGap as webFormatGap, formatPenalty as webFormatPenalty, msToDisplay as webMsToDisplay } from '../../web/src/app/shared/format/race-time.ts';
+import { formatPenalty, gapText, msToDisplay } from '../src/results/official-format.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** PDF e planilha do resultado oficial (fase 6b, spec §5.6): layout, LGPD, logo e rotas. */
@@ -13,6 +15,7 @@ import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-help
 // ─── Snapshot fixo ──────────────────────────────────────────────────────────────────────────────
 
 const REASON = 'corte de pista na curva 4';
+const UNDO_REASON = 'toque duplicado do cronometrista';
 
 function heatRows(): OfficialRow[] {
   return [
@@ -87,6 +90,7 @@ function snapshotWith(heatCount: number): OfficialSnapshot {
     { heatId: 'h1', heatName: 'Bateria 1', raceNumber: '22', fullName: 'Bruno Costa', kind: 'PENALTY', penaltyMs: 10_000, reason: REASON, at: Date.parse('2026-12-14T13:25:00Z') },
     { heatId: 'h1', heatName: 'Bateria 1', raceNumber: '31', fullName: 'Carlos Lima', kind: 'DSQ', penaltyMs: null, reason: 'Ultrapassagem sob bandeira amarela', at: Date.parse('2026-12-14T13:26:00Z') },
     { heatId: 'h1', heatName: 'Bateria 1', raceNumber: '99', fullName: null, kind: 'DISCARD', penaltyMs: null, reason: 'Moto de apoio', at: Date.parse('2026-12-14T13:27:00Z') },
+    { heatId: 'h1', heatName: 'Bateria 1', raceNumber: '14', fullName: 'João Ávila', kind: 'UNDO', penaltyMs: null, reason: UNDO_REASON, at: Date.parse('2026-12-14T13:28:00Z') },
   ];
   return {
     schemaVersion: 1,
@@ -128,6 +132,14 @@ describe('buildOfficialPdfDoc', () => {
     expect(text).toContain('DSQ');
     expect(text).toContain(REASON);
     expect(text).toContain('+10 s');
+    expect(text).toContain('Ultrapassagem sob bandeira amarela');
+    expect(text).toContain('Moto de apoio');
+  });
+
+  it('o PDF público só lista penalidade, DSQ e descarte: o motivo de um UNDO fica de fora', () => {
+    const text = textOf(buildOfficialPdfDoc(snapshotWith(1), REV, BRAND));
+    expect(text).not.toContain(UNDO_REASON);
+    expect(text).not.toContain('Lançamento desfeito');
   });
 
   it('João Ávila sai com os acentos e o PDF não leva a moto', () => {
@@ -237,6 +249,27 @@ describe('fetchLogo', () => {
   });
 });
 
+// ─── Mesma formatação da tela ───────────────────────────────────────────────────────────────────
+
+describe('formatação igual à do front (race-time.ts)', () => {
+  it('tempo m:ss.mmm', () => {
+    for (const ms of [0, 5_007, 45_000, 72_431, 62_431, 599_999, 735_120, 3_661_000]) expect(msToDisplay(ms)).toBe(webMsToDisplay(ms));
+    expect(msToDisplay(72_431)).toBe('1:12.431');
+    expect(msToDisplay(5_007)).toBe('0:05.007');
+    expect(msToDisplay(3_600_000 + 61_000)).toBe('61:01.000');
+  });
+
+  it('diferença para o líder e penalidade', () => {
+    expect(gapText({ type: 'LEADER' })).toBe(webFormatGap({ kind: 'leader' }));
+    for (const ms of [450, 2_830, 2_899, 59_999, 75_250]) expect(gapText({ type: 'TIME', ms })).toBe(webFormatGap({ kind: 'time', ms }));
+    for (const laps of [1, 3]) expect(gapText({ type: 'LAPS', laps })).toBe(webFormatGap({ kind: 'laps', laps }));
+    expect(gapText({ type: 'TIME', ms: 2_899 })).toBe('+2.8');
+    expect(gapText({ type: 'TIME', ms: 75_250 })).toBe('+1:15.2');
+    expect(gapText({ type: 'LAPS', laps: 1 })).toBe('+1 volta');
+    for (const ms of [10_000, 2_500, 30_000]) expect(formatPenalty(ms)).toBe(webFormatPenalty(ms));
+  });
+});
+
 // ─── Nome do arquivo e cache ────────────────────────────────────────────────────────────────────
 
 describe('officialFileName e FileCache', () => {
@@ -291,6 +324,8 @@ describe('buildOfficialXlsx', () => {
     const pen = wb.getWorksheet('Penalidades')!;
     expect(rowValues(pen, 1)).toEqual(['Bateria', 'Nº', 'Piloto', 'Tipo', 'Penalidade (ms)', 'Penalidade', 'Motivo', 'Registrado em']);
     expect(rowValues(pen, 2)).toEqual(['Bateria 1', '22', 'Bruno Costa', 'Penalidade', 10_000, '+10 s', REASON, '14/12/2026 10:25']);
+    // A planilha (só do organizador) mantém todas as correções, inclusive o desfazer.
+    expect(rowValues(pen, 5)).toEqual(expect.arrayContaining(['Lançamento desfeito', UNDO_REASON]));
 
     for (const ws of wb.worksheets) {
       const header = rowValues(ws, 1).join('|');
@@ -399,6 +434,39 @@ describe('rotas', () => {
     const secretary = await actingAs(app, db, 'SECRETARY');
     expect((await secretary('GET', `/api/events/${s.ev.id}/official-results/${s.official.id}.xlsx`)).statusCode).toBe(403);
     expect((await secretary('GET', `/api/events/${s.ev.id}/official-results/${s.official.id}.pdf`)).statusCode).toBe(403);
+  });
+
+  it('pública: evento em rascunho → 404 EVENT_NOT_FOUND', async () => {
+    const s = await setup();
+    await db.event.update({ where: { id: s.ev.id }, data: { status: 'DRAFT' } });
+    const res = await publicPdf(s);
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ code: 'EVENT_NOT_FOUND', message: 'Evento não encontrado.' });
+  });
+
+  it('logo fora do ar: pedidos simultâneos geram uma vez, o PDF fica no cache e a falha é lembrada', async () => {
+    const s = await setup();
+    await db.settings.create({ data: { id: 1, brandName: 'Moto Clube Serra', primaryColor: '#E8590C', logoUrl: `https://logo.test/${s.official.id}.png` } });
+    const fetcher = vi.fn(async () => response('fora do ar', 'text/html', 503));
+    const render = vi.fn(renderPdf);
+    const get = () => officialFile(db, s.ev.id, s.official.id, 'pdf', { fetcher, render });
+
+    const [a, b] = await Promise.all([get(), get()]);
+    expect(a.body.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(b.body).toBe(a.body);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
+
+    // Segundo pedido depois da falha: sai do cache, sem logo nem nova geração.
+    expect((await get()).body).toBe(a.body);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
+
+    // Reabrir muda a marca d'água (nova geração), mas o logo que falhou não é buscado de novo.
+    await reopen(s);
+    expect((await get()).body).not.toBe(a.body);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('organizador: revisão de outro evento → 404 OFFICIAL_NOT_FOUND', async () => {

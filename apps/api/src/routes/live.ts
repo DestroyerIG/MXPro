@@ -71,6 +71,8 @@ export async function liveRoutes(app: FastifyInstance): Promise<void> {
     const catId = categoryId(request.params);
     const { day } = request.params as { day: string };
     if (!validDay(day)) throw new AppError(400, 'INVALID_DAY', 'Dia inválido. Use o formato AAAA-MM-DD.');
+    // Mesma regra das rotas vizinhas: evento em rascunho ou cancelado não existe para o público.
+    if (!(await app.live.getEvent(evId))) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
     const id = await currentOfficialResultId(app.db, evId, catId, day);
     const file = await officialFile(app.db, evId, id, 'pdf', { log: request.log });
     return reply

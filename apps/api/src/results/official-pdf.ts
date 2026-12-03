@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { type OfficialSnapshot, type PublicNameDisplay, publicDisplayName } from '@mxpro/shared';
+import { type OfficialCorrectionKind, type OfficialSnapshot, type PublicNameDisplay, publicDisplayName } from '@mxpro/shared';
 import pdfmake from 'pdfmake';
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces.js';
 import { CORRECTION_LABEL, dateTimeText, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
@@ -31,6 +31,7 @@ export interface PdfBranding {
 /** Paisagem quando a geral do dia tiver mais de 5 baterias (colunas B1…Bn não cabem em retrato). */
 const LANDSCAPE_AFTER_HEATS = 5;
 const MUTED = '#555555';
+const PUBLIC_CORRECTIONS = new Set<OfficialCorrectionKind>(['PENALTY', 'DSQ', 'DISCARD']);
 
 const th = (text: string, alignment: 'left' | 'right' = 'left'): TableCell => ({ text, style: 'th', alignment });
 const num = (text: string): TableCell => ({ text, alignment: 'right' });
@@ -135,10 +136,13 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
     ],
   };
 
+  // O PDF é público: só penalidades, desclassificações e descartes (spec §5.4/§5.6). Desfazer e vincular são
+  // notas internas do organizador e ficam só na planilha.
+  const published = corrections.filter((c) => PUBLIC_CORRECTIONS.has(c.kind));
   const correctionsSection: Content = {
     stack: [
       { text: 'Penalidades e desclassificações', style: 'h2' },
-      corrections.length === 0
+      published.length === 0
         ? { text: 'Nenhuma penalidade ou correção registrada.', color: MUTED }
         : {
             table: {
@@ -147,7 +151,7 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
               widths: ['auto', 'auto', 'auto', 'auto', 'auto', '*'],
               body: [
                 [th('BATERIA'), th('Nº'), th('PILOTO'), th('TIPO'), th('PENALIDADE', 'right'), th('MOTIVO')],
-                ...corrections.map((c): TableCell[] => [
+                ...published.map((c): TableCell[] => [
                   c.heatName,
                   { text: c.raceNumber, bold: true },
                   c.fullName === null ? 'Não identificado' : name(c.fullName),

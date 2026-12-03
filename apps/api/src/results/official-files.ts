@@ -20,6 +20,8 @@ export const CONTENT_TYPE: Record<OfficialFileFormat, string> = {
 const LOGO_TIMEOUT_MS = 3_000;
 const LOGO_MAX_BYTES = 1024 * 1024;
 const CACHE_ENTRIES = 50;
+/** Logo que falhou não é buscado de novo por 5 min (o PDF sai com o nome da marca nesse meio-tempo). */
+const LOGO_FAILURE_TTL_MS = 5 * 60_000;
 
 const OFFICIAL_NOT_FOUND = () => new AppError(404, 'OFFICIAL_NOT_FOUND', 'Resultado oficial não encontrado.');
 
@@ -118,16 +120,48 @@ export function officialFileName(snapshot: OfficialSnapshot, revision: number, e
   return `resultado-${slug(snapshot.event.name)}-${slug(snapshot.category.name)}-${snapshot.day}-rev${revision}.${ext}`;
 }
 
+type Renderer = typeof renderPdf;
+
 /** Gera o PDF; se o logo não puder ser desenhado (imagem corrompida, SVG inválido), gera de novo só com o texto da marca. */
-export async function officialPdfBuffer(snapshot: OfficialSnapshot, revision: PdfRevision, branding: PdfBranding, log?: LiveLogger): Promise<Buffer> {
+export async function officialPdfBuffer(
+  snapshot: OfficialSnapshot,
+  revision: PdfRevision,
+  branding: PdfBranding,
+  log?: LiveLogger,
+  render: Renderer = renderPdf,
+): Promise<Buffer> {
   try {
-    return await renderPdf(buildOfficialPdfDoc(snapshot, revision, branding));
+    return await render(buildOfficialPdfDoc(snapshot, revision, branding));
   } catch (err) {
     if (!branding.logo) throw err;
     log?.warn({ err }, 'logo inválido no PDF do resultado oficial; usando o nome da marca');
-    return renderPdf(buildOfficialPdfDoc(snapshot, revision, { ...branding, logo: null }));
+    return render(buildOfficialPdfDoc(snapshot, revision, { ...branding, logo: null }));
   }
 }
+
+/**
+ * Logo da marca atual, lembrado por (`logoUrl`, `settings.updatedAt`): com sucesso, até a marca mudar; com
+ * falha, por 5 min. Assim um servidor de logo fora do ar não segura cada pedido do PDF por 3 s. Só existe uma
+ * marca (single-tenant), então basta lembrar a última.
+ */
+let logoMemo: { key: string; logo: Promise<PdfLogo | null>; expiresAt: number } | null = null;
+
+function brandLogo(logoUrl: string | null, version: number, fetcher: Fetcher | undefined): Promise<PdfLogo | null> {
+  if (!logoUrl) return Promise.resolve(null);
+  const key = `${logoUrl}|${version}`;
+  const now = Date.now();
+  if (logoMemo && logoMemo.key === key && logoMemo.expiresAt > now) return logoMemo.logo;
+  const logo = fetchLogo(logoUrl, fetcher);
+  const memo = { key, logo, expiresAt: Number.POSITIVE_INFINITY };
+  logoMemo = memo;
+  void logo.then((result) => {
+    if (result === null) memo.expiresAt = Date.now() + LOGO_FAILURE_TTL_MS;
+  });
+  return logo;
+}
+
+/** Gerações em andamento por chave do cache: pedidos simultâneos do mesmo arquivo dividem uma só geração. */
+const inFlight = new Map<string, Promise<Buffer>>();
 
 // ─── Serviço das rotas ──────────────────────────────────────────────────────────────────────────
 
@@ -139,6 +173,8 @@ export interface OfficialFile {
 
 export interface OfficialFileOptions {
   fetcher?: Fetcher;
+  /** Gerador do PDF (os testes contam as gerações). */
+  render?: Renderer;
   log?: LiveLogger;
 }
 
@@ -189,26 +225,28 @@ export async function officialFile(
   const contentType = CONTENT_TYPE[format];
 
   const state = revision.reopened ? `R${revision.supersededBy ?? ''}` : 'C';
-  const key = `${row.id}|${format}|${settings?.updatedAt.getTime() ?? 0}|${state}`;
+  const version = settings?.updatedAt.getTime() ?? 0;
+  const key = `${row.id}|${format}|${version}|${state}`;
   const cached = cache.get(key);
   if (cached) return { fileName, contentType, body: cached };
 
-  let cacheable = true;
-  let body: Buffer;
-  if (format === 'xlsx') {
-    body = await buildOfficialXlsx(snapshot, revision);
-  } else {
-    const brand = settings ?? DEFAULT_BRANDING;
-    const logo = await fetchLogo(brand.logoUrl, opts.fetcher);
-    // Falha passageira do logo não fica guardada: a próxima chamada tenta de novo.
-    cacheable = brand.logoUrl === null || logo !== null;
-    body = await officialPdfBuffer(
-      snapshot,
-      revision,
-      { brandName: brand.brandName, primaryColor: brand.primaryColor, logo, nameMode: brand.publicNameDisplay },
-      opts.log,
-    );
+  let pending = inFlight.get(key);
+  if (!pending) {
+    const generate = async (): Promise<Buffer> => {
+      if (format === 'xlsx') return buildOfficialXlsx(snapshot, revision);
+      const brand = settings ?? DEFAULT_BRANDING;
+      const logo = await brandLogo(brand.logoUrl, version, opts.fetcher);
+      const branding = { brandName: brand.brandName, primaryColor: brand.primaryColor, logo, nameMode: brand.publicNameDisplay };
+      return officialPdfBuffer(snapshot, revision, branding, opts.log, opts.render);
+    };
+    // Sempre vai para o cache, mesmo sem logo: a falha do logo já é lembrada à parte (5 min).
+    pending = generate()
+      .then((body) => {
+        cache.set(key, body);
+        return body;
+      })
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
   }
-  if (cacheable) cache.set(key, body);
-  return { fileName, contentType, body };
+  return { fileName, contentType, body: await pending };
 }
