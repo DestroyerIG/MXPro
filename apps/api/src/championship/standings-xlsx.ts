@@ -16,8 +16,9 @@ export async function buildStandingsXlsx(dto: ChampionshipStandingsDto): Promise
   const used = new Set<string>();
 
   for (const category of dto.categories) {
-    const ws = wb.addWorksheet(sheetName(category.categoryName, used), { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws.columns = [
+    // Linha 1: quando o ranking foi atualizado (visível a quem abre o arquivo); linha 2: cabeçalho das colunas.
+    const ws = wb.addWorksheet(sheetName(category.categoryName, used), { views: [{ state: 'frozen', ySplit: 2 }] });
+    const columns = [
       { header: 'POS', width: 6 },
       { header: 'Nº', width: 6 },
       { header: 'Piloto', width: 28 },
@@ -26,7 +27,9 @@ export async function buildStandingsXlsx(dto: ChampionshipStandingsDto): Promise
       { header: 'Total', width: 8 },
       { header: 'Descartes', width: 16 },
     ];
-    ws.getRow(1).font = { bold: true };
+    columns.forEach((c, i) => (ws.getColumn(i + 1).width = c.width));
+    ws.addRow([standingsHeaderText(dto)]).font = { bold: true };
+    ws.addRow(columns.map((c) => c.header)).font = { bold: true };
     for (const r of category.rows) {
       const discarded = r.stages.filter((s) => s.discarded).map((s) => `ET${s.stageNumber}`);
       ws.addRow([

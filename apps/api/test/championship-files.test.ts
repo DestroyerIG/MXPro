@@ -179,10 +179,11 @@ describe('GET /championships/:id/standings.pdf e .xlsx', () => {
     const screen = (await standings(champ.id)).categories[0]!;
     const res = await org('GET', `/api/championships/${champ.id}/standings.xlsx`);
     const ws = (await readXlsx(res.rawPayload)).getWorksheet('MX1')!;
-    expect(ws.getRow(1).values).toEqual([undefined, 'POS', 'Nº', 'Piloto', 'Equipe', 'ET1', 'ET2', 'Total', 'Descartes']);
-    expect(ws.rowCount).toBe(screen.rows.length + 1);
+    expect(ws.getRow(1).getCell(1).value).toBe('Atualizado após a Etapa 2 — gerado em 10/05/2027 15:00');
+    expect(ws.getRow(2).values).toEqual([undefined, 'POS', 'Nº', 'Piloto', 'Equipe', 'ET1', 'ET2', 'Total', 'Descartes']);
+    expect(ws.rowCount).toBe(screen.rows.length + 2);
     screen.rows.forEach((r, i) => {
-      const cells = ws.getRow(i + 2);
+      const cells = ws.getRow(i + 3);
       expect(cells.getCell(1).value).toBe(r.position);
       expect(cells.getCell(2).value).toBe(r.raceNumber);
       expect(cells.getCell(3).value).toBe(r.name);
@@ -206,7 +207,7 @@ describe('GET /championships/:id/standings.pdf e .xlsx', () => {
 
     const res = await org('GET', `/api/championships/${champ.id}/standings.xlsx`);
     const ws = (await readXlsx(res.rawPayload)).getWorksheet('MX1')!;
-    const names = [2, 3].map((n) => String(ws.getRow(n).getCell(3).value));
+    const names = [3, 4].map((n) => String(ws.getRow(n).getCell(3).value));
     expect(names.sort()).toEqual([publicDisplayName('Ana Souza', 'INITIALS'), publicDisplayName('Bia Lima', 'INITIALS')].sort());
     expect(names).not.toContain('Ana Souza');
     expect(names).not.toContain('Bia Lima');
