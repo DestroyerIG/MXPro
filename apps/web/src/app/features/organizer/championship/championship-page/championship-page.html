@@ -1,0 +1,107 @@
+<header class="flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold">Campeonato</h1>
+    @if (championship(); as c) {
+      <p class="mt-1 text-sm text-ink-2">Regras: {{ rulesLine() }}</p>
+      @if (updatedLine()) {
+        <p class="text-sm text-ink-2">{{ updatedLine() }}</p>
+      }
+    }
+  </div>
+  @if (championship() && !isEmpty()) {
+    <div class="flex flex-wrap gap-2">
+      <button uiButton type="button" size="sm" [disabled]="downloading()" (click)="exportPdf(false)">Exportar PDF</button>
+      <button uiButton type="button" size="sm" variant="secondary" [disabled]="downloading()" (click)="exportPdf(true)">PDF de todas as categorias</button>
+      <button uiButton type="button" size="sm" variant="secondary" [disabled]="downloading()" (click)="exportXlsx()">Planilha</button>
+    </div>
+  }
+</header>
+
+@if (list().length > 1) {
+  <div class="mt-3 flex max-w-xl items-center gap-2">
+    <label for="championship-select" class="shrink-0 text-xs font-bold text-ink-2">Ver campeonato</label>
+    <select
+      id="championship-select"
+      class="h-9 min-w-0 flex-1 rounded-md border border-control bg-surface px-2 text-sm text-ink"
+      (change)="selectChampionship($any($event.target).value)"
+    >
+      @for (c of list(); track c.id) {
+        <option [value]="c.id" [selected]="c.id === selectedId()">{{ championshipLabel(c) }}</option>
+      }
+    </select>
+  </div>
+}
+
+@if (canEdit() && championship()) {
+  <div class="mt-3">
+    <button uiButton type="button" size="sm" variant="secondary" (click)="openRules()">Editar regras</button>
+  </div>
+}
+
+@if (error(); as message) {
+  <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+}
+
+@if (standings.hasValue()) {
+  @if (isEmpty()) {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhuma etapa oficializada ainda neste campeonato.</p>
+  } @else {
+    <div class="mt-4">
+      <ui-tabs label="Categorias" [tabs]="categoryTabs()" [selected]="categoryId()" (selectedChange)="selectCategory($event)" />
+    </div>
+
+    @if (category(); as cat) {
+      <div class="mt-4 overflow-x-auto rounded-md">
+        <table uiTable>
+          <thead>
+            <tr>
+              <th scope="col" class="num">Pos.</th>
+              <th scope="col" class="num">Nº</th>
+              <th scope="col">Piloto</th>
+              <th scope="col">Equipe</th>
+              @for (s of cat.stages; track s.stageNumber) {
+                <th scope="col" class="num" [attr.title]="s.eventName">Et. {{ s.stageNumber }}</th>
+              }
+              <th scope="col" class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of cat.rows; track r.pilotId ?? r.raceNumber) {
+              <tr>
+                <td class="num font-bold">{{ r.position }}</td>
+                <td class="num font-bold">{{ r.raceNumber }}</td>
+                <td>{{ r.name }}</td>
+                <td>{{ r.team ?? '—' }}</td>
+                @for (s of cat.stages; track s.stageNumber) {
+                  <td class="num">{{ cell(r, s.stageNumber, s.held) }}</td>
+                }
+                <td class="num font-bold">{{ r.total }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td [attr.colspan]="cat.stages.length + 5" class="text-ink-2">Nenhum piloto pontuou nesta categoria ainda.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-xs text-ink-2">( ) = etapa descartada · – = etapa ainda não realizada</p>
+    }
+  }
+} @else if (standings.error() || championships.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar o campeonato.</p>
+    <button uiButton class="mt-4" (click)="championships.reload(); standings.reload()">Tentar de novo</button>
+  </div>
+} @else if (championships.hasValue() && !selectedId()) {
+  <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+    Nenhum campeonato cadastrado ainda. Crie um ao cadastrar uma etapa em
+    <a routerLink="/painel/eventos" class="font-bold underline">Eventos</a>.
+  </p>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando o campeonato…</span></div>
+}
+
+@if (championship(); as c) {
+  <app-championship-rules-dialog [championship]="c" (saved)="reloadStandings()" />
+}
