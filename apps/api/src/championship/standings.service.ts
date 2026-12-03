@@ -24,7 +24,7 @@ export const standingsCategoryNotFound = () =>
   new AppError(404, 'STANDINGS_CATEGORY_NOT_FOUND', 'Categoria não encontrada neste campeonato.');
 
 /** Evento que conta como etapa: do campeonato, com número de etapa, e nem rascunho nem cancelado. */
-const countingEvents = (championshipId: string) => ({
+export const countingEvents = (championshipId: string) => ({
   championshipId,
   stageNumber: { not: null },
   status: { notIn: ['DRAFT' as const, 'CANCELED' as const] },
