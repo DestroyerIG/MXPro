@@ -108,7 +108,7 @@ export async function fetchLogo(url: string | null, fetcher: Fetcher = fetch): P
 
 // ─── Nome do arquivo e PDF com fallback ─────────────────────────────────────────────────────────
 
-const slug = (text: string) =>
+export const slug = (text: string) =>
   text
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -147,7 +147,7 @@ export async function officialPdfBuffer(
  */
 let logoMemo: { key: string; logo: Promise<PdfLogo | null>; expiresAt: number } | null = null;
 
-function brandLogo(logoUrl: string | null, version: number, fetcher: Fetcher | undefined): Promise<PdfLogo | null> {
+export function brandLogo(logoUrl: string | null, version: number, fetcher: Fetcher | undefined): Promise<PdfLogo | null> {
   if (!logoUrl) return Promise.resolve(null);
   const key = `${logoUrl}|${version}`;
   const now = Date.now();
