@@ -3,7 +3,7 @@ import { type StageInput, computeChampionshipStandings } from '@mxpro/rules-engi
 import {
   type CategoryStandingsDto,
   type ChampionshipStandingsDto,
-  type OfficialSnapshot,
+  type AnyOfficialSnapshot,
   type PublicNameDisplay,
   type StandingsRowDto,
   publicDisplayName,
@@ -75,7 +75,7 @@ export async function championshipStandings(
 
   const stageOf = new Map(events.map((e) => [e.id, e.stageNumber!]));
   const registrationIds = new Set<string>();
-  for (const o of latest.values()) for (const r of (o.snapshot as unknown as OfficialSnapshot).dayStandings) registrationIds.add(r.registrationId);
+  for (const o of latest.values()) for (const r of (o.snapshot as unknown as AnyOfficialSnapshot).dayStandings) registrationIds.add(r.registrationId);
   const registrations = await db.registration.findMany({
     where: { id: { in: [...registrationIds] } },
     select: { id: true, pilotId: true, raceNumber: true, team: true, pilot: { select: { name: true } } },
@@ -97,7 +97,7 @@ export async function championshipStandings(
     stages.set(stageNumber, pilots);
     const shown = display.get(categoryId) ?? new Map();
     display.set(categoryId, shown);
-    for (const r of (o.snapshot as unknown as OfficialSnapshot).dayStandings) {
+    for (const r of (o.snapshot as unknown as AnyOfficialSnapshot).dayStandings) {
       const reg = registrationById.get(r.registrationId);
       if (!reg) continue;
       const entry = pilots.get(reg.pilotId) ?? { points: 0, heatPositions: [] };

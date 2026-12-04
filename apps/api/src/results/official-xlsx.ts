@@ -1,4 +1,4 @@
-import type { LiveRowStatus, OfficialSnapshot } from '@mxpro/shared';
+import { type AnyOfficialSnapshot, type EnduroOfficialSnapshot, type LiveRowStatus, type OfficialSnapshot, isEnduroSnapshot } from '@mxpro/shared';
 import ExcelJS from 'exceljs';
 import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay } from './official-format.ts';
 import type { PdfRevision } from './official-pdf.ts';
@@ -114,4 +114,70 @@ export async function buildOfficialXlsx(snapshot: OfficialSnapshot, revision: Pd
   }
 
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/**
+ * Planilha do Enduro: aba "Resultado" (Pos, Nº, Piloto, Equipe, Moto, ES… , Total, Dif., Situação, Pts) e aba
+ * "Correções de tempo". Cada tempo tem a coluna em ms (oculta, para contas) e a formatada.
+ */
+export async function buildEnduroXlsx(snapshot: EnduroOfficialSnapshot, revision: PdfRevision): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.title = `Resultado oficial – ${snapshot.event.name} – ${snapshot.category.name} – ${dayText(snapshot.day)} – Revisão ${revision.revision}`;
+  wb.created = new Date(revision.officializedAt);
+  const time = (ms: number | null) => (ms === null ? null : msToDisplay(ms));
+
+  const ws = addSheet(wb, 'Resultado', [
+    { header: 'POS', width: 14 },
+    { header: 'Nº', width: 6 },
+    { header: 'Piloto', width: 28 },
+    { header: 'Equipe', width: 20 },
+    { header: 'Moto', width: 20 },
+    ...snapshot.specials.flatMap((s) => [
+      { header: `${s.name} (ms)`, width: 12, hidden: true },
+      { header: s.name, width: 12 },
+    ]),
+    { header: 'Total (ms)', width: 12, hidden: true },
+    { header: 'Total', width: 12 },
+    { header: 'Dif. (ms)', width: 12, hidden: true },
+    { header: 'Dif.', width: 12 },
+    { header: 'Situação', width: 14 },
+    { header: 'Pts', width: 6 },
+  ]);
+  for (const r of snapshot.enduroRows) {
+    ws.addRow([
+      r.position ?? 'Não completou',
+      r.raceNumber,
+      r.fullName,
+      r.team,
+      r.bike,
+      ...r.specials.flatMap((ms) => [ms, time(ms)]),
+      r.totalMs,
+      time(r.totalMs),
+      r.gapMs,
+      r.gapMs === null ? null : `+${msToDisplay(r.gapMs)}`,
+      r.status === 'FINISHED' ? 'Classificado' : 'Não completou',
+      r.points,
+    ]);
+  }
+
+  const corrections = addSheet(wb, 'Correções de tempo', [
+    { header: 'Nº', width: 6 },
+    { header: 'Piloto', width: 28 },
+    { header: 'Especial', width: 14 },
+    { header: 'Antes (ms)', width: 12, hidden: true },
+    { header: 'Antes', width: 12 },
+    { header: 'Depois (ms)', width: 12, hidden: true },
+    { header: 'Depois', width: 12 },
+    { header: 'Motivo', width: 60 },
+    { header: 'Registrado em', width: 17 },
+  ]);
+  for (const c of snapshot.corrections) {
+    corrections.addRow([c.raceNumber, c.fullName, c.specialName, c.beforeMs, time(c.beforeMs), c.afterMs, c.afterMs === null ? 'apagado' : time(c.afterMs), c.reason, dateTimeText(c.at, snapshot.event.timeZone)]);
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Planilha do snapshot certo: o antigo, sem `kind`, é motocross. */
+export function buildAnyXlsx(snapshot: AnyOfficialSnapshot, revision: PdfRevision): Promise<Buffer> {
+  return isEnduroSnapshot(snapshot) ? buildEnduroXlsx(snapshot, revision) : buildOfficialXlsx(snapshot, revision);
 }

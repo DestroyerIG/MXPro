@@ -17,10 +17,11 @@ import {
   type LiveHeatDto,
   type LiveHeatStatus,
   type LiveRowDto,
-  type OfficialSnapshot,
+  type AnyOfficialSnapshot,
   type PublicNameDisplay,
   type UnresolvedGroupDto,
   eventDayKey,
+  isEnduroSnapshot,
   publicDisplayName,
 } from '@mxpro/shared';
 
@@ -279,7 +280,9 @@ async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, 
   const frozen = new Map(
     latest.flatMap((o) => {
       if (o.reopenedAt !== null) return [];
-      const heat = (o.snapshot as unknown as OfficialSnapshot).heats.find((h) => h.heatId === dto.heat.id);
+      const snap = o.snapshot as unknown as AnyOfficialSnapshot;
+      if (isEnduroSnapshot(snap)) return []; // Enduro não tem bateria
+      const heat = snap.heats.find((h) => h.heatId === dto.heat.id);
       return heat ? [[o.eventCategoryId, { revision: o.revision, heat }] as const] : [];
     }),
   );

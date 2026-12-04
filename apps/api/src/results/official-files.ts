@@ -1,9 +1,9 @@
 import { type PrismaClient, SETTINGS_ID } from '@mxpro/db';
-import { DEFAULT_BRANDING, type OfficialSnapshot } from '@mxpro/shared';
+import { type AnyOfficialSnapshot, DEFAULT_BRANDING } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import type { LiveLogger } from '../live/live-heat.service.ts';
-import { type PdfBranding, type PdfLogo, type PdfRevision, buildOfficialPdfDoc, renderPdf } from './official-pdf.ts';
-import { buildOfficialXlsx } from './official-xlsx.ts';
+import { type PdfBranding, type PdfLogo, type PdfRevision, buildAnyPdfDoc, renderPdf } from './official-pdf.ts';
+import { buildAnyXlsx } from './official-xlsx.ts';
 
 /**
  * Arquivos do resultado oficial (spec §5.6): gerados sob demanda a partir do snapshot congelado, com um cache
@@ -117,7 +117,7 @@ export const slug = (text: string) =>
     .replace(/^-+|-+$/g, '');
 
 /** `resultado-<evento>-<categoria>-<dia>-rev<N>.<ext>`, sem acento (seguro no `Content-Disposition`). */
-export function officialFileName(snapshot: OfficialSnapshot, revision: number, ext: OfficialFileFormat): string {
+export function officialFileName(snapshot: AnyOfficialSnapshot, revision: number, ext: OfficialFileFormat): string {
   return `resultado-${slug(snapshot.event.name)}-${slug(snapshot.category.name)}-${snapshot.day}-rev${revision}.${ext}`;
 }
 
@@ -125,18 +125,18 @@ type Renderer = typeof renderPdf;
 
 /** Gera o PDF; se o logo não puder ser desenhado (imagem corrompida, SVG inválido), gera de novo só com o texto da marca. */
 export async function officialPdfBuffer(
-  snapshot: OfficialSnapshot,
+  snapshot: AnyOfficialSnapshot,
   revision: PdfRevision,
   branding: PdfBranding,
   log?: LiveLogger,
   render: Renderer = renderPdf,
 ): Promise<Buffer> {
   try {
-    return await render(buildOfficialPdfDoc(snapshot, revision, branding));
+    return await render(buildAnyPdfDoc(snapshot, revision, branding));
   } catch (err) {
     if (!branding.logo) throw err;
     log?.warn({ err }, 'logo inválido no PDF do resultado oficial; usando o nome da marca');
-    return render(buildOfficialPdfDoc(snapshot, revision, { ...branding, logo: null }));
+    return render(buildAnyPdfDoc(snapshot, revision, { ...branding, logo: null }));
   }
 }
 
@@ -215,7 +215,7 @@ export async function officialFile(
       })
     : null;
   const settings = await db.settings.findUnique({ where: { id: SETTINGS_ID } });
-  const snapshot = row.snapshot as unknown as OfficialSnapshot;
+  const snapshot = row.snapshot as unknown as AnyOfficialSnapshot;
   const revision: PdfRevision = {
     revision: row.revision,
     officializedAt: row.officializedAt.getTime(),
@@ -238,7 +238,7 @@ export async function officialFile(
   let pending = inFlight.get(key);
   if (!pending) {
     const generate = async (): Promise<Buffer> => {
-      if (format === 'xlsx') return buildOfficialXlsx(snapshot, revision);
+      if (format === 'xlsx') return buildAnyXlsx(snapshot, revision);
       const branding = { brandName: brand.brandName, primaryColor: brand.primaryColor, logo, nameMode: brand.publicNameDisplay };
       return officialPdfBuffer(snapshot, revision, branding, opts.log, opts.render);
     };

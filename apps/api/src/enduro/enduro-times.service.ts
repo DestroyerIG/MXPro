@@ -3,7 +3,7 @@ import { type EnduroConfigV1, computeEnduroDay, raceConfigSchema } from '@mxpro/
 import { type EnduroGridDto, type EnduroGridRowDto, saveEnduroTimesSchema } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { existingEvent, fieldError } from '../events/event-guard.ts';
-import { loadRevisions } from '../results/category-day.service.ts';
+import { loadRevisions } from '../results/revisions.ts';
 
 /**
  * Tempos digitados do Enduro (spec §6). Cada gravação é um registro novo em `enduro_stage_times`
@@ -41,7 +41,7 @@ export async function currentEnduroTimes(db: Db, eventCategoryId: string, day: s
 }
 
 /** Categoria do evento, só Enduro, com a config vigente e o dia validado. */
-async function context(db: Db, eventId: string, eventCategoryId: string, day: string) {
+export async function enduroContext(db: Db, eventId: string, eventCategoryId: string, day: string) {
   const event = await existingEvent(db as PrismaClient, eventId);
   const ec = await db.eventCategory.findFirst({ where: { id: eventCategoryId, eventId }, select: { id: true, modality: true, category: { select: { name: true } } } });
   if (!ec) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.');
@@ -59,7 +59,7 @@ const raceOrder = (a: { raceNumber: string }, b: { raceNumber: string }) => a.ra
 
 /** Grade do dia: inscrições confirmadas, tempos vigentes e o resultado calculado. */
 async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: string): Promise<EnduroGridDto> {
-  const { ec, days, config } = await context(db, eventId, eventCategoryId, day);
+  const { ec, days, config } = await enduroContext(db, eventId, eventCategoryId, day);
   const [regs, times, frozenCount, revisions] = await Promise.all([
     db.registration.findMany({
       where: { eventCategoryId, status: 'CONFIRMED' },
@@ -119,7 +119,7 @@ export async function saveEnduroTimes(
   const { times } = saveEnduroTimesSchema.parse(body);
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`enduro:${eventCategoryId}:${day}`}))`;
-    const { config } = await context(tx, eventId, eventCategoryId, day);
+    const { config } = await enduroContext(tx, eventId, eventCategoryId, day);
 
     const official = await tx.officialResult.findFirst({ where: { eventCategoryId, day }, orderBy: { revision: 'desc' }, select: { reopenedAt: true } });
     if (official && official.reopenedAt === null) throw new AppError(409, 'RESULT_OFFICIAL', 'Este resultado está oficializado. Reabra para corrigir.');
