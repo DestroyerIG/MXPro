@@ -60,6 +60,12 @@ export class BrandingService {
     return palette;
   }
 
+  /** Depois de salvar a marca na API: aplica na hora e guarda no aparelho para a próxima abertura. */
+  update(branding: Branding): void {
+    this.apply(branding);
+    writeCache(branding);
+  }
+
   private tryApply(branding: Branding): boolean {
     try {
       this.apply(branding);

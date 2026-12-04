@@ -52,7 +52,7 @@
 
     <nav aria-label="Menu do organizador" class="flex-1 overflow-y-auto px-3 py-2">
       <ul class="grid gap-1">
-        @for (item of nav; track item.path) {
+        @for (item of nav(); track item.path) {
           <li>
             <!--
               routerLinkActive + ariaCurrentWhenActive: o Angular coloca aria-current="page" no link da

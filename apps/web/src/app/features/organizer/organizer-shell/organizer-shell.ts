@@ -41,9 +41,16 @@ export class OrganizerShell {
   private readonly injector = inject(Injector);
   private readonly theme = inject(ThemeService);
 
-  protected readonly nav = ORGANIZER_NAV;
   private readonly session = inject(SessionService);
   protected readonly user = this.session.user;
+  /**
+   * Itens do menu que o perfil logado pode ver. É só conveniência: a rota tem guard e a API
+   * confere o perfil de novo, esconder o link não é segurança.
+   */
+  protected readonly nav = computed(() => {
+    const role = this.user()?.role;
+    return ORGANIZER_NAV.filter((item) => !item.roles || (role !== undefined && item.roles.includes(role)));
+  });
   protected readonly roleLabel = computed(() => {
     const u = this.user();
     return u ? ROLE_LABELS[u.role] : '';

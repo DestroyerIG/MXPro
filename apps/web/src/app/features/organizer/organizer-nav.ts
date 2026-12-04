@@ -1,3 +1,5 @@
+import type { Role } from '@mxpro/shared';
+
 /** Itens do menu lateral do organizador, na ordem do escopo (docs/arquitetura.md §4.1). */
 export interface NavItem {
   /** Caminho relativo a /painel ('' = a própria página do painel). */
@@ -5,6 +7,8 @@ export interface NavItem {
   label: string;
   /** O que a área vai fazer; mostrado enquanto ela não existe. */
   description: string;
+  /** Perfis que veem o item. Sem isto, todos os perfis do painel veem. */
+  roles?: readonly Role[];
 }
 
 export const ORGANIZER_NAV: readonly NavItem[] = [
@@ -17,4 +21,5 @@ export const ORGANIZER_NAV: readonly NavItem[] = [
   { path: 'campeonato', label: 'Campeonato', description: 'Pontuação etapa a etapa, descarte e desempate.' },
   { path: 'financeiro', label: 'Financeiro', description: 'Pagamentos Pix, conciliação, estornos e baixas manuais.' },
   { path: 'equipe', label: 'Equipe', description: 'Usuários da organização e seus perfis (secretaria, cronometristas).' },
+  { path: 'configuracoes', label: 'Configurações', description: 'Marca: nome, cor e logo.', roles: ['ORGANIZER'] },
 ];

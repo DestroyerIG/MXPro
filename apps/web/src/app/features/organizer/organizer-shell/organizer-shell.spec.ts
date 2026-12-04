@@ -25,11 +25,11 @@ describe('OrganizerShell (layout do painel)', () => {
     return { harness, root, links };
   }
 
-  it('mostra os 9 itens do menu na ordem do escopo', async () => {
+  it('mostra os 10 itens do menu na ordem do escopo', async () => {
     const { links } = await open('/painel');
     expect(links.map((a) => a.textContent?.trim())).toEqual([
       'Painel', 'Eventos', 'Categorias', 'Inscrições', 'Cronometragem',
-      'Resultados', 'Campeonato', 'Financeiro', 'Equipe',
+      'Resultados', 'Campeonato', 'Financeiro', 'Equipe', 'Configurações',
     ]);
   });
 
@@ -51,7 +51,7 @@ describe('OrganizerShell (layout do painel)', () => {
     const { links } = await open('/painel');
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/painel', '/painel/eventos', '/painel/categorias', '/painel/inscricoes', '/painel/cronometragem',
-      '/painel/resultados', '/painel/campeonato', '/painel/financeiro', '/painel/equipe',
+      '/painel/resultados', '/painel/campeonato', '/painel/financeiro', '/painel/equipe', '/painel/configuracoes',
     ]);
   });
 
@@ -90,5 +90,22 @@ describe('OrganizerShell (layout do painel)', () => {
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/entrar');
     expect(localStorage.getItem('mxpro.session-user')).toBeNull();
+  });
+});
+
+describe('OrganizerShell: menu por perfil', () => {
+  it('secretaria não vê o item Configurações', async () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideRouter(routes, withComponentInputBinding()), provideTestHttp()] });
+    await signInAs('SECRETARY');
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/painel');
+    await new Promise((resolve) => setTimeout(resolve));
+    TestBed.inject(HttpTestingController).match('/api/events').forEach((r) => r.flush({ events: [] }));
+    await harness.fixture.whenStable();
+    const root = harness.routeNativeElement as HTMLElement;
+    const labels = Array.from(root.querySelectorAll('nav[aria-label="Menu do organizador"] a')).map((a) => a.textContent?.trim());
+    expect(labels).toContain('Financeiro');
+    expect(labels).not.toContain('Configurações');
   });
 });

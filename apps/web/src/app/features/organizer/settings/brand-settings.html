@@ -1,0 +1,124 @@
+<header class="mb-6">
+  <h1 class="text-2xl font-bold">Configurações</h1>
+  <p class="mt-1 text-sm text-ink-2">Marca: nome, cor e logo que aparecem no painel, nas páginas públicas, no telão e nos PDFs.</p>
+</header>
+
+@if (loading()) {
+  <p role="status" class="text-sm text-ink-2">Carregando a marca atual…</p>
+} @else if (loadError(); as message) {
+  <p role="alert" class="rounded-md border-2 border-danger px-3 py-2 text-sm font-bold text-danger-text">{{ message }}</p>
+} @else {
+  <div class="grid gap-6 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
+    <ui-card heading="Marca">
+      <!-- novalidate: as mensagens são as do schema compartilhado, não os balões do navegador. -->
+      <form novalidate class="grid gap-4" (submit)="onSubmit($event)">
+        <ui-form-field label="Nome da marca" required [error]="error('brandName', brandForm.brandName().touched())">
+          <input uiControl type="text" autocomplete="off" [formField]="brandForm.brandName" />
+        </ui-form-field>
+
+        <ui-form-field
+          label="Destaque do nome"
+          hint="Parte do nome pintada na cor da marca quando não há logo"
+          [error]="error('brandNameAccent', brandForm.brandNameAccent().touched())"
+        >
+          <input uiControl type="text" autocomplete="off" [formField]="brandForm.brandNameAccent" />
+        </ui-form-field>
+
+        <div>
+          <ui-form-field label="Cor principal" required [error]="error('primaryColor', brandForm.primaryColor().touched())">
+            <div class="flex gap-2">
+              <input
+                uiControl
+                type="text"
+                class="font-mono"
+                autocomplete="off"
+                spellcheck="false"
+                [formField]="brandForm.primaryColor"
+              />
+              <!-- Seletor nativo: mostra a última cor válida; ao escolher, escreve #RRGGBB no campo de texto. -->
+              <input
+                type="color"
+                class="h-10 w-14 shrink-0 cursor-pointer rounded-md border border-control bg-surface p-1"
+                aria-label="Escolher a cor principal"
+                [value]="previewColor()"
+                (input)="pickColor($event)"
+              />
+            </div>
+          </ui-form-field>
+        </div>
+
+        <fieldset class="grid gap-2">
+          <legend class="mb-1 text-xs font-bold text-ink-2">Logo</legend>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="NONE" [formField]="brandForm.logoChoice" /> Nenhum (mostra o nome)
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="WHITE" [formField]="brandForm.logoChoice" /> Logo MXPro branco
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="COLOR" [formField]="brandForm.logoChoice" /> Logo MXPro colorido
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="OTHER" [formField]="brandForm.logoChoice" /> Outro endereço
+          </label>
+          @if (brandForm.logoChoice().value() === 'OTHER') {
+            <ui-form-field label="Endereço do logo" hint="Começa com https://" [error]="error('logoUrl', brandForm.logoCustomUrl().touched())">
+              <input uiControl type="url" inputmode="url" autocomplete="off" placeholder="https://" [formField]="brandForm.logoCustomUrl" />
+            </ui-form-field>
+          }
+        </fieldset>
+
+        <fieldset class="grid gap-2">
+          <legend class="mb-1 text-xs font-bold text-ink-2">Nome nas páginas públicas</legend>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="FULL_NAME" [formField]="brandForm.publicNameDisplay" /> Nome completo
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="radio" value="INITIALS" [formField]="brandForm.publicNameDisplay" /> Iniciais
+          </label>
+        </fieldset>
+
+        @if (generalError(); as message) {
+          <p role="alert" class="rounded-md border-2 border-danger px-3 py-2 text-sm font-bold text-danger-text">{{ message }}</p>
+        }
+        @if (saved()) {
+          <p role="status" class="text-sm font-bold text-ok-strong">Marca salva.</p>
+        }
+
+        <div>
+          <button uiButton type="submit" size="lg" [disabled]="brandForm().submitting()">
+            {{ brandForm().submitting() ? 'Salvando…' : 'Salvar' }}
+          </button>
+        </div>
+      </form>
+    </ui-card>
+
+    <!-- Prévia: não muda o app até salvar; usa as cores derivadas da cor digitada (com contraste AA). -->
+    <ui-card heading="Prévia">
+      <div class="overflow-hidden rounded-md border border-line">
+        <div class="flex h-14 items-center bg-chrome px-4 text-on-chrome" data-testid="preview-header">
+          @if (previewLogo(); as url) {
+            <img [src]="url" [alt]="model().brandName" class="h-8 w-auto" />
+          } @else {
+            <span class="text-2xl font-extrabold tracking-tight">
+              <span [style.color]="palette().textOnDark">{{ previewAccent() }}</span>{{ previewRest() }}
+            </span>
+          }
+        </div>
+        <div class="grid gap-3 bg-surface p-4">
+          <p class="text-sm text-ink-2">Assim o botão principal e os destaques ficam com a cor escolhida.</p>
+          <div>
+            <span
+              class="inline-flex h-10 items-center rounded-md px-4 text-sm font-bold"
+              data-testid="preview-button"
+              [style.background-color]="palette().strong"
+              [style.color]="palette().onPrimary"
+            >
+              Botão de exemplo
+            </span>
+          </div>
+        </div>
+      </div>
+    </ui-card>
+  </div>
+}
