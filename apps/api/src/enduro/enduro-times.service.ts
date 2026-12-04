@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '@mxpro/db';
 import { type EnduroConfigV1, computeEnduroDay, raceConfigSchema } from '@mxpro/rules-engine';
-import { type EnduroGridDto, type EnduroGridRowDto, saveEnduroTimesSchema } from '@mxpro/shared';
+import { type EnduroGridDto, type EnduroGridRowDto, type EnduroOfficialSnapshot, isEnduroSnapshot, saveEnduroTimesSchema } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { existingEvent, fieldError } from '../events/event-guard.ts';
 import { loadRevisions } from '../results/revisions.ts';
@@ -72,28 +72,50 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
   const latest = revisions.get(`${eventCategoryId}|${day}`)?.at(-1) ?? null;
   const official = latest !== null && latest.reopenedAt === null;
 
-  const sorted = [...regs].sort(raceOrder);
-  const computed = new Map(
-    computeEnduroDay(config, sorted.map((r) => ({ registrationId: r.id, raceNumber: r.raceNumber, times: times.get(r.id) ?? {} }))).map((r) => [r.registrationId, r]),
-  );
-  const rows: EnduroGridRowDto[] = sorted.map((r) => {
-    const c = computed.get(r.id)!;
-    return {
-      registrationId: r.id,
+  // Com oficial vigente a grade mostra o documento congelado (como o ao vivo do motocross), não a config e
+  // as inscrições de agora, que podem ter mudado depois de oficializar. Snapshot sem linhas de Enduro (dado
+  // antigo ou vazio) cai no cálculo atual.
+  const stored = official ? (await db.officialResult.findUnique({ where: { id: latest.id }, select: { snapshot: true } }))?.snapshot : undefined;
+  const snapshot = stored && isEnduroSnapshot(stored as unknown as EnduroOfficialSnapshot) ? (stored as unknown as EnduroOfficialSnapshot) : null;
+
+  let specials: { key: string; name: string }[];
+  let rows: EnduroGridRowDto[];
+  if (snapshot) {
+    specials = snapshot.specials;
+    rows = [...snapshot.enduroRows].sort(raceOrder).map((r) => ({
+      registrationId: r.registrationId,
       raceNumber: r.raceNumber,
-      fullName: r.pilot.name,
+      fullName: r.fullName,
       team: r.team,
       bike: r.bike,
-      times: times.get(r.id) ?? {},
-      result: { position: c.position, totalMs: c.totalMs, gapMs: c.gapMs, status: c.status, points: c.points },
-    };
-  });
+      times: Object.fromEntries(snapshot.specials.flatMap((s, i) => (r.specials[i] === null || r.specials[i] === undefined ? [] : [[s.key, r.specials[i] as number]]))),
+      result: { position: r.position, totalMs: r.totalMs, gapMs: r.gapMs, status: r.status, points: r.points },
+    }));
+  } else {
+    specials = config.specials.map((s) => ({ key: s.key, name: s.name }));
+    const sorted = [...regs].sort(raceOrder);
+    const computed = new Map(
+      computeEnduroDay(config, sorted.map((r) => ({ registrationId: r.id, raceNumber: r.raceNumber, times: times.get(r.id) ?? {} }))).map((r) => [r.registrationId, r]),
+    );
+    rows = sorted.map((r) => {
+      const c = computed.get(r.id)!;
+      return {
+        registrationId: r.id,
+        raceNumber: r.raceNumber,
+        fullName: r.pilot.name,
+        team: r.team,
+        bike: r.bike,
+        times: times.get(r.id) ?? {},
+        result: { position: c.position, totalMs: c.totalMs, gapMs: c.gapMs, status: c.status, points: c.points },
+      };
+    });
+  }
   return {
     eventCategoryId,
     categoryName: ec.category.name,
     day,
     days,
-    specials: config.specials.map((s) => ({ key: s.key, name: s.name })),
+    specials,
     state: official ? 'OFFICIAL' : times.size > 0 ? 'READY' : 'PENDING',
     frozen: frozenCount > 0,
     rows,

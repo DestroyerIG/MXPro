@@ -5,7 +5,7 @@ import type { EnduroGridDto, EnduroGridRowDto, Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
 import { settle } from '../../events/events.testing';
 import { enduroGridUrl } from '../results-api';
-import { ENDURO_SAVE_DEBOUNCE_MS, EnduroTimes } from './enduro-times';
+import { ENDURO_RETRY_DELAYS_MS, ENDURO_SAVE_DEBOUNCE_MS, EnduroTimes } from './enduro-times';
 
 const EVENT_ID = '019a8f00-0000-7000-8000-000000000a01';
 const CATEGORY_ID = '019a8f00-0000-7000-8000-000000000a02';
@@ -17,6 +17,7 @@ const URL = enduroGridUrl(EVENT_ID, CATEGORY_ID, DAY);
 /** Espera curta REAL (o `settle` de events.testing trava com timers falsos; aqui o tempo do lote é injetado em 20 ms). */
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const BATCH_MS = 20;
+const RETRY_MS = 30; // 1ª retentativa; a 2ª espera o dobro
 
 function row(registrationId: string, raceNumber: string, patch: Partial<EnduroGridRowDto> = {}): EnduroGridRowDto {
   return {
@@ -71,7 +72,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
   });
 
   async function setup(data: EnduroGridDto = grid(), role: Role = 'ORGANIZER') {
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp(), { provide: ENDURO_SAVE_DEBOUNCE_MS, useValue: BATCH_MS }] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp(), { provide: ENDURO_SAVE_DEBOUNCE_MS, useValue: BATCH_MS }, { provide: ENDURO_RETRY_DELAYS_MS, useValue: [RETRY_MS, RETRY_MS * 2] }] });
     http = TestBed.inject(HttpTestingController);
     await signInAs(role);
     const fixture = TestBed.createComponent(EnduroTimes);
@@ -277,6 +278,132 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     TestBed.resetTestingModule();
     await setup(grid({ state: 'READY' }), 'SECRETARY');
     expect(labelled('Oficializar')).toBeUndefined();
+  });
+
+  describe('lote que volta com a célula já editada de novo', () => {
+    it('sucesso: não troca o que a pessoa está digitando pelo valor salvo', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      await type(cell('first', 1), '4:10.000', fixture);
+      await wait(BATCH_MS * 3);
+      const first = http.expectOne(`${URL}/times`); // em voo
+      const input = cell('first', 1);
+      input.value = '4:11.000'; // digitando de novo (ainda sem sair da célula)
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+      first.flush(grid({ rows: [row(REG_1, '27', { times: { es_aaaaaaaa: 250_000 } }), row(REG_2, '14')] }));
+      await settle();
+      await fixture.whenStable();
+      expect(cell('first', 1).value).toBe('4:11.000');
+      input.dispatchEvent(new Event('blur')); // sair da célula ainda trata o valor novo: agora é correção do 4:10.000 salvo
+      await fixture.whenStable();
+      const dialog = el.querySelector('dialog')!;
+      expect(dialog.open).toBe(true);
+      const reason = dialog.querySelector('textarea')!;
+      reason.value = 'Digitei o tempo errado';
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+      dialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const second = http.expectOne(`${URL}/times`);
+      expect(second.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 251_000, reason: 'Digitei o tempo errado' }] });
+      second.flush(empty);
+    });
+
+    it('erro em outra célula: não devolve à fila o valor antigo por cima do novo', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      await type(cell('first', 1), '4:10.000', fixture);
+      await type(cell('second', 1), '4:15.000', fixture);
+      await wait(BATCH_MS * 3);
+      const first = http.expectOne(`${URL}/times`); // em voo, com as duas células
+      expect(first.request.body.times).toHaveLength(2);
+      await type(cell('first', 1), '4:11.000', fixture); // reedita a 1ª enquanto o lote não voltou
+      first.flush(
+        { code: 'VALIDATION', message: 'Dados inválidos.', details: [{ field: 'times.1.specialKey', message: 'Especial não existe nas regras atuais da categoria.' }] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle();
+      TestBed.tick();
+      http.match(URL).forEach((r) => r.flush(empty));
+      await settle();
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const second = http.expectOne(`${URL}/times`);
+      expect(second.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 251_000 }] });
+      second.flush(empty);
+    });
+  });
+
+  describe('falha passageira', () => {
+    const network = (req: { error(e: ProgressEvent): void }) => req.error(new ProgressEvent('error'));
+
+    it('sem rede ou 5xx: reenvia sozinho o mesmo lote com espera crescente, sem recarregar a grade, e conclui', async () => {
+      const fixture = await setup();
+      await type(cell('second', 2), '4:12.300', fixture);
+      await wait(BATCH_MS * 3);
+      const body = { times: [{ registrationId: REG_2, specialKey: 'es_bbbbbbbb', timeMs: 252_300 }] };
+      network(http.expectOne(`${URL}/times`));
+      await settle();
+      await fixture.whenStable();
+      expect(rowText(1)).toContain('Tentando de novo');
+      http.expectNone(`${URL}/times`); // ainda dentro da espera
+      await wait(RETRY_MS * 2);
+      const second = http.expectOne(`${URL}/times`);
+      expect(second.request.body).toEqual(body);
+      second.flush({ code: 'INTERNAL', message: 'x' }, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      await wait(RETRY_MS * 3);
+      const third = http.expectOne(`${URL}/times`);
+      expect(third.request.body).toEqual(body);
+      third.flush(grid({ rows: [grid().rows[0], row(REG_2, '14', { times: { es_aaaaaaaa: 255_000, es_bbbbbbbb: 252_300 } })] }));
+      await settle();
+      await fixture.whenStable();
+      expect(rowText(1)).toContain('Salvo');
+      http.expectNone(URL); // nenhuma recarga da grade no caminho
+    });
+
+    it('erro 4xx não é repetido: mostra a mensagem e não reenvia', async () => {
+      const fixture = await setup();
+      await type(cell('second', 2), '4:12.300', fixture);
+      await wait(BATCH_MS * 3);
+      http.expectOne(`${URL}/times`).flush({ code: 'RESULT_OFFICIAL', message: 'Este resultado está oficializado. Reabra para corrigir.' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+      TestBed.tick();
+      http.match(URL).forEach((r) => r.flush(grid()));
+      await wait(RETRY_MS * 4);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('depois de destruir a tela não agenda retentativa', async () => {
+      const fixture = await setup();
+      await type(cell('second', 2), '4:12.300', fixture);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      fixture.destroy();
+      network(req);
+      await wait(RETRY_MS * 4);
+      http.expectNone(`${URL}/times`);
+    });
+  });
+
+  it('Oficializar fica desabilitado enquanto há tempo na fila ou em voo, e libera depois de salvar', async () => {
+    const ready = grid({ state: 'READY', rows: [row(REG_1, '27'), row(REG_2, '14')] });
+    const fixture = await setup(ready);
+    const button = () => labelled('Oficializar') as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+    await type(cell('first', 1), '4:10.000', fixture);
+    expect(button().disabled).toBe(true);
+    expect(text(el)).toContain('Aguarde: salvando os tempos');
+    await wait(BATCH_MS * 3);
+    const req = http.expectOne(`${URL}/times`);
+    await fixture.whenStable();
+    expect(button().disabled).toBe(true); // em voo
+    req.flush(grid({ state: 'READY', rows: [row(REG_1, '27', { times: { es_aaaaaaaa: 250_000 } }), row(REG_2, '14')] }));
+    await settle();
+    await fixture.whenStable();
+    expect(button().disabled).toBe(false);
   });
 
   it('erro 409 de resultado oficial recarrega a grade', async () => {

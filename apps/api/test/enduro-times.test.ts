@@ -212,6 +212,29 @@ describe('concorrência na mesma célula', () => {
   });
 });
 
+describe('grade oficializada segue o snapshot', () => {
+  it('nova versão das regras e inscrição cancelada depois de oficializar não mudam a grade', async () => {
+    const { event, ec, reg, post, grid } = await setup();
+    const a = await reg('Ana', '1');
+    const b = await reg('Bruno', '2');
+    await post({ times: [t(a, ES1, 60_000), t(a, ES2, 61_000), t(a, ES3, 62_000), t(b, ES1, 60_000), t(b, ES2, 70_000), t(b, ES3, 62_000)] });
+    expect((await org('POST', `/api/events/${event.id}/results/${ec.id}/${DAY}/officialize`)).statusCode).toBe(201);
+    const antes = await grid();
+    expect(antes.state).toBe('OFFICIAL');
+
+    // Muda a config (tira a ES2 e muda a tabela de pontos) e cancela uma inscrição, sem reabrir o dia.
+    const config = { ...ENDURO_TEMPLATE, specials: [ENDURO_TEMPLATE.specials[0]!, ENDURO_TEMPLATE.specials[2]!], points: [100, 90] };
+    const salvo = await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config, reason: 'Retirada a ES2 do percurso' });
+    expect(salvo.statusCode).toBe(200);
+    await db.registration.update({ where: { id: b }, data: { status: 'EXPIRED' } });
+
+    const depois = await grid();
+    expect(depois).toEqual(antes);
+    expect(depois.specials.map((s) => s.key)).toEqual([ES1, ES2, ES3]);
+    expect(depois.rows.map((r) => r.registrationId)).toEqual([a, b]);
+  });
+});
+
 describe('dia oficializado e permissões', () => {
   it('com oficial vigente: 409 RESULT_OFFICIAL, estado OFFICIAL na grade; reaberto volta a aceitar', async () => {
     const { event, ec, reg, post, grid } = await setup();

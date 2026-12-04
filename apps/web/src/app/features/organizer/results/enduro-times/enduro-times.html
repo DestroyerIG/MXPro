@@ -15,7 +15,10 @@
         <ui-status-badge tone="idle">Aguardando tempos</ui-status-badge>
       }
       @if (canOfficialize()) {
-        <button uiButton type="button" [disabled]="officializing()" (click)="openOfficialize()">Oficializar</button>
+        @if (hasPendingSaves()) {
+          <span class="text-xs text-ink-2" role="status">Aguarde: salvando os tempos…</span>
+        }
+        <button uiButton type="button" [disabled]="officializing() || hasPendingSaves()" (click)="openOfficialize()">Oficializar</button>
       }
     </div>
   </header>

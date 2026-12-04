@@ -1,9 +1,9 @@
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, InjectionToken, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
-import { toApiProblem } from '../../../../core/http/api-problem';
+import { isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay } from '../../../../shared/format/date-time';
 import { Button } from '../../../../shared/ui/button/button';
 import { ConfirmDialog } from '../../../../shared/ui/confirm-dialog/confirm-dialog';
@@ -21,6 +21,17 @@ import { ResultsApi, enduroGridUrl } from '../results-api';
  * precisar de timers falsos. É o jeito de o Angular tornar uma "constante" substituível.
  */
 export const ENDURO_SAVE_DEBOUNCE_MS = new InjectionToken<number>('ENDURO_SAVE_DEBOUNCE_MS', { providedIn: 'root', factory: () => 800 });
+
+/**
+ * Esperas, em ms, entre as tentativas de reenviar um lote que falhou por rede ou erro 5xx (a conexão na pista
+ * é ruim). Depois da última, repete a última. Também é um InjectionToken para o teste usar valores curtos.
+ */
+export const ENDURO_RETRY_DELAYS_MS = new InjectionToken<number[]>('ENDURO_RETRY_DELAYS_MS', { providedIn: 'root', factory: () => [2000, 5000, 10000] });
+
+const RETRY_MESSAGE = 'Sem conexão. Tentando de novo…';
+
+/** Falha passageira (sem rede ou 5xx): vale tentar de novo. 4xx é problema do dado e não adianta repetir. */
+const isTransient = (err: unknown): boolean => isOfflineError(err) || (err instanceof HttpErrorResponse && err.status >= 500);
 
 type CellStatus = 'dirty' | 'queued' | 'saving' | 'saved' | 'error';
 
@@ -64,6 +75,7 @@ export class EnduroTimes {
   private readonly toasts = inject(ToastService);
   private readonly session = inject(SessionService);
   private readonly debounceMs = inject(ENDURO_SAVE_DEBOUNCE_MS);
+  private readonly retryDelays = inject(ENDURO_RETRY_DELAYS_MS);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   // Parâmetros da rota (withComponentInputBinding).
@@ -90,6 +102,8 @@ export class EnduroTimes {
     return days.length > 1 ? days.map((d) => ({ id: d, label: formatCalendarDay(d) })) : [];
   });
   protected readonly canOfficialize = computed(() => this.isOrganizer() && this.grid()?.state === 'READY');
+  /** Há edição digitada, na fila ou em voo? Oficializar espera: o snapshot não pode sair antes do último tempo. */
+  protected readonly hasPendingSaves = computed(() => Object.values(this.edits()).some((e) => e.status === 'dirty' || e.status === 'queued' || e.status === 'saving'));
 
   protected selectDay(day: string): void {
     void this.router.navigate(['/painel/resultados', this.eventId(), 'enduro', this.eventCategoryId(), day]);
@@ -110,8 +124,9 @@ export class EnduroTimes {
   protected statusText(edit: CellEdit | undefined): string {
     switch (edit?.status) {
       case 'saving':
-      case 'queued':
         return 'Salvando…';
+      case 'queued':
+        return edit.message ?? 'Salvando…';
       case 'saved':
         return 'Salvo';
       case 'error':
@@ -202,6 +217,7 @@ export class EnduroTimes {
   private readonly queue = new Map<string, QueuedTime>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private inFlight = false;
+  private retryAttempt = 0;
   private destroyed = false;
 
   private enqueue(key: string, item: QueuedTime): void {
@@ -222,40 +238,62 @@ export class EnduroTimes {
     this.queue.clear();
     this.inFlight = true;
     for (const [key] of batch) this.patchEdit(key, { text: this.edits()[key]?.text ?? null, status: 'saving' });
+    let transient = false;
     try {
       const grid = await this.api.saveEnduroTimes(this.eventId(), this.eventCategoryId(), this.day(), { times: batch.map(([, t]) => t) });
+      this.retryAttempt = 0;
       this.grid.set(grid);
-      for (const [key] of batch) this.patchEdit(key, { text: null, status: 'saved' });
+      // Só fecha a célula que continua "Salvando…" com o valor enviado: se a pessoa a editou de novo enquanto o
+      // lote voltava (dirty/queued), o que ela digitou vale mais que o valor salvo.
+      for (const [key] of batch) if (this.edits()[key]?.status === 'saving') this.patchEdit(key, { text: null, status: 'saved' });
     } catch (err) {
-      this.onBatchError(batch, err);
+      transient = isTransient(err);
+      this.onBatchError(batch, err, transient);
     } finally {
       this.inFlight = false;
-      // A tela foi fechada com edições na fila enquanto esta gravação não voltava: manda agora.
-      if (this.destroyed && this.queue.size > 0) void this.flush();
+      // A tela foi fechada com edições na fila enquanto esta gravação não voltava: manda agora. Falha de rede
+      // não repete aqui (sem timers depois de destruir, senão seria um laço): o que sobrou fica na fila.
+      if (this.destroyed && !transient && this.queue.size > 0) void this.flush();
     }
   }
 
   /**
    * A API grava o lote numa transação: se uma célula falha, nenhuma do lote entra. As células com erro
-   * próprio mostram a mensagem; as demais voltam à fila e seguem no próximo lote.
+   * próprio mostram a mensagem; as demais voltam à fila e seguem no próximo lote. Falha de rede ou 5xx
+   * devolve o lote inteiro à fila e tenta de novo com espera crescente.
+   *
+   * Regra de ouro: um valor mais novo da mesma célula nunca é sobrescrito pelo lote que voltou. Por isso
+   * só devolve à fila quando a chave está livre e só mexe no estado da célula que continua "Salvando…".
    */
-  private onBatchError(batch: [string, QueuedTime][], err: unknown): void {
+  private onBatchError(batch: [string, QueuedTime][], err: unknown, transient: boolean): void {
     const problem = toApiProblem(err);
     const failed = new Set<number>();
     for (const field of Object.keys(problem.fields)) {
       const index = /^times\.(\d+)\./.exec(field)?.[1];
       if (index !== undefined) failed.add(Number(index));
     }
-    batch.forEach(([key], index) => {
+    batch.forEach(([key, item], index) => {
       const edit = this.edits()[key];
-      if (failed.size === 0 || failed.has(index)) {
+      const stillSaving = edit?.status === 'saving';
+      if (transient || (failed.size > 0 && !failed.has(index))) {
+        if (!this.queue.has(key)) this.queue.set(key, item);
+        if (stillSaving) this.patchEdit(key, { text: edit.text, status: 'queued', message: transient ? RETRY_MESSAGE : undefined });
+      } else if (stillSaving) {
         const message = Object.entries(problem.fields).find(([f]) => f.startsWith(`times.${index}.`))?.[1] ?? problem.message;
-        this.patchEdit(key, { text: edit?.text ?? null, status: 'error', message });
-      } else {
-        this.queue.set(key, batch[index][1]);
-        this.patchEdit(key, { text: edit?.text ?? null, status: 'queued' });
+        this.patchEdit(key, { text: edit.text, status: 'error', message });
       }
     });
+    if (transient) {
+      // Rede ou servidor fora: recarregar a grade não adianta. Espera crescente, parando na última do vetor.
+      const delay = this.retryDelays[Math.min(this.retryAttempt, this.retryDelays.length - 1)] ?? this.debounceMs;
+      this.retryAttempt++;
+      if (this.queue.size > 0 && !this.destroyed) {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => void this.flush(), delay);
+      }
+      return;
+    }
+    this.retryAttempt = 0;
     // Estado mudou por fora (dia oficializado, valor corrigido por outra pessoa): recarrega a grade.
     this.loaded.reload();
     if (this.queue.size > 0 && !this.destroyed) this.timer = setTimeout(() => void this.flush(), this.debounceMs);
@@ -267,6 +305,7 @@ export class EnduroTimes {
   protected readonly officializing = signal(false);
 
   protected openOfficialize(): void {
+    if (this.hasPendingSaves()) return; // o botão já fica desabilitado; isto cobre o clique que chega junto com o blur
     this.officializeDialog()?.open();
   }
   protected openReopen(): void {
