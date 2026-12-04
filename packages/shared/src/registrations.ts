@@ -74,19 +74,40 @@ export type ChangeRaceNumberRequest = z.input<typeof changeRaceNumberSchema>;
  * Inscrição manual (secretaria): piloto já cadastrado ou novo (e-mail opcional, sem senha) e o termo
  * assinado em papel. Nº, moto e equipe seguem as regras da inscrição pública.
  */
+/**
+ * Bloco do piloto da inscrição manual: ou `existingPilotId` (piloto já cadastrado) ou `name` (novo, com
+ * e-mail opcional). Validado campo a campo (e não por `z.union`) para o erro apontar o campo certo.
+ * E-mail vazio ("") vale como ausente: o formulário manda o campo em branco.
+ */
+const manualPilotSchema = z
+  .object({
+    existingPilotId: z.string().optional(),
+    name: z.string().trim().max(120, 'Use no máximo 120 caracteres.').optional(),
+    email: z
+      .string('Informe um e-mail válido.')
+      .trim()
+      .toLowerCase()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+  })
+  .superRefine((p, ctx) => {
+    if (p.existingPilotId) {
+      if (!z.uuid().safeParse(p.existingPilotId).success) ctx.addIssue({ code: 'custom', path: ['existingPilotId'], message: 'Piloto inválido.' });
+      return;
+    }
+    if (!p.name || p.name.length < 2) ctx.addIssue({ code: 'custom', path: ['name'], message: 'Informe o nome do piloto.' });
+    if (p.email && !z.email().max(254).safeParse(p.email).success) {
+      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Informe um e-mail válido.' });
+    }
+  })
+  .transform((p) =>
+    p.existingPilotId
+      ? ({ existingPilotId: p.existingPilotId } as { existingPilotId: string })
+      : ({ name: p.name!, ...(p.email ? { email: p.email } : {}) } as { name: string; email?: string }),
+  );
+
 export const createManualRegistrationSchema = z.object({
-  pilot: z.union([
-    z.object({ existingPilotId: z.uuid('Piloto inválido.') }),
-    z.object({
-      name: z.string('Informe o nome do piloto.').trim().min(2, 'Informe o nome do piloto.').max(120, 'Use no máximo 120 caracteres.'),
-      email: z
-        .string()
-        .trim()
-        .toLowerCase()
-        .pipe(z.email('Informe um e-mail válido.').max(254, 'E-mail longo demais.'))
-        .optional(),
-    }),
-  ]),
+  pilot: manualPilotSchema,
   eventCategoryId: createRegistrationSchema.shape.eventCategoryId,
   raceNumber: createRegistrationSchema.shape.raceNumber,
   bike: createRegistrationSchema.shape.bike,
