@@ -58,7 +58,16 @@ export class ResultsList {
   protected readonly rows = computed(() =>
     this.all()
       .filter((s) => s.day === this.day())
-      .map((s) => ({ ...s, badge: stateBadge(s), finished: `${s.heatsFinished}/${s.heatsTotal} ${s.heatsTotal === 1 ? 'bateria encerrada' : 'baterias encerradas'}` })),
+      .map((s) => {
+        // Enduro não tem bateria (a API manda heatsTotal 0, e motocross sempre tem ao menos uma): o item abre a grade de tempos.
+        const enduro = s.heatsTotal === 0;
+        return {
+          ...s,
+          enduro,
+          badge: stateBadge(s),
+          finished: enduro ? 'Tempos digitados' : `${s.heatsFinished}/${s.heatsTotal} ${s.heatsTotal === 1 ? 'bateria encerrada' : 'baterias encerradas'}`,
+        };
+      }),
   );
 
   protected readonly error = signal<string | null>(null);

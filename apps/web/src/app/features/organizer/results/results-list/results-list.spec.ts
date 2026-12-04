@@ -80,6 +80,25 @@ describe('ResultsList (/painel/resultados)', () => {
     expect(text(rowOf('Feminino'))).not.toContain('Não identificadas');
   });
 
+  it('o item de enduro (sem bateria) leva à grade de tempos, não à revisão', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
+    http = TestBed.inject(HttpTestingController);
+    await signInAs('ORGANIZER');
+    const fixture = TestBed.createComponent(ResultsList);
+    fixture.detectChanges();
+    await settle();
+    http.expectOne(EVENTS_URL).flush({ events: [EVENT] });
+    await settle();
+    TestBed.tick();
+    http.expectOne(resultsUrl(EVENT.id)).flush([summaryDto({ eventCategoryId: 'ec-enduro', categoryName: 'Enduro Pro', heatsTotal: 0, heatsFinished: 0, state: 'READY' })]);
+    await settle();
+    await fixture.whenStable();
+    el = fixture.nativeElement as HTMLElement;
+    const link = control(rowOf('Enduro Pro'), 'Tempos') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(`/painel/resultados/${EVENT.id}/enduro/ec-enduro/2099-03-13`);
+    expect(control(rowOf('Enduro Pro'), 'Revisar')).toBeUndefined();
+  });
+
   it('PDF e Planilha só aparecem na categoria oficial', async () => {
     await setup();
     expect(control(rowOf('MX2'), 'PDF')).toBeUndefined();

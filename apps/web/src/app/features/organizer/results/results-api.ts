@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { CategoryDayDetailDto, CategoryDaySummaryDto, OfficialRevisionDto } from '@mxpro/shared';
+import type { CategoryDayDetailDto, CategoryDaySummaryDto, EnduroGridDto, OfficialRevisionDto, SaveEnduroTimesRequest } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 import { downloadFile } from '../../../core/http/download';
 import { EVENTS_URL } from '../events/events-api';
@@ -9,6 +9,7 @@ export const resultsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/results
 export const categoryDayUrl = (eventId: string, eventCategoryId: string, day: string) => `${resultsUrl(eventId)}/${eventCategoryId}/${day}`;
 export const officialFileUrl = (eventId: string, officialResultId: string, format: OfficialFormat) =>
   `${EVENTS_URL}/${eventId}/official-results/${officialResultId}.${format}`;
+export const enduroGridUrl = (eventId: string, eventCategoryId: string, day: string) => `${EVENTS_URL}/${eventId}/enduro/${eventCategoryId}/${day}`;
 const heatActionUrl = (eventId: string, heatId: string, path: string) => `${EVENTS_URL}/${eventId}/heats/${heatId}/${path}`;
 
 export type OfficialFormat = 'pdf' | 'xlsx';
@@ -49,6 +50,15 @@ export class ResultsApi {
   }
   detail(eventId: string, eventCategoryId: string, day: string): Promise<CategoryDayDetailDto> {
     return firstValueFrom(this.http.get<CategoryDayDetailDto>(categoryDayUrl(eventId, eventCategoryId, day)));
+  }
+
+  // ─── Enduro: grade de tempos digitados ───
+  enduroGrid(eventId: string, eventCategoryId: string, day: string): Promise<EnduroGridDto> {
+    return firstValueFrom(this.http.get<EnduroGridDto>(enduroGridUrl(eventId, eventCategoryId, day)));
+  }
+  /** Grava um lote de tempos; a API responde com a grade já recalculada (a classificação não é refeita no front). */
+  saveEnduroTimes(eventId: string, eventCategoryId: string, day: string, body: SaveEnduroTimesRequest): Promise<EnduroGridDto> {
+    return firstValueFrom(this.http.post<EnduroGridDto>(`${enduroGridUrl(eventId, eventCategoryId, day)}/times`, body));
   }
 
   // ─── Correções e passagens não identificadas (todas devolvem os ids aceitos) ───

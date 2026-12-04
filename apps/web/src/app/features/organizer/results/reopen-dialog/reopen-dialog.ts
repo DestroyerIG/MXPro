@@ -1,5 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal, viewChild } from '@angular/core';
-import type { OfficialRevisionDto } from '@mxpro/shared';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { apiErrorCode, toApiProblem } from '../../../../core/http/api-problem';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { ReasonDialog } from '../reason-dialog/reason-dialog';
@@ -26,7 +25,7 @@ import { ResultsApi } from '../results-api';
       (confirmed)="reopen($event)"
     >
       <p class="text-sm text-ink-2">
-        A revisão {{ revision()?.revision }} deixa de valer, o resultado volta a "Provisório" e as correções ficam liberadas. Para
+        {{ revisionLabel() }} deixa de valer, o resultado volta a "Provisório" e as correções ficam liberadas. Para
         valer de novo, oficialize outra vez.
       </p>
     </app-reason-dialog>
@@ -39,8 +38,12 @@ export class ReopenDialog {
 
   readonly eventId = input.required<string>();
   readonly categoryName = input.required<string>();
-  /** A revisão vigente (a que será reaberta). */
-  readonly revision = input<OfficialRevisionDto | null>(null);
+  /** A revisão vigente (a que será reaberta). O nº é opcional: a grade do enduro só conhece o id do oficial. */
+  readonly revision = input<{ id: string; revision?: number } | null>(null);
+  protected readonly revisionLabel = computed(() => {
+    const n = this.revision()?.revision;
+    return n === undefined ? 'A revisão vigente' : `A revisão ${n}`;
+  });
   readonly changed = output<void>();
 
   protected readonly busy = signal(false);
@@ -58,7 +61,7 @@ export class ReopenDialog {
     try {
       await this.api.reopen(this.eventId(), revision.id, reason);
       this.dialog().close();
-      this.toasts.show(`Revisão ${revision.revision} de ${this.categoryName()} reaberta.`, { tone: 'ok' });
+      this.toasts.show(`${revision.revision === undefined ? 'Resultado' : `Revisão ${revision.revision}`} de ${this.categoryName()} reaberta.`, { tone: 'ok' });
       this.changed.emit();
     } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });

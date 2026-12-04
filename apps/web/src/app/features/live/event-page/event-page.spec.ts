@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -644,6 +644,35 @@ describe('EventPage (página pública ao vivo)', () => {
     feed.stale.set(true);
     await fixture.whenStable();
     expect(text()).toContain('Sem conexão. Classificação atualizada às 10:04:05; reconectando…');
+  });
+  describe('categoria de enduro (sem bateria)', () => {
+    const ENDURO_EVENT = (overrides: Partial<LiveEventDto> = {}) =>
+      liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2' }, { id: 'end', name: 'Enduro' }], heats: [summary('h1')], ...overrides });
+
+    it('oficializada: mostra só o link "Resultado oficial (PDF)", sem bateria nem geral do dia', async () => {
+      const { el, text, tabs } = await setup(ENDURO_EVENT({ officials: [{ categoryId: 'end', day: '2026-12-05', revision: 1 }] }));
+      tabs('Categorias')[1].click();
+      await TestBed.inject(ApplicationRef).whenStable();
+      const link = el.querySelector<HTMLAnchorElement>('[data-testid="enduro-official"] a')!;
+      expect(link.textContent).toContain('Resultado oficial (PDF)');
+      expect(link.getAttribute('href')).toBe(`${LIVE_API_URL}/events/${TEST_EVENT_ID}/official/end/2026-12-05.pdf`);
+      expect(el.querySelector('[data-testid="main-heat"]')).toBeNull();
+      expect(text()).not.toContain('Nenhuma bateria');
+    });
+
+    it('sem oficial: "Resultado ainda não oficializado" e nenhum link', async () => {
+      const { el, text, tabs } = await setup(ENDURO_EVENT());
+      tabs('Categorias')[1].click();
+      await TestBed.inject(ApplicationRef).whenStable();
+      expect(text()).toContain('Resultado ainda não oficializado');
+      expect(el.querySelector('[data-testid="enduro-official"] a')).toBeNull();
+    });
+
+    it('a categoria de motocross continua mostrando as baterias', async () => {
+      const { el } = await setup(ENDURO_EVENT());
+      expect(el.querySelector('[data-testid="main-heat"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="enduro-official"]')).toBeNull();
+    });
   });
 });
 
