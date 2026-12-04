@@ -194,8 +194,29 @@ export class EnduroTimes {
     if (box.value !== digits) box.value = digits;
     this.patchEdit(cellKey(row.registrationId, specialKey), { parts: { ...this.cellParts(row, specialKey), [part]: digits }, status: 'dirty' });
     if (digits.length < PART_MAX_LENGTH[part]) return;
-    if (part === 'sec') box.parentElement?.querySelector<HTMLInputElement>('input[data-part="ms"]')?.focus();
+    if (part === 'sec') this.focusBox(box.parentElement?.querySelector<HTMLInputElement>('input[data-part="ms"]'));
     else if (part === 'ms') this.focusNextCell(box);
+  }
+
+  /**
+   * Colar um tempo completo ("4:05.300") numa das caixas: o `maxlength` cortaria o texto e o filtro de dígitos
+   * o transformaria em "405" minutos. Então, se o texto tem `:` ou `.`, cancelamos a colagem normal
+   * (`preventDefault`), passamos pelo `parseTimeInput` e espalhamos nas três caixas. Só dígitos segue o fluxo normal.
+   */
+  protected onPartPaste(event: ClipboardEvent, row: EnduroGridRowDto, specialKey: string): void {
+    const pasted = (event.clipboardData?.getData('text') ?? '').trim();
+    if (!/[:.,]/.test(pasted)) return;
+    event.preventDefault();
+    const key = cellKey(row.registrationId, specialKey);
+    const parsed = parseTimeInput(pasted);
+    if (parsed.ok) this.patchEdit(key, { parts: toParts(parsed.ms), status: 'dirty' });
+    else this.patchEdit(key, { parts: this.cellParts(row, specialKey), status: 'error', message: parsed.message });
+  }
+
+  /** Foca a caixa e seleciona o conteúdo: o que a pessoa digitar substitui o valor que já estava lá (senão o maxlength ignora). */
+  private focusBox(box: HTMLInputElement | null | undefined): void {
+    box?.focus();
+    box?.select();
   }
 
   /**
@@ -256,7 +277,7 @@ export class EnduroTimes {
   private focusNextCell(from: HTMLInputElement): void {
     const groups = [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-cell]')];
     const target = groups[groups.indexOf(from.closest<HTMLElement>('[data-cell]')!) + 1]?.querySelector<HTMLInputElement>('input');
-    if (target) target.focus();
+    if (target) this.focusBox(target);
     else from.blur();
   }
 

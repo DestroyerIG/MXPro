@@ -4,7 +4,7 @@
   <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
     <div>
       <h1 class="text-2xl font-bold">{{ g.categoryName }} • {{ dayLabel() }}</h1>
-      <p class="mt-1 text-sm text-ink-2">Digite o tempo de cada especial (ex.: 4:12.310). Salva sozinho.</p>
+      <p class="mt-1 text-sm text-ink-2">Digite minutos, segundos e milésimos de cada especial (ex.: 4 : 12 . 310) ou cole o tempo inteiro (4:12.310). Salva sozinho.</p>
     </div>
     <div class="flex items-center gap-2">
       @if (g.state === 'OFFICIAL') {
@@ -89,6 +89,7 @@
                         [readOnly]="readonly()"
                         (input)="onPartInput(r, s.key, p.part, $event)"
                         (keydown.enter)="next($event)"
+                        (paste)="onPartPaste($event, r, s.key)"
                       />
                       @if (!last) {
                         <span aria-hidden="true" class="font-bold text-ink-2">{{ p.separator }}</span>

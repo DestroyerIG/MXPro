@@ -298,6 +298,54 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       req.flush(empty);
     });
 
+    const paste = (box: HTMLInputElement, text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+      box.dispatchEvent(event);
+      return event;
+    };
+
+    it('colar um tempo completo espalha nas três caixas e grava o tempo certo', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min] = boxes('first', 1);
+      min.focus();
+      expect(paste(min, '4:05.300').defaultPrevented).toBe(true);
+      await fixture.whenStable();
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['4', '05', '300']);
+      leave(min);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 245_300 }] });
+      req.flush(empty);
+    });
+
+    it('colar um tempo inválido mostra o erro do parser e não muda as caixas', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min] = boxes('first', 1);
+      input(min, '7');
+      paste(min, '4:75.000');
+      await fixture.whenStable();
+      expect(rowText(0)).toContain('Use o formato m:ss.mmm');
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['7', '', '']);
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('colar só dígitos segue o filtro normal (sem cancelar a colagem)', async () => {
+      await setup();
+      expect(paste(boxes('second', 2)[0], '123').defaultPrevented).toBe(false);
+    });
+
+    it('o foco que entra numa caixa pelo auto-avanço seleciona o conteúdo', async () => {
+      await setup();
+      const [, sec, ms] = boxes('first', 1); // 4:10.000 salvo
+      input(sec, '12');
+      expect(document.activeElement).toBe(ms);
+      expect([ms.selectionStart, ms.selectionEnd]).toEqual([0, 3]);
+    });
+
     it('segundos a partir de 60 dão o erro do formato na célula e não enviam', async () => {
       const fixture = await setup();
       await type(cell('second', 2), '4:60.000', fixture);
