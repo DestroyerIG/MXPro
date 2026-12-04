@@ -102,6 +102,12 @@ export class BrandSettings {
     return this.attempted() || touched ? (this.schemaErrors()[field] ?? null) : null;
   }
 
+  /** O campo tem onde mostrar o erro agora? (logoUrl só com "Outro endereço"; publicNameDisplay nunca.) */
+  private hasSlot(field: FieldName): boolean {
+    if (field === 'logoUrl') return this.model().logoChoice === 'OTHER';
+    return field !== 'publicNameDisplay' && (FIELDS as readonly string[]).includes(field);
+  }
+
   protected pickColor(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.brandForm.primaryColor().value.set(value.toUpperCase());
@@ -114,7 +120,13 @@ export class BrandSettings {
     this.generalError.set(null);
     this.serverErrors.set({});
     const result = this.validation();
-    if (!result.success) return;
+    if (!result.success) {
+      // Erro de um campo sem lugar na tela (ex.: logoUrl com logo do site escolhido) vira mensagem geral:
+      // salvar nunca pode parecer que não fez nada.
+      const hidden = Object.entries(this.schemaErrors()).filter(([f]) => !this.hasSlot(f as FieldName));
+      if (hidden.length > 0) this.generalError.set(hidden.map(([, m]) => m).join(' '));
+      return;
+    }
     // submit(): enquanto a ação roda, `submitting()` fica true (o botão usa isso para desabilitar).
     void submit(this.brandForm, async () => {
       try {
@@ -124,7 +136,7 @@ export class BrandSettings {
         this.saved.set(true);
       } catch (err) {
         const problem = toApiProblem(err);
-        const known = Object.entries(problem.fields).filter(([f]) => (FIELDS as readonly string[]).includes(f));
+        const known = Object.entries(problem.fields).filter(([f]) => this.hasSlot(f as FieldName));
         if (known.length > 0) this.serverErrors.set(Object.fromEntries(known));
         else this.generalError.set(problem.message);
       }

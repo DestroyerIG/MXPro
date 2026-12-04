@@ -28,7 +28,9 @@ describe('BrandSettings (/painel/configuracoes)', () => {
   async function open(current: Branding = CURRENT) {
     fixture = TestBed.createComponent(BrandSettings);
     root = fixture.nativeElement as HTMLElement;
-    http.expectOne(BRANDING_URL).flush(current);
+    const get = http.expectOne(BRANDING_URL);
+    expect(get.request.cache).toBe('no-cache');
+    get.flush(current);
     await settle();
   }
   /** Deixa as promessas da tela (HttpClient -> firstValueFrom) terminarem e a tela redesenhar. */
@@ -162,6 +164,26 @@ describe('BrandSettings (/painel/configuracoes)', () => {
     await settle();
     expect(errors()).toEqual(['Nome já em uso.']);
     expect(root.textContent).not.toContain('Marca salva.');
+  });
+
+  it('logo do site com origem http: salvar mostra erro geral e não chama a API', async () => {
+    await open(); // o teste roda em http://localhost, então a URL absoluta do logo reprova no schema
+    radio('logo', 'COLOR').click();
+    await fixture.whenStable();
+    await save();
+    http.expectNone(BRANDING_URL);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('https://');
+  });
+
+  it('erro 400 de campo sem lugar na tela cai na mensagem geral', async () => {
+    await open();
+    await save();
+    http.expectOne(BRANDING_URL).flush(
+      { code: 'VALIDATION_ERROR', message: 'Exibição inválida.', details: [{ field: 'publicNameDisplay', message: 'x' }] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Exibição inválida.');
   });
 
   it('erro 400 sem campo aparece como mensagem geral', async () => {

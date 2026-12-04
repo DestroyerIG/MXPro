@@ -34,7 +34,9 @@ describe('BrandingService', () => {
   it('refresh: aplica a marca da API (variáveis CSS) e guarda no aparelho', async () => {
     const service = create();
     const done = service.refresh();
-    http.expectOne(BRANDING_URL).flush(TRILHA);
+    const req = http.expectOne(BRANDING_URL);
+    expect(req.request.cache).toBe('no-cache'); // a API manda max-age=60; a marca precisa ser a atual
+    req.flush(TRILHA);
     await done;
     expect(service.branding()).toEqual(TRILHA);
     expect(cssVar('--brand-primary')).toBe('#1c7ed6');

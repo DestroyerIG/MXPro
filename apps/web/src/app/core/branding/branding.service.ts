@@ -38,7 +38,7 @@ export class BrandingService {
   /** Busca a marca atual na API. Nunca lança erro: falhou = mantém a que está aplicada. */
   async refresh(): Promise<void> {
     try {
-      const branding = await firstValueFrom(this.http.get<Branding>(BRANDING_URL).pipe(timeout(BRANDING_TIMEOUT_MS)));
+      const branding = await firstValueFrom(this.http.get<Branding>(BRANDING_URL, { cache: 'no-cache' }).pipe(timeout(BRANDING_TIMEOUT_MS)));
       if (this.tryApply(branding)) writeCache(branding);
     } catch {
       // Offline ou API fora do ar: segue com a marca em cache/padrão.
