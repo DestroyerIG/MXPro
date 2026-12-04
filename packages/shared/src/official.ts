@@ -67,6 +67,52 @@ export interface OfficialSnapshot {
   corrections: OfficialCorrection[];
 }
 
+export interface EnduroOfficialRow {
+  position: number | null;
+  registrationId: string;
+  raceNumber: string;
+  fullName: string;
+  team: string | null;
+  bike: string;
+  /** Tempo por especial, na ordem de `specials` (nulo = sem tempo). */
+  specials: (number | null)[];
+  totalMs: number | null;
+  gapMs: number | null;
+  status: 'FINISHED' | 'INCOMPLETE';
+  points: number;
+}
+
+/** Correção de tempo (substituição ou apagamento) feita no dia, para o PDF/planilha. */
+export interface EnduroTimeCorrection {
+  raceNumber: string;
+  fullName: string;
+  specialName: string;
+  beforeMs: number | null;
+  afterMs: number | null;
+  reason: string;
+  at: number;
+}
+
+/** Snapshot do Enduro: `dayStandings[i].heats` é `[{ heatId: 'enduro-day', status, position, points }]`. */
+export interface EnduroOfficialSnapshot {
+  schemaVersion: 1;
+  kind: 'ENDURO';
+  event: { id: string; name: string; timeZone: string };
+  category: { eventCategoryId: string; categoryId: string; name: string };
+  day: string;
+  specials: { key: string; name: string }[];
+  enduroRows: EnduroOfficialRow[];
+  dayStandings: OfficialDayRow[];
+  corrections: EnduroTimeCorrection[];
+}
+
+/** Snapshot de motocross antigo não tem `kind` e continua sendo lido como motocross. */
+export type AnyOfficialSnapshot = OfficialSnapshot | EnduroOfficialSnapshot;
+
+export function isEnduroSnapshot(s: AnyOfficialSnapshot): s is EnduroOfficialSnapshot {
+  return 'kind' in s && s.kind === 'ENDURO';
+}
+
 export interface OfficialRevisionDto {
   id: string;
   revision: number;

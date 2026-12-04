@@ -69,3 +69,37 @@ export const changeRaceNumberSchema = z.object({
     .max(300, 'Use no máximo 300 caracteres.'),
 });
 export type ChangeRaceNumberRequest = z.input<typeof changeRaceNumberSchema>;
+
+/**
+ * Inscrição manual (secretaria): piloto já cadastrado ou novo (e-mail opcional, sem senha) e o termo
+ * assinado em papel. Nº, moto e equipe seguem as regras da inscrição pública.
+ */
+export const createManualRegistrationSchema = z.object({
+  pilot: z.union([
+    z.object({ existingPilotId: z.uuid('Piloto inválido.') }),
+    z.object({
+      name: z.string('Informe o nome do piloto.').trim().min(2, 'Informe o nome do piloto.').max(120, 'Use no máximo 120 caracteres.'),
+      email: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .pipe(z.email('Informe um e-mail válido.').max(254, 'E-mail longo demais.'))
+        .optional(),
+    }),
+  ]),
+  eventCategoryId: createRegistrationSchema.shape.eventCategoryId,
+  raceNumber: createRegistrationSchema.shape.raceNumber,
+  bike: createRegistrationSchema.shape.bike,
+  team: createRegistrationSchema.shape.team,
+  paperConsent: z.literal(true, 'Confirme que o termo e a política de privacidade foram assinados em papel.'),
+});
+export type CreateManualRegistrationRequest = z.input<typeof createManualRegistrationSchema>;
+
+/** Item da busca de pilotos (só equipe): e-mail mascarado, nunca completo. */
+export interface PilotSearchItemDto {
+  id: string;
+  name: string;
+  /** Formato `r***@gmail.com`; nulo se o piloto não tem e-mail. */
+  emailMasked: string | null;
+  lastRaceNumber: string | null;
+}

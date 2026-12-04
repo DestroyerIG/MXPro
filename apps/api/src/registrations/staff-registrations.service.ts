@@ -27,6 +27,7 @@ function toStaffDto(r: StaffRow): StaffRegistrationDto {
     id: r.id,
     raceNumber: r.raceNumber,
     pilot: r.pilot,
+    source: r.source,
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     bike: r.bike,
     team: r.team,

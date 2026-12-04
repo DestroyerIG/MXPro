@@ -37,7 +37,8 @@ export class AuthService {
 
     // Mesmo trabalho (verificação argon2) exista ou não o e-mail: o tempo de resposta não revela
     // quais e-mails estão cadastrados. E a mensagem é a mesma nos dois casos.
-    const passwordOk = user
+    // Conta sem senha (piloto cadastrado pela secretaria) nunca loga: cai no mesmo caminho do e-mail inexistente.
+    const passwordOk = user?.passwordHash
       ? await verify(user.passwordHash, password)
       : await verify(await this.getDummyHash(), password).then(() => false);
 
@@ -103,6 +104,6 @@ export class AuthService {
   }
 }
 
-function toSessionUser(u: { id: string; name: string; email: string; role: SessionUser['role'] }): SessionUser {
-  return { id: u.id, name: u.name, email: u.email, role: u.role };
+function toSessionUser(u: { id: string; name: string; email: string | null; role: SessionUser['role'] }): SessionUser {
+  return { id: u.id, name: u.name, email: u.email ?? '', role: u.role };
 }

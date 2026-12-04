@@ -15,6 +15,7 @@ const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   id: `r${patch.raceNumber}`,
   raceNumber: '1',
   pilot: { id: 'p', name: 'Piloto', email: 'p@mxpro.test' },
+  source: 'PUBLIC',
   category: { id: 'mx2', name: 'MX2' },
   bike: 'Honda CRF 250F',
   team: null,

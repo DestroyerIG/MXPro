@@ -86,6 +86,9 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
   if (reg.status !== 'PENDING_PAYMENT') {
     throw new AppError(409, 'REGISTRATION_NOT_PENDING', 'Esta inscrição não está aguardando pagamento.');
   }
+  if (!reg.pilot.email) {
+    throw new AppError(409, 'PILOT_WITHOUT_EMAIL', 'O piloto não tem e-mail cadastrado para gerar o Pix.');
+  }
   const open = reg.payments[0];
   if (open && open.expiresAt > now) return toDto(open); // o Pix atual ainda vale: o mesmo QR Code
   if (!reg.holdExpiresAt || reg.holdExpiresAt <= now) {

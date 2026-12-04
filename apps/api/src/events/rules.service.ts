@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@mxpro/db';
-import { MOTOCROSS_TEMPLATE, type RaceConfig, raceConfigSchema } from '@mxpro/rules-engine';
+import { ENDURO_TEMPLATE, MOTOCROSS_TEMPLATE, type RaceConfig, raceConfigSchema } from '@mxpro/rules-engine';
 import { type EventCategoryRulesDto, MODALITY_LABELS, type Modality, type RulesVersionDto, saveRulesSchema } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { editableEvent, existingEvent, fieldError } from './event-guard.ts';
@@ -13,7 +13,7 @@ import { editableEvent, existingEvent, fieldError } from './event-guard.ts';
  */
 
 /** Modelo pronto de cada modalidade que o motor já cobre. */
-const TEMPLATES: Partial<Record<Modality, RaceConfig>> = { MOTOCROSS: MOTOCROSS_TEMPLATE };
+const TEMPLATES: Partial<Record<Modality, RaceConfig>> = { MOTOCROSS: MOTOCROSS_TEMPLATE, ENDURO: ENDURO_TEMPLATE };
 
 const versionInclude = { createdBy: { select: { id: true, name: true } } } satisfies Prisma.RaceConfigVersionInclude;
 type VersionRow = Prisma.RaceConfigVersionGetPayload<{ include: typeof versionInclude }>;
@@ -34,8 +34,12 @@ async function eventCategoryOf(db: PrismaClient, eventId: string, id: string) {
   return ec;
 }
 
-/** Congelada = alguma bateria com esta categoria já começou (em prova ou encerrada). */
+/**
+ * Congelada = alguma bateria com esta categoria já começou (em prova ou encerrada) ou, no Enduro
+ * (sem bateria), já existe tempo de especial digitado.
+ */
 async function isFrozen(db: PrismaClient, eventCategoryId: string): Promise<boolean> {
+  if ((await db.enduroStageTime.count({ where: { eventCategoryId } })) > 0) return true;
   const started = await db.heatCategory.count({
     where: { eventCategoryId, heat: { status: { in: ['IN_PROGRESS', 'FINISHED'] } } },
   });

@@ -215,7 +215,7 @@ export async function createRegistration(
           data: { name: account.name, email: account.email, passwordHash, role: 'PILOT' },
           select: { id: true, name: true, email: true },
         });
-        newUser = { ...user, role: 'PILOT' };
+        newUser = { id: user.id, name: user.name, email: account.email, role: 'PILOT' };
         pilotId = user.id;
         await tx.consent.create({
           data: { userId: pilotId, kind: 'PRIVACY_POLICY', documentVersion: CONSENT_DOCUMENT_VERSION, ip: ctx.meta.ip ?? null, userAgent: ctx.meta.userAgent?.slice(0, 300) ?? null },
