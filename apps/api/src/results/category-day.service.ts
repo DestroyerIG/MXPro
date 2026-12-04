@@ -88,6 +88,7 @@ async function summarize(db: PrismaClient, cat: CategoryRef, day: string, heats:
     eventCategoryId: cat.eventCategoryId,
     categoryId: cat.categoryId,
     categoryName: cat.categoryName,
+    modality: 'MOTOCROSS',
     day,
     state,
     heatsFinished: active.filter((h) => h.status === 'FINISHED').length,
@@ -216,7 +217,7 @@ async function enduroSummaries(
       out.push({
         day,
         cat,
-        summary: { ...cat, day, state, heatsFinished: 0, heatsTotal: 0, unresolvedCount: 0, current, lateEventCount: 0, heatsChanged: false },
+        summary: { ...cat, modality: 'ENDURO', day, state, heatsFinished: 0, heatsTotal: 0, unresolvedCount: 0, current, lateEventCount: 0, heatsChanged: false },
       });
     }
   }

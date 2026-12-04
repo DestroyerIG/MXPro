@@ -7,6 +7,7 @@ export function summaryDto(patch: Partial<CategoryDaySummaryDto> = {}): Category
     eventCategoryId: '019a8f00-0000-7000-8000-0000000002a1',
     categoryId: '019a8f00-0000-7000-8000-0000000001a1',
     categoryName: 'MX1',
+    modality: 'MOTOCROSS',
     day: '2099-03-13',
     state: 'PENDING',
     heatsFinished: 1,

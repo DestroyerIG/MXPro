@@ -23,7 +23,7 @@ export async function computeLiveEvent(
   const event = await db.event.findFirst({
     where: { id: eventId, status: { in: [...PUBLIC_EVENT_STATUSES] } },
     include: {
-      categories: { select: { category: { select: { id: true, name: true } } } },
+      categories: { select: { modality: true, category: { select: { id: true, name: true } } } },
       heats: {
         where: { status: { not: 'CANCELED' } },
         select: { id: true, name: true, status: true, scheduledAt: true, categories: { select: { eventCategory: { select: { categoryId: true } } } } },
@@ -94,7 +94,7 @@ export async function computeLiveEvent(
     timeZone: event.timeZone,
     startDate: isoDate(event.startDate),
     endDate: isoDate(event.endDate),
-    categories: event.categories.map((c) => c.category).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    categories: event.categories.map((c) => ({ ...c.category, modality: c.modality === 'ENDURO' ? ('ENDURO' as const) : ('MOTOCROSS' as const) })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
     heats: summaries.map((s) => s.dto),
     days,
     onAirHeatId: onAir?.dto.id ?? null,

@@ -61,7 +61,7 @@ export default [
       },
       {
         path: 'resultados',
-        canMatch: [requireRoles('ORGANIZER')],
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
         loadComponent: () => import('./results/results-list/results-list').then((m) => m.ResultsList),
         title: 'Resultados | MXPro',
       },

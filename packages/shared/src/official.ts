@@ -127,6 +127,8 @@ export interface CategoryDaySummaryDto {
   eventCategoryId: string;
   categoryId: string;
   categoryName: string;
+  /** Enduro não tem bateria: o item abre a grade de tempos em vez da revisão. */
+  modality: 'MOTOCROSS' | 'ENDURO';
   day: string;
   state: CategoryDayState;
   heatsFinished: number;

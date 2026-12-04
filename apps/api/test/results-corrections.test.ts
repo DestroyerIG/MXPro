@@ -184,7 +184,6 @@ describe('correções do organizador', () => {
     const s = await setup();
     await runHeat(s);
     const routes: [string, string, object?][] = [
-      ['GET', `/api/events/${s.ev.id}/results`],
       ['GET', `/api/events/${s.ev.id}/results/${s.mx2.ec.id}/${DAY}`],
       ['POST', `${base(s)}/corrections/penalty`, { registrationId: s.a.id, penaltyMs: 10_000, reason: REASON }],
       ['POST', `${base(s)}/corrections/dsq`, { registrationId: s.a.id, reason: REASON }],
@@ -199,6 +198,9 @@ describe('correções do organizador', () => {
         expect(res.statusCode, `${role} ${method} ${url}`).toBe(403);
       }
     }
+    // A lista é da equipe de secretaria (ela digita os tempos do enduro); o cronometrista não a lê.
+    expect((await (await actingAs(app, db, 'TIMEKEEPER'))('GET', `/api/events/${s.ev.id}/results`)).statusCode).toBe(403);
+    expect((await (await actingAs(app, db, 'SECRETARY'))('GET', `/api/events/${s.ev.id}/results`)).statusCode).toBe(200);
     expect(await db.timingEvent.count({ where: { deviceId: 'painel' } })).toBe(0);
   });
 
@@ -332,7 +334,7 @@ describe('categoria no dia', () => {
       ['2027-03-13', 'MX2'],
       ['2027-03-14', 'MX2'],
     ]);
-    expect(list[1]).toMatchObject({ eventCategoryId: s.mx2.ec.id, categoryId: s.mx2.cat.id, state: 'PENDING', heatsFinished: 0, heatsTotal: 1, current: null, lateEventCount: 0, heatsChanged: false });
+    expect(list[1]).toMatchObject({ eventCategoryId: s.mx2.ec.id, categoryId: s.mx2.cat.id, modality: 'MOTOCROSS', state: 'PENDING', heatsFinished: 0, heatsTotal: 1, current: null, lateEventCount: 0, heatsChanged: false });
   });
 
   it('o detalhe fica PENDING com bateria em andamento e READY com todas encerradas ou canceladas', async () => {

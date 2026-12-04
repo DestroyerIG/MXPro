@@ -80,7 +80,7 @@ export interface LiveEventDto {
   startDate: string;
   endDate: string;
   /** `id` é o `categoryId` do catálogo. */
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; modality: 'MOTOCROSS' | 'ENDURO' }[];
   heats: LiveHeatSummaryDto[];
   /** Datas AAAA-MM-DD em ordem crescente. */
   days: string[];

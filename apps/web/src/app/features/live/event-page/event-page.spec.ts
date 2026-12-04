@@ -130,8 +130,8 @@ describe('EventPage (página pública ao vivo)', () => {
   it('as abas de categoria trocam a tabela', async () => {
     const event = liveEvent('h1', {
       categories: [
-        { id: 'mx1', name: 'MX1' },
-        { id: 'mx2', name: 'MX2' },
+        { id: 'mx1', name: 'MX1', modality: 'MOTOCROSS' },
+        { id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' },
       ],
       heats: [summary('h1', { status: 'IN_PROGRESS', startedAt: 1, categoryIds: ['mx1', 'mx2'] })],
     });
@@ -225,8 +225,8 @@ describe('EventPage (página pública ao vivo)', () => {
     const event = liveEvent(null, {
       days: [],
       categories: [
-        { id: 'mx1', name: 'MX1' },
-        { id: 'mx2', name: 'MX2' },
+        { id: 'mx1', name: 'MX1', modality: 'MOTOCROSS' },
+        { id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' },
       ],
       heats: [summary('h1', { scheduledAt: null, day: null, categoryIds: ['mx1', 'mx2'] })],
     });
@@ -471,8 +471,8 @@ describe('EventPage (página pública ao vivo)', () => {
   it('a geral do dia de outra categoria não fica na tela enquanto a nova carrega', async () => {
     const event = liveEvent('h1', {
       categories: [
-        { id: 'mx1', name: 'MX1' },
-        { id: 'mx2', name: 'MX2' },
+        { id: 'mx1', name: 'MX1', modality: 'MOTOCROSS' },
+        { id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' },
       ],
       heats: [summary('h1', { status: 'IN_PROGRESS', startedAt: 1, categoryIds: ['mx1', 'mx2'] })],
     });
@@ -647,7 +647,7 @@ describe('EventPage (página pública ao vivo)', () => {
   });
   describe('categoria de enduro (sem bateria)', () => {
     const ENDURO_EVENT = (overrides: Partial<LiveEventDto> = {}) =>
-      liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2' }, { id: 'end', name: 'Enduro' }], heats: [summary('h1')], ...overrides });
+      liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, { id: 'end', name: 'Enduro', modality: 'ENDURO' }], heats: [summary('h1')], ...overrides });
 
     it('oficializada: mostra só o link "Resultado oficial (PDF)", sem bateria nem geral do dia', async () => {
       const { el, text, tabs } = await setup(ENDURO_EVENT({ officials: [{ categoryId: 'end', day: '2026-12-05', revision: 1 }] }));
@@ -666,6 +666,12 @@ describe('EventPage (página pública ao vivo)', () => {
       await TestBed.inject(ApplicationRef).whenStable();
       expect(text()).toContain('Resultado ainda não oficializado');
       expect(el.querySelector('[data-testid="enduro-official"] a')).toBeNull();
+    });
+
+    it('motocross sem nenhuma bateria mantém a mensagem de sempre (a modalidade manda)', async () => {
+      const { el, text } = await setup(ENDURO_EVENT({ heats: [] }));
+      expect(el.querySelector('[data-testid="enduro-official"]')).toBeNull();
+      expect(text()).toContain('Nenhuma bateria desta categoria neste dia.');
     });
 
     it('a categoria de motocross continua mostrando as baterias', async () => {

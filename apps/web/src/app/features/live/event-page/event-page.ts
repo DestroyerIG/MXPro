@@ -128,14 +128,8 @@ export class EventPage {
   });
 
   // --- enduro: sem bateria nem ao vivo, só o resultado oficial ---
-  /**
-   * O ao vivo público não recebe a modalidade; o enduro é a categoria que não tem bateria em nenhum dia do
-   * evento (o tempo é digitado, não cronometrado na pista). Para ela só vale o PDF oficial.
-   */
-  protected readonly isEnduro = computed(() => {
-    const category = this.category();
-    return !!category && !!this.event() && !this.heatViews().some((h) => h.summary.categoryIds.includes(category));
-  });
+  /** Enduro: o tempo é digitado, não há bateria nem ao vivo; para a categoria só vale o PDF oficial. */
+  protected readonly isEnduro = computed(() => this.event()?.categories.find((c) => c.id === this.category())?.modality === 'ENDURO');
   /** Link do PDF oficial do enduro neste dia (nulo enquanto não houver revisão oficial vigente). */
   protected readonly enduroPdfUrl = computed(() => {
     const category = this.category();

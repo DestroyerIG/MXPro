@@ -246,7 +246,7 @@ describe('GET /events/:id/results', () => {
   it('inclui o item do enduro: PENDING sem tempo (primeiro dia), READY com tempo, OFFICIAL com oficial', async () => {
     const { event, ec, reg, post } = await setup();
     const list = async () => ((await org('GET', `/api/events/${event.id}/results`)).json() as CategoryDaySummaryDto[]).filter((i) => i.eventCategoryId === ec.id);
-    expect(await list()).toMatchObject([{ day: DAY, state: 'PENDING', categoryName: 'Enduro Pro', heatsTotal: 0 }]);
+    expect(await list()).toMatchObject([{ day: DAY, state: 'PENDING', categoryName: 'Enduro Pro', modality: 'ENDURO', heatsTotal: 0 }]);
 
     const a = await reg('Ana', '1');
     await post({ times: [t(a, ES1, 60_000)] }, DAY2);
