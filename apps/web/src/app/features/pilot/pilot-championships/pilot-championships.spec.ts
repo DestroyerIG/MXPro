@@ -8,14 +8,14 @@ import { categoryStandings, summaryDto } from '../pilot.testing';
 import { PilotChampionships } from './pilot-championships';
 
 describe('PilotChampionships (/piloto/campeonatos)', () => {
-  async function setup(standings: object, status = 200) {
+  async function setup(standings: object, status = 200, summary = summaryDto()) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     const http = TestBed.inject(HttpTestingController);
     await signInAs('PILOT');
     const fixture = TestBed.createComponent(PilotChampionships);
     fixture.detectChanges();
     await settle();
-    http.expectOne(PILOT_SUMMARY_URL).flush(summaryDto());
+    http.expectOne(PILOT_SUMMARY_URL).flush(summary);
     await settle();
     TestBed.tick();
     http.expectOne(pilotStandingsUrl('ch-2026', 'cat-mx1')).flush(standings, { status, statusText: status === 200 ? 'OK' : 'Erro' });
@@ -41,5 +41,12 @@ describe('PilotChampionships (/piloto/campeonatos)', () => {
   it('erro (ex.: NOT_IN_CHAMPIONSHIP): mostra a mensagem da API', async () => {
     const el = await setup({ code: 'NOT_IN_CHAMPIONSHIP', message: 'Você não disputa esta categoria neste campeonato.' }, 404);
     expect(text(el.querySelector('[role="alert"]'))).toContain('Você não disputa esta categoria neste campeonato.');
+  });
+
+  it('piloto inscrito ainda sem pontos (position null): o ranking da categoria abre', async () => {
+    const base = summaryDto();
+    const el = await setup(categoryStandings(), 200, summaryDto({ championships: [{ ...base.championships[0], position: null, total: 0 }] }));
+    expect(text(el.querySelector('h2'))).toContain('Copa Verão 2026 — MX1');
+    expect(el.querySelectorAll('tbody tr')).toHaveLength(2);
   });
 });

@@ -242,6 +242,18 @@ describe('GET /me/pilot/summary', () => {
     ]);
   });
 
+  it('inscrito numa etapa que conta, sem resultado oficial: aparece no resumo com position null e total 0', async () => {
+    const { champ, mx1 } = await seedChampionship();
+    const e3 = await event(champ.id, 3, { startDate: '2026-12-13' });
+    const dani = await pilot('Dani Rocha');
+    await register(await eventCategory(e3.id, mx1.id), dani.id, '31');
+
+    const body: PilotSummaryDto = (await (await loginAs(dani.email))('/api/me/pilot/summary')).json();
+    expect(body.championships).toEqual([
+      { championshipId: champ.id, championshipName: 'Copa Verão de Motocross', season: 2026, categoryId: mx1.id, categoryName: 'MX1', position: null, total: 0 },
+    ]);
+  });
+
   it('piloto novo: zeros, sem campeonatos e sem próxima etapa', async () => {
     const dani = await pilot('Dani Rocha');
     const body: PilotSummaryDto = (await (await loginAs(dani.email))('/api/me/pilot/summary')).json();

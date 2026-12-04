@@ -87,7 +87,8 @@ export interface PilotSummaryDto {
     season: number;
     categoryId: string;
     categoryName: string;
-    position: number;
+    /** Nulo quando o piloto está inscrito numa etapa que conta, mas ainda não tem pontos no ranking. */
+    position: number | null;
     total: number;
   }[];
   nextStage: NextStageDto | null;

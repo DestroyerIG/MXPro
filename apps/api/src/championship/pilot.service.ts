@@ -98,26 +98,35 @@ export async function pilotSummary(db: PrismaClient, pilotId: string, now: Date)
   // Campeonatos do piloto: os do histórico e os das inscrições ativas.
   const activeRegistrations = await db.registration.findMany({
     where: { pilotId, ...activeWhere(now) },
-    select: { event: { select: { championshipId: true } } },
+    select: { event: { select: { championshipId: true, stageNumber: true, status: true } }, eventCategory: { select: { categoryId: true } } },
   });
   const championshipIds = new Set<string>();
   for (const e of entries) if (e.championshipId) championshipIds.add(e.championshipId);
-  for (const r of activeRegistrations) if (r.event.championshipId) championshipIds.add(r.event.championshipId);
+  // Pares (campeonato, categoria) de inscrições ativas em etapa que conta (mesma definição do `countingEvents`):
+  // o piloto ainda sem pontos também precisa poder abrir o ranking da categoria.
+  const activePairs = new Set<string>();
+  for (const r of activeRegistrations) {
+    if (!r.event.championshipId) continue;
+    championshipIds.add(r.event.championshipId);
+    if (r.event.stageNumber !== null && r.event.status !== 'DRAFT' && r.event.status !== 'CANCELED') {
+      activePairs.add(`${r.event.championshipId}|${r.eventCategory.categoryId}`);
+    }
+  }
 
   const championships: PilotSummaryDto['championships'] = [];
   for (const id of championshipIds) {
     const standings = await championshipStandings(db, id, { nameMode: 'FULL', now });
     for (const category of standings.categories) {
       const row = category.rows.find((r) => r.pilotId === pilotId);
-      if (!row) continue;
+      if (!row && !activePairs.has(`${id}|${category.categoryId}`)) continue;
       championships.push({
         championshipId: id,
         championshipName: standings.championship.name,
         season: standings.championship.season,
         categoryId: category.categoryId,
         categoryName: category.categoryName,
-        position: row.position,
-        total: row.total,
+        position: row?.position ?? null,
+        total: row?.total ?? 0,
       });
     }
   }

@@ -29,7 +29,7 @@ import { PILOT_SUMMARY_URL } from '../pilot-api';
               <li class="flex items-center justify-between gap-3">
                 <span class="min-w-0">
                   <span class="block font-bold">{{ c.championshipName }} {{ c.season }} — {{ c.categoryName }}</span>
-                  <span class="block text-sm text-ink-2">{{ c.position }}º · {{ c.total }} pts</span>
+                  <span class="block text-sm text-ink-2">{{ c.position === null ? 'Sem pontos ainda' : c.position + 'º · ' + c.total + ' pts' }}</span>
                 </span>
                 <a
                   routerLink="/piloto/campeonatos"

@@ -32,6 +32,13 @@ describe('PilotSummary (/piloto)', () => {
     expect(link(el, 'Inscrever-se')?.getAttribute('href')).toBe('/inscricao/ev-3');
   });
 
+  it('campeonato sem pontos ainda (position null): mostra "Sem pontos ainda" e mantém o link do ranking', async () => {
+    const base = summaryDto();
+    const el = await setup(summaryDto({ championships: [{ ...base.championships[0], position: null, total: 0 }] }));
+    expect(text(el)).toContain('Sem pontos ainda');
+    expect(link(el, 'Ver ranking')).toBeDefined();
+  });
+
   it('já inscrito: mostra "Inscrito" com link para a inscrição e some o botão', async () => {
     const base = summaryDto();
     const el = await setup(summaryDto({ nextStage: { ...base.nextStage!, registrationId: 'reg-9' } }));
