@@ -122,13 +122,13 @@ enum HeatStatus {
   CANCELED
 }
 
-/// Campeonato (ex.: "Copa Verão de Motocross" 2027). Agrupa etapas para o ranking (fase 7).
 /// Critério de desempate do ranking do campeonato.
 enum ChampionshipTiebreak {
   COUNTBACK
   LAST_STAGE
 }
 
+/// Campeonato (ex.: "Copa Verão de Motocross" 2027). Agrupa etapas para o ranking (fase 7).
 model Championship {
   id           String               @id @default(uuid(7)) @db.Uuid
   name         String
