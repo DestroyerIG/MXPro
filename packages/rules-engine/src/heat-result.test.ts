@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MOTOCROSS_TEMPLATE, type RaceConfig } from './config.js';
+import { MOTOCROSS_TEMPLATE, type MotocrossConfigV1 } from './config.js';
 import { type HeatEntryInput, type HeatResult, type TimingEventInput, computeHeatResult } from './heat-result.js';
 
 // ─── Montagem dos cenários ────────────────────────────────────────────────────────────────
@@ -23,10 +23,10 @@ const penalty = (reg: string, seconds: number, penaltyMs: number) => ev('PENALTY
 const dsq = (reg: string, seconds: number) => ev('DSQ', reg, seconds);
 const undo = (target: TimingEventInput, seconds: number) => ev('UNDO', null, seconds, { undoneEventId: target.id });
 
-const CONFIG: RaceConfig = { ...MOTOCROSS_TEMPLATE, minLapMs: 45_000, minLeaderLapsPct: 50 };
+const CONFIG: MotocrossConfigV1 = { ...MOTOCROSS_TEMPLATE, minLapMs: 45_000, minLeaderLapsPct: 50 };
 const MX1: HeatEntryInput[] = ['A', 'B', 'C'].map((registrationId) => ({ registrationId, categoryId: 'mx1' }));
 
-function run(events: TimingEventInput[], opts: { config?: RaceConfig; entries?: HeatEntryInput[] } = {}): HeatResult {
+function run(events: TimingEventInput[], opts: { config?: MotocrossConfigV1; entries?: HeatEntryInput[] } = {}): HeatResult {
   return computeHeatResult({ config: opts.config ?? CONFIG, startedAt: START, entries: opts.entries ?? MX1, events });
 }
 /** Classificação resumida: "posição|status piloto voltas". */
@@ -210,7 +210,7 @@ describe('bandeirada "tempo + N voltas"', () => {
 });
 
 describe('número fixo de voltas', () => {
-  const FIXED: RaceConfig = { ...CONFIG, finish: { type: 'FIXED_LAPS', laps: 3 } };
+  const FIXED: MotocrossConfigV1 = { ...CONFIG, finish: { type: 'FIXED_LAPS', laps: 3 } };
 
   it('sem o evento de bandeirada: termina quando o primeiro completa as voltas', () => {
     const result = run([...passes('A', 60, 120, 180, 240), ...passes('B', 70, 140, 210), ...passes('C', 100, 200)], { config: FIXED });

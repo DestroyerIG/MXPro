@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MOTOCROSS_TEMPLATE, type RaceConfig } from './config.js';
+import { MOTOCROSS_TEMPLATE, type MotocrossConfigV1 } from './config.js';
 import { type HeatEntryInput, type TimingEventInput, computeHeatResult } from './heat-result.js';
 import { resolveTimingEvents } from './resolve-events.js';
 
@@ -19,7 +19,7 @@ const link = (reg: string, seconds: number, ...targets: TimingEventInput[]) =>
   ev('LINK', reg, seconds, { linkedEventIds: targets.map((t) => t.id), reason: 'Número identificado' });
 const undo = (target: TimingEventInput, seconds: number) => ev('UNDO', null, seconds, { undoneEventId: target.id });
 
-const CONFIG: RaceConfig = { ...MOTOCROSS_TEMPLATE, minLapMs: 45_000, minLeaderLapsPct: 50 };
+const CONFIG: MotocrossConfigV1 = { ...MOTOCROSS_TEMPLATE, minLapMs: 45_000, minLeaderLapsPct: 50 };
 const ENTRIES: HeatEntryInput[] = ['A', 'B'].map((registrationId) => ({ registrationId, categoryId: 'mx1' }));
 const run = (events: TimingEventInput[]) =>
   computeHeatResult({ config: CONFIG, startedAt: START, entries: ENTRIES, events: resolveTimingEvents(events) });

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MOTOCROSS_TEMPLATE, type RaceConfig } from './config.js';
+import { MOTOCROSS_TEMPLATE, type MotocrossConfigV1 } from './config.js';
 import { type DayStandings, computeDayStandings, heatPoints } from './day-standings.js';
 import { type HeatResult, type HeatRowStatus, type TimingEventInput, computeHeatResult } from './heat-result.js';
 
-const CONFIG: RaceConfig = { ...MOTOCROSS_TEMPLATE }; // 25, 22, 20, 18, 16, 15, 14…
+const CONFIG: MotocrossConfigV1 = { ...MOTOCROSS_TEMPLATE }; // 25, 22, 20, 18, 16, 15, 14…
 
 /**
  * Resultado de bateria compacto: cada item é "piloto:posição" ou "piloto:STATUS".
@@ -130,7 +130,7 @@ describe('ponta a ponta: eventos da pista → baterias → geral do dia', () => 
     id: `e${String(++seq).padStart(4, '0')}`, type, registrationId: reg, deviceTimestamp: START + s * 1000,
   });
   const entries = ['A', 'B', 'C'].map((registrationId) => ({ registrationId, categoryId: 'mx1' }));
-  const config: RaceConfig = { ...CONFIG, finish: { type: 'FIXED_LAPS', laps: 2 } };
+  const config: MotocrossConfigV1 = { ...CONFIG, finish: { type: 'FIXED_LAPS', laps: 2 } };
 
   it('duas baterias com toque duplo e desclassificação', () => {
     const b1 = computeHeatResult({

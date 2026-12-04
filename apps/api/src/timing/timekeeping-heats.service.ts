@@ -74,12 +74,15 @@ export async function getHeatPack(db: PrismaClient, heatId: string, now: Date): 
     // Versão vigente = a de maior número.
     const latest = await db.raceConfigVersion.findFirst({ where: { eventCategoryId: hc.eventCategoryId }, orderBy: { version: 'desc' } });
     if (!latest) throw new AppError(409, 'RULES_PENDING', 'As regras desta categoria ainda não foram salvas.');
+    // Passa pelo motor de novo: o tablet nunca recebe configuração inválida.
+    const config = raceConfigSchema.parse(latest.config);
+    // A cronometragem por voltas é só do motocross; outra modalidade (Enduro) não entra no pacote.
+    if (config.modality !== 'MOTOCROSS') continue;
     categories.push({
       eventCategoryId: hc.eventCategoryId,
       name: hc.eventCategory.category.name,
       configVersionId: latest.id,
-      // Passa pelo motor de novo: o tablet nunca recebe configuração inválida.
-      config: raceConfigSchema.parse(latest.config),
+      config,
     });
   }
 

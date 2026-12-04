@@ -1,6 +1,6 @@
 import { SETTINGS_ID } from '@mxpro/db';
 import type { PrismaClient } from '@mxpro/db';
-import { type DayStandings, type HeatResult, type RaceConfig, computeDayStandings } from '@mxpro/rules-engine';
+import { type DayStandings, type HeatResult, type MotocrossConfigV1, computeDayStandings } from '@mxpro/rules-engine';
 import { type LiveDayDto, type LiveDayRowDto, type OfficialSnapshot, type PublicNameDisplay, eventDayKey, publicDisplayName } from '@mxpro/shared';
 import { PUBLIC_EVENT_STATUSES } from './live-event.service.ts';
 import { type LiveLogger, type ResolvedCategory, type ResolvedHeat, resolveHeat } from './live-heat.service.ts';
@@ -78,7 +78,7 @@ export interface PlayedHeat {
   resolved: ResolvedHeat;
   category: ResolvedCategory;
   result: HeatResult;
-  config: RaceConfig;
+  config: MotocrossConfigV1;
 }
 
 /**

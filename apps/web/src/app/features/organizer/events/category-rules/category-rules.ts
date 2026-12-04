@@ -2,7 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormField as SignalFormField, applyEach, disabled, form, submit, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
-import { MOTOCROSS_TEMPLATE, START_LABELS, START_TYPES, TIEBREAKS, TIEBREAK_LABELS } from '@mxpro/rules-engine';
+import { MOTOCROSS_TEMPLATE, type MotocrossConfigV1, type RaceConfig, START_LABELS, START_TYPES, TIEBREAKS, TIEBREAK_LABELS } from '@mxpro/rules-engine';
 import {
   type EventCategoryDto,
   type EventCategoryRulesDto,
@@ -39,6 +39,9 @@ const MODEL_CARDS: { modality: Modality; label: string }[] = MODALITIES.map((mod
   modality,
   label: { ENDURO_REGULARITY: 'Enduro Regul.', SUPERCROSS: 'Supercross' }[modality as string] ?? MODALITY_LABELS[modality],
 }));
+/** Este formulário edita só Motocross; a tela do Enduro entra em outra etapa. Outra modalidade cai no modelo. */
+const motocrossOrTemplate = (config: RaceConfig | null | undefined): MotocrossConfigV1 => (config?.modality === 'MOTOCROSS' ? config : MOTOCROSS_TEMPLATE);
+
 const SUPPORTED: ReadonlySet<Modality> = new Set(['MOTOCROSS']);
 
 const FINISH_OPTIONS = [
@@ -109,7 +112,7 @@ export class CategoryRules {
    * formulário escreve nele a cada tecla) que volta a ser calculado quando a fonte muda —
    * ao abrir outra categoria ou quando o salvar devolve a versão nova.
    */
-  protected readonly model = linkedSignal<RulesFormModel>(() => toFormModel(this.rules.value()?.config ?? MOTOCROSS_TEMPLATE));
+  protected readonly model = linkedSignal<RulesFormModel>(() => toFormModel(motocrossOrTemplate(this.rules.value()?.config)));
 
   protected readonly rulesForm = form(this.model, (p) => {
     disabled(p, { when: () => this.readOnly() });

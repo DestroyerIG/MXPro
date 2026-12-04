@@ -1,4 +1,4 @@
-import type { FinishRule, RaceConfig, StartType, Tiebreak } from '@mxpro/rules-engine';
+import type { FinishRule, MotocrossConfigV1, StartType, Tiebreak } from '@mxpro/rules-engine';
 import { msToDisplay, parseRaceTime } from '../../../../shared/format/race-time';
 
 /**
@@ -62,7 +62,7 @@ export function parseCount(text: string): number | null {
   return /^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : null;
 }
 
-export function toFormModel(config: RaceConfig): RulesFormModel {
+export function toFormModel(config: MotocrossConfigV1): RulesFormModel {
   const { finish } = config;
   return {
     start: config.start,
@@ -85,7 +85,7 @@ export function toFormModel(config: RaceConfig): RulesFormModel {
  * Monta a configuração para a API. Só é chamada com o formulário válido; se ainda assim algo não
  * puder ser lido, devolve null (a API valida de novo de qualquer jeito, com o motor de regras).
  */
-export function toConfig(m: RulesFormModel): RaceConfig | null {
+export function toConfig(m: RulesFormModel): MotocrossConfigV1 | null {
   const heats = parseCount(m.heatsPerCategory);
   const minLapMs = parseRaceTime(m.minLap);
   const penaltyMs = parseSeconds(m.penalty);
