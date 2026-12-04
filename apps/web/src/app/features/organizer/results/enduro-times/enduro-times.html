@@ -14,6 +14,10 @@
       } @else {
         <ui-status-badge tone="idle">Aguardando tempos</ui-status-badge>
       }
+      @if (g.state === 'OFFICIAL' && g.officialResultId && isOrganizer()) {
+        <button uiButton type="button" size="sm" variant="secondary" [disabled]="downloading()" (click)="download(g.officialResultId, 'pdf')">Baixar PDF</button>
+        <button uiButton type="button" size="sm" variant="secondary" [disabled]="downloading()" (click)="download(g.officialResultId, 'xlsx')">Baixar planilha</button>
+      }
       @if (canOfficialize()) {
         @if (hasPendingSaves()) {
           <span class="text-xs text-ink-2" role="status">Aguarde: salvando os tempos…</span>
@@ -61,23 +65,36 @@
               <td class="font-bold">{{ r.raceNumber }}</td>
               <td class="min-w-40 font-bold">{{ r.fullName }}</td>
               @for (s of g.specials; track s.key) {
-                <td class="min-w-32 align-top">
-                  <input
+                <td class="min-w-44 align-top">
+                  <!-- Três caixas (minutos : segundos . milésimos) que formam uma célula. O grupo grava ao perder o foco. -->
+                  <div
                     data-cell
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    class="h-9 w-28 rounded-md border bg-surface px-2 text-sm tabular-nums text-ink disabled:opacity-70"
-                    [class.border-control]="cellEdit(r, s.key)?.status !== 'error'"
-                    [class.border-danger]="cellEdit(r, s.key)?.status === 'error'"
+                    role="group"
+                    class="flex items-center gap-0.5 tabular-nums"
                     [attr.aria-label]="s.name + ' do nº ' + r.raceNumber"
-                    [attr.aria-invalid]="cellEdit(r, s.key)?.status === 'error' ? 'true' : null"
-                    [value]="cellText(r, s.key)"
-                    [readOnly]="readonly()"
-                    (input)="onInput(r, s.key, $any($event.target).value)"
-                    (blur)="commit(r, s)"
-                    (keydown.enter)="next($event)"
-                  />
+                    (focusout)="onGroupFocusOut($event, r, s)"
+                  >
+                    @for (p of parts; track p.part; let last = $last) {
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        [attr.data-part]="p.part"
+                        [attr.maxlength]="p.max"
+                        [attr.placeholder]="p.placeholder"
+                        [class]="p.width + ' h-9 rounded-md border bg-surface px-1 text-center text-sm text-ink disabled:opacity-70 ' + (cellEdit(r, s.key)?.status === 'error' ? 'border-danger' : 'border-control')"
+                        [attr.aria-label]="s.name + ' do nº ' + r.raceNumber + ', ' + p.label"
+                        [attr.aria-invalid]="cellEdit(r, s.key)?.status === 'error' ? 'true' : null"
+                        [value]="cellParts(r, s.key)[p.part]"
+                        [readOnly]="readonly()"
+                        (input)="onPartInput(r, s.key, p.part, $event)"
+                        (keydown.enter)="next($event)"
+                      />
+                      @if (!last) {
+                        <span aria-hidden="true" class="font-bold text-ink-2">{{ p.separator }}</span>
+                      }
+                    }
+                  </div>
                   <span aria-live="polite" class="mt-0.5 block text-xs" [class.text-danger-text]="cellEdit(r, s.key)?.status === 'error'" [class.text-ink-2]="cellEdit(r, s.key)?.status !== 'error'">
                     {{ statusText(cellEdit(r, s.key)) }}
                   </span>
