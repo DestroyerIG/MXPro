@@ -282,6 +282,22 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       req.flush(empty);
     });
 
+    it('segundos com um dígito completam à esquerda: 4 : 5 . 3 grava 4:05.300 e mostra 05 ao sair', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min, sec, ms] = boxes('first', 1);
+      input(min, '4');
+      input(sec, '5');
+      input(ms, '3');
+      leave(ms);
+      await fixture.whenStable();
+      expect(shown('first', 1)).toBe('4:05.300');
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 245_300 }] });
+      req.flush(empty);
+    });
+
     it('segundos a partir de 60 dão o erro do formato na célula e não enviam', async () => {
       const fixture = await setup();
       await type(cell('second', 2), '4:60.000', fixture);

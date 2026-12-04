@@ -82,7 +82,7 @@ function toParts(ms: number): TimeParts {
 function toTimeText({ min, sec, ms }: TimeParts): string {
   if (min === '' && sec === '' && ms === '') return '';
   const millis = ms.padEnd(3, '0');
-  const seconds = sec === '' ? '00' : sec;
+  const seconds = sec.padStart(2, '0'); // 5 vira 05 (vazio vira 00)
   const minutes = Number(min === '' ? '0' : min);
   if (minutes < 60) return `${minutes}:${seconds}.${millis}`;
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}.${millis}`;
@@ -216,8 +216,8 @@ export class EnduroTimes {
     if (!edit || edit.status !== 'dirty' || edit.parts === null) return;
     // Esta edição substitui qualquer envio ainda na fila para a célula (voltar ao valor salvo ou errar não pode mandar o valor antigo).
     this.queue.delete(key);
-    // Ao sair, os milésimos aparecem completos (3 vira 300).
-    const parts = edit.parts.ms === '' ? edit.parts : { ...edit.parts, ms: edit.parts.ms.padEnd(3, '0') };
+    // Ao sair, segundos aparecem com 2 dígitos (5 vira 05) e milésimos com 3 (3 vira 300).
+    const parts = { ...edit.parts, sec: edit.parts.sec === '' ? '' : edit.parts.sec.padStart(2, '0'), ms: edit.parts.ms === '' ? '' : edit.parts.ms.padEnd(3, '0') };
     this.patchEdit(key, { ...edit, parts });
     const text = toTimeText(parts);
     const saved = row.times[special.key] ?? null;
