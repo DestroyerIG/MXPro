@@ -156,7 +156,7 @@ describe('CategoryRules (regras da prova da categoria)', () => {
   });
 
   describe('categoria Enduro', () => {
-    const specialNames = () => [...el.querySelectorAll<HTMLInputElement>('ol li input[type=text]')].slice(0, 30).filter((i) => i.getAttribute('aria-label') === null).map((i) => i.value);
+    const specialNames = () => [...el.querySelectorAll<HTMLInputElement>('ol ui-form-field input')].map((i) => i.value);
 
     it('mostra as especiais e o desempate; esconde baterias, volta mínima e largada', async () => {
       await setup(enduroDto(), { category: EN });
@@ -210,6 +210,28 @@ describe('CategoryRules (regras da prova da categoria)', () => {
       await fixture.whenStable();
       http.expectNone(rulesUrl(EVENT_ID, EN.id));
       expect(el.textContent).toContain('Já existe uma especial com este nome.');
+    });
+
+    it('restaurar o modelo numa categoria congelada mantém as keys das especiais que ficam', async () => {
+      const config = {
+        ...structuredClone(ENDURO_TEMPLATE),
+        specials: [
+          { key: 'es_aaaaaaaa', name: 'Mata-burro' },
+          { key: 'es_bbbbbbbb', name: 'Rio' },
+        ],
+      };
+      const fixture = await setup(enduroDto({ saved: true, frozen: true, config, current: V1, history: [V1] }), { category: EN });
+      button('Restaurar modelo pronto')!.click();
+      fixture.detectChanges();
+      expect(specialNames()).toEqual(['ES1', 'ES2', 'ES3']);
+      type(input('Motivo'), 'Voltando ao padrão');
+      fixture.detectChanges();
+      button('Salvar regras')!.click();
+      await settle();
+      const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+      const keys = (req.request.body.config.specials as { key: string }[]).map((x) => x.key);
+      expect(keys.slice(0, 2)).toEqual(['es_aaaaaaaa', 'es_bbbbbbbb']);
+      req.flush(enduroDto());
     });
 
     it('congelada: pede o motivo e o envia junto', async () => {

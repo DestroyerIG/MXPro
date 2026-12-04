@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormField as SignalFormField, applyEach, disabled, form, submit, validate } from '@angular/forms/signals';
@@ -42,6 +43,7 @@ import {
   toEnduroFormModel,
   withMovedSpecial,
   withNewSpecial,
+  restoredEnduroModel,
   withoutSpecial,
 } from './enduro-form-model';
 import {
@@ -50,8 +52,13 @@ import {
   parseCount,
   parseDuration,
   parseSeconds,
+  pointValueError,
+  pointsOrderError,
+  reasonError,
   toConfig,
   toFormModel,
+  withAddedPoint,
+  withoutLastPoint,
 } from './rules-form-model';
 
 type FieldName = keyof RulesFormModel;
@@ -94,7 +101,7 @@ function countError(text: string, min: number, max: number, what: string): strin
  */
 @Component({
   selector: 'app-category-rules',
-  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge],
+  imports: [NgTemplateOutlet, RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge],
   templateUrl: './category-rules.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -179,25 +186,21 @@ export class CategoryRules {
       const message = countError(value(), 0, 100, 'por cento');
       return message ? fail(message) : undefined;
     });
-    // applyEach: a mesma regra para cada posição da tabela de pontos.
+    // applyEach: a mesma regra para cada posição da tabela de pontos (regras em rules-form-model.ts,
+    // as mesmas do Enduro).
     applyEach(p.points, (position) => {
       validate(position, ({ value }) => {
-        const n = parseCount(value());
-        return n === null || n > 1000 ? fail('Use de 0 a 1000.') : undefined;
+        const message = pointValueError(value());
+        return message ? fail(message) : undefined;
       });
     });
-    // Regra da tabela inteira: um 2º lugar nunca vale mais que o 1º.
     validate(p.points, ({ value }) => {
-      const pts = value().map(parseCount);
-      if (pts.some((n) => n === null)) return undefined;
-      return pts.every((n, i) => i === 0 || n! <= pts[i - 1]!)
-        ? undefined
-        : fail('Cada posição deve valer o mesmo ou menos que a anterior.');
+      const message = pointsOrderError(value());
+      return message ? fail(message) : undefined;
     });
     validate(p.reason, ({ value }) => {
-      const text = value().trim();
-      if (this.frozen() && text.length < 5) return fail('A categoria já largou: informe o motivo da mudança (ao menos 5 caracteres).');
-      return text.length > 500 ? fail('Use no máximo 500 caracteres.') : undefined;
+      const message = reasonError(value(), this.frozen(), 'A categoria já largou: informe o motivo da mudança (ao menos 5 caracteres).');
+      return message ? fail(message) : undefined;
     });
   });
 
@@ -219,21 +222,17 @@ export class CategoryRules {
     });
     applyEach(p.points, (position) => {
       validate(position, ({ value }) => {
-        const n = parseCount(value());
-        return n === null || n > 1000 ? fail('Use de 0 a 1000.') : undefined;
+        const message = pointValueError(value());
+        return message ? fail(message) : undefined;
       });
     });
     validate(p.points, ({ value }) => {
-      const pts = value().map(parseCount);
-      if (pts.some((n) => n === null)) return undefined;
-      return pts.every((n, i) => i === 0 || n! <= pts[i - 1]!)
-        ? undefined
-        : fail('Cada posição deve valer o mesmo ou menos que a anterior.');
+      const message = pointsOrderError(value());
+      return message ? fail(message) : undefined;
     });
     validate(p.reason, ({ value }) => {
-      const text = value().trim();
-      if (this.frozen() && text.length < 5) return fail('Já há tempos digitados: informe o motivo da mudança (ao menos 5 caracteres).');
-      return text.length > 500 ? fail('Use no máximo 500 caracteres.') : undefined;
+      const message = reasonError(value(), this.frozen(), 'Já há tempos digitados: informe o motivo da mudança (ao menos 5 caracteres).');
+      return message ? fail(message) : undefined;
     });
   });
   protected readonly enduroPointsRows = computed(() => Math.ceil(this.enduroModel().points.length / 2));
@@ -257,11 +256,6 @@ export class CategoryRules {
     return state.errors()[0]?.message ?? server ?? null;
   }
 
-  protected enduroPointError(index: number): string | null {
-    const state = this.enduroForm.points[index]?.();
-    return state?.touched() ? (state.errors()[0]?.message ?? null) : null;
-  }
-
   protected addSpecial(): void {
     this.enduroModel.update((m) => withNewSpecial(m));
   }
@@ -271,17 +265,9 @@ export class CategoryRules {
   protected moveSpecial(index: number, delta: -1 | 1): void {
     this.enduroModel.update((m) => withMovedSpecial(m, index, delta));
   }
-  protected addEnduroPosition(): void {
-    this.enduroModel.update((m) => {
-      const last = parseCount(m.points.at(-1) ?? '') ?? 1;
-      return { ...m, points: [...m.points, String(Math.max(0, last - 1))] };
-    });
-  }
-  protected removeLastEnduroPosition(): void {
-    this.enduroModel.update((m) => (m.points.length > 1 ? { ...m, points: m.points.slice(0, -1) } : m));
-  }
   protected restoreEnduroTemplate(): void {
-    this.enduroModel.update((m) => ({ ...toEnduroFormModel(ENDURO_TEMPLATE), reason: m.reason }));
+    // Mantém as keys atuais: as especiais que ficam não podem perder os tempos já digitados.
+    this.enduroModel.update((m) => restoredEnduroModel(m, ENDURO_TEMPLATE));
     this.toasts.show('Valores do modelo pronto aplicados. Salve para usar.', { tone: 'info' });
   }
 
@@ -332,6 +318,46 @@ export class CategoryRules {
   private readonly rejected = signal<string | null>(null);
   private readonly unchangedSinceRejection = computed(() => this.rejected() === JSON.stringify(this.model()));
 
+  /**
+   * Contexto do `<ng-template #pointsCard>` e do `#formActions`: os dois formulários (Motocross e
+   * Enduro) desenham a MESMA tabela de pontos e o mesmo rodapé de ações, cada um ligado ao seu
+   * modelo. `ng-template` + `ngTemplateOutlet` reaproveita markup sem criar componente novo.
+   */
+  /** `computed`: só lê os campos do formulário quando o template pede (o modelo depende de inputs que ainda não chegaram). */
+  protected readonly motocrossView = computed(() => ({
+    points: this.rulesForm.points,
+    reason: this.rulesForm.reason,
+    rows: () => this.pointsRows(),
+    count: () => this.model().points.length,
+    pointsError: () => this.fieldError('points'),
+    pointError: (i: number) => this.pointError(i),
+    reasonError: () => this.fieldError('reason'),
+    add: () => this.addPosition(),
+    removeLast: () => this.removeLastPosition(),
+    restore: () => this.restoreTemplate(),
+    tiebreak: this.rulesForm.tiebreak,
+    tiebreakError: () => this.fieldError('tiebreak'),
+    tiebreakOptions: this.tiebreakOptions,
+  }));
+  protected readonly enduroView = computed(() => ({
+    points: this.enduroForm.points,
+    reason: this.enduroForm.reason,
+    rows: () => this.enduroPointsRows(),
+    count: () => this.enduroModel().points.length,
+    pointsError: () => this.enduroFieldError('points'),
+    pointError: (i: number) => {
+      const state = this.enduroForm.points[i]?.();
+      return state?.touched() ? (state.errors()[0]?.message ?? null) : null;
+    },
+    reasonError: () => this.enduroFieldError('reason'),
+    add: () => this.enduroModel.update((m) => ({ ...m, points: withAddedPoint(m.points) })),
+    removeLast: () => this.enduroModel.update((m) => ({ ...m, points: withoutLastPoint(m.points) })),
+    restore: () => this.restoreEnduroTemplate(),
+    tiebreak: this.enduroForm.tiebreak,
+    tiebreakError: () => this.enduroFieldError('tiebreak'),
+    tiebreakOptions: this.enduroTiebreakOptions,
+  }));
+
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -355,14 +381,11 @@ export class CategoryRules {
   }
 
   protected addPosition(): void {
-    this.model.update((m) => {
-      const last = parseCount(m.points.at(-1) ?? '') ?? 1;
-      return { ...m, points: [...m.points, String(Math.max(0, last - 1))] };
-    });
+    this.model.update((m) => ({ ...m, points: withAddedPoint(m.points) }));
   }
 
   protected removeLastPosition(): void {
-    this.model.update((m) => (m.points.length > 1 ? { ...m, points: m.points.slice(0, -1) } : m));
+    this.model.update((m) => ({ ...m, points: withoutLastPoint(m.points) }));
   }
 
   /** Volta aos valores do modelo pronto (só no formulário; vale ao salvar). */

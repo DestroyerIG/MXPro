@@ -68,3 +68,14 @@ export function specialErrorIndex(path: string): number | null {
   const match = /^specials\.(\d+)\.name$/.exec(path);
   return match ? Number(match[1]) : null;
 }
+
+/**
+ * Modelo pronto, mas mantendo as `key`s atuais (na mesma ordem) para as especiais que continuam.
+ * Com tempos já digitados, trocar a key soltaria o tempo da especial; só as especiais a mais do
+ * modelo ganham a key do modelo, e as que sobram na lista atual saem.
+ */
+export function restoredEnduroModel(current: EnduroFormModel, template: EnduroConfigV1): EnduroFormModel {
+  const base = toEnduroFormModel(template);
+  const specials = base.specials.map((s, i) => ({ key: current.specials[i]?.key ?? s.key, name: s.name }));
+  return { ...base, specials, reason: current.reason };
+}

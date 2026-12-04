@@ -1,8 +1,7 @@
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, type ElementRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormField as SignalFormField, form, submit, validate } from '@angular/forms/signals';
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   type EventCategoryDto,
   type PilotSearchItemDto,

@@ -74,6 +74,62 @@
       <p class="mt-4 text-sm text-ink-2">Evento encerrado ou cancelado: as regras ficam só para consulta.</p>
     }
 
+    <!-- Tabela de pontos e ações: um só markup para os dois formulários (ver motocrossView/enduroView). -->
+    <ng-template #pointsCard let-t>
+            <ui-card heading="Tabela de pontos">
+              <ol class="grid grid-flow-col grid-cols-2 gap-x-4" [style.grid-template-rows]="'repeat(' + t.rows() + ', auto)'">
+                @for (pt of t.points; track $index) {
+                  <li class="flex items-center justify-between gap-2 px-2 py-1 even:bg-zebra">
+                    <span class="text-sm text-ink-2">{{ $index + 1 }}º</span>
+                    <input
+                      type="text"
+                      inputmode="numeric"
+                      class="h-8 w-16 rounded-md border border-control bg-surface px-2 text-right text-sm font-bold disabled:cursor-not-allowed disabled:bg-zebra disabled:text-ink-2"
+                      [attr.aria-label]="'Pontos do ' + ($index + 1) + 'º lugar'"
+                      [attr.aria-invalid]="t.pointError($index) ? true : null"
+                      [formField]="pt"
+                    />
+                  </li>
+                }
+              </ol>
+              @if (t.pointsError(); as message) {
+                <p class="mt-2 text-xs font-bold text-danger-text">{{ message }}</p>
+              }
+              <p class="mt-2 text-xs text-ink-2">Fora da tabela: 0 ponto.</p>
+              @if (!readOnly()) {
+                <div class="mt-2 flex flex-wrap gap-2">
+                  <button uiButton type="button" size="sm" variant="secondary" (click)="t.add()">Adicionar posição</button>
+                  <button uiButton type="button" size="sm" variant="secondary" [disabled]="t.count() < 2" (click)="t.removeLast()">
+                    Remover última
+                  </button>
+                </div>
+              }
+              <ui-form-field class="mt-4" label="Desempate" [error]="t.tiebreakError()">
+                <select uiControl [formField]="t.tiebreak">
+                  @for (o of t.tiebreakOptions; track o.id) {
+                    <option [value]="o.id">{{ o.label }}</option>
+                  }
+                </select>
+              </ui-form-field>
+            </ui-card>
+    </ng-template>
+    <ng-template #formActions let-t>
+            @if (!readOnly()) {
+              @if (r.frozen) {
+                <ui-form-field class="mt-4" label="Motivo da mudança" required [error]="t.reasonError()">
+                  <textarea uiControl rows="2" [formField]="t.reason"></textarea>
+                </ui-form-field>
+              }
+              @if (error(); as message) {
+                <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+              }
+              <div class="mt-4 flex flex-wrap gap-2">
+                <button uiButton type="submit" [disabled]="busy()">Salvar regras</button>
+                <button uiButton type="button" variant="secondary" (click)="t.restore()">Restaurar modelo pronto</button>
+              </div>
+            }
+    </ng-template>
+
     @if (isEnduro()) {
       <form novalidate class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" (submit)="onSubmitEnduro($event)">
         <ui-card heading="Regras da prova - Enduro">
@@ -107,59 +163,10 @@
             </button>
           }
 
-          <ui-form-field class="mt-4" label="Desempate" [error]="enduroFieldError('tiebreak')">
-            <select uiControl [formField]="enduroForm.tiebreak">
-              @for (o of enduroTiebreakOptions; track o.id) {
-                <option [value]="o.id">{{ o.label }}</option>
-              }
-            </select>
-          </ui-form-field>
-
-          @if (!readOnly()) {
-            @if (r.frozen) {
-              <ui-form-field class="mt-4" label="Motivo da mudança" required [error]="enduroFieldError('reason')">
-                <textarea uiControl rows="2" [formField]="enduroForm.reason"></textarea>
-              </ui-form-field>
-            }
-            @if (error(); as message) {
-              <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
-            }
-            <div class="mt-4 flex flex-wrap gap-2">
-              <button uiButton type="submit" [disabled]="busy()">Salvar regras</button>
-              <button uiButton type="button" variant="secondary" (click)="restoreEnduroTemplate()">Restaurar modelo pronto</button>
-            </div>
-          }
+          <ng-container *ngTemplateOutlet="formActions; context: { $implicit: enduroView() }" />
         </ui-card>
 
-        <ui-card heading="Tabela de pontos">
-          <ol class="grid grid-flow-col grid-cols-2 gap-x-4" [style.grid-template-rows]="'repeat(' + enduroPointsRows() + ', auto)'">
-            @for (pt of enduroForm.points; track $index) {
-              <li class="flex items-center justify-between gap-2 px-2 py-1 even:bg-zebra">
-                <span class="text-sm text-ink-2">{{ $index + 1 }}º</span>
-                <input
-                  type="text"
-                  inputmode="numeric"
-                  class="h-8 w-16 rounded-md border border-control bg-surface px-2 text-right text-sm font-bold disabled:cursor-not-allowed disabled:bg-zebra disabled:text-ink-2"
-                  [attr.aria-label]="'Pontos do ' + ($index + 1) + 'º lugar'"
-                  [attr.aria-invalid]="enduroPointError($index) ? true : null"
-                  [formField]="pt"
-                />
-              </li>
-            }
-          </ol>
-          @if (enduroFieldError('points'); as message) {
-            <p class="mt-2 text-xs font-bold text-danger-text">{{ message }}</p>
-          }
-          <p class="mt-2 text-xs text-ink-2">Fora da tabela: 0 ponto.</p>
-          @if (!readOnly()) {
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button uiButton type="button" size="sm" variant="secondary" (click)="addEnduroPosition()">Adicionar posição</button>
-              <button uiButton type="button" size="sm" variant="secondary" [disabled]="enduroModel().points.length < 2" (click)="removeLastEnduroPosition()">
-                Remover última
-              </button>
-            </div>
-          }
-        </ui-card>
+        <ng-container *ngTemplateOutlet="pointsCard; context: { $implicit: enduroView() }" />
       </form>
     } @else {
       <form novalidate class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" (submit)="onSubmit($event)">
@@ -205,58 +212,10 @@
             </ui-form-field>
           </div>
 
-          @if (!readOnly()) {
-            @if (r.frozen) {
-              <ui-form-field class="mt-4" label="Motivo da mudança" required [error]="fieldError('reason')">
-                <textarea uiControl rows="2" [formField]="rulesForm.reason"></textarea>
-              </ui-form-field>
-            }
-            @if (error(); as message) {
-              <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
-            }
-            <div class="mt-4 flex flex-wrap gap-2">
-              <button uiButton type="submit" [disabled]="busy()">Salvar regras</button>
-              <button uiButton type="button" variant="secondary" (click)="restoreTemplate()">Restaurar modelo pronto</button>
-            </div>
-          }
+          <ng-container *ngTemplateOutlet="formActions; context: { $implicit: motocrossView() }" />
         </ui-card>
 
-        <ui-card heading="Tabela de pontos">
-          <ol class="grid grid-flow-col grid-cols-2 gap-x-4" [style.grid-template-rows]="'repeat(' + pointsRows() + ', auto)'">
-            @for (pt of rulesForm.points; track $index) {
-              <li class="flex items-center justify-between gap-2 px-2 py-1 even:bg-zebra">
-                <span class="text-sm text-ink-2">{{ $index + 1 }}º</span>
-                <input
-                  type="text"
-                  inputmode="numeric"
-                  class="h-8 w-16 rounded-md border border-control bg-surface px-2 text-right text-sm font-bold disabled:cursor-not-allowed disabled:bg-zebra disabled:text-ink-2"
-                  [attr.aria-label]="'Pontos do ' + ($index + 1) + 'º lugar'"
-                  [attr.aria-invalid]="pointError($index) ? true : null"
-                  [formField]="pt"
-                />
-              </li>
-            }
-          </ol>
-          @if (fieldError('points'); as message) {
-            <p class="mt-2 text-xs font-bold text-danger-text">{{ message }}</p>
-          }
-          <p class="mt-2 text-xs text-ink-2">Fora da tabela: 0 ponto.</p>
-          @if (!readOnly()) {
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button uiButton type="button" size="sm" variant="secondary" (click)="addPosition()">Adicionar posição</button>
-              <button uiButton type="button" size="sm" variant="secondary" [disabled]="model().points.length < 2" (click)="removeLastPosition()">
-                Remover última
-              </button>
-            </div>
-          }
-          <ui-form-field class="mt-4" label="Desempate" [error]="fieldError('tiebreak')">
-            <select uiControl [formField]="rulesForm.tiebreak">
-              @for (o of tiebreakOptions; track o.id) {
-                <option [value]="o.id">{{ o.label }}</option>
-              }
-            </select>
-          </ui-form-field>
-        </ui-card>
+        <ng-container *ngTemplateOutlet="pointsCard; context: { $implicit: motocrossView() }" />
       </form>
     }
 
