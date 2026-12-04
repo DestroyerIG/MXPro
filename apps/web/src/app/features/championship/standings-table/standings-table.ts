@@ -26,7 +26,7 @@ import { Table } from '../../../shared/ui/table/table';
           </tr>
         </thead>
         <tbody>
-          @for (r of category().rows; track r.pilotId ?? r.raceNumber) {
+          @for (r of category().rows; track r.pilotId ?? $index) {
             <tr [class.is-me]="r.isMe" [attr.aria-current]="r.isMe ? 'true' : null">
               <td class="num font-bold">{{ r.position }}</td>
               <td class="num font-bold">{{ r.raceNumber }}</td>

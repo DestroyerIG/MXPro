@@ -88,7 +88,9 @@ export async function championshipStandings(
   const display = new Map<string, Map<string, { stageNumber: number; raceNumber: string; team: string | null; name: string }>>();
   for (const o of latest.values()) {
     const categoryId = o.eventCategory.categoryId;
-    const stageNumber = stageOf.get(o.eventId)!;
+    const stageNumber = stageOf.get(o.eventId);
+    // Etapa renumerada/cancelada entre as duas leituras: ignora o resultado em vez de quebrar.
+    if (stageNumber === undefined) continue;
     const stages = byCategory.get(categoryId) ?? new Map();
     byCategory.set(categoryId, stages);
     const pilots = stages.get(stageNumber) ?? new Map();
