@@ -71,7 +71,6 @@ export async function computeLiveEvent(
   const finished = summaries.filter((s) => s.dto.status === 'FINISHED').sort((a, b) => (b.flagAt ?? 0) - (a.flagAt ?? 0));
   const onAir = inProgress[0] ?? finished[0] ?? null;
 
-  const days = [...new Set(summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])))].sort();
   const sponsors = (await listSponsors(db, eventId)).map(({ name, logoUrl }) => ({ name, logoUrl }));
   // Revisões vigentes: as não reabertas (só a última de cada categoria no dia pode estar assim).
   const officials = (
@@ -82,6 +81,9 @@ export async function computeLiveEvent(
   )
     .map((o) => ({ categoryId: o.eventCategory.categoryId, day: o.day, revision: o.revision }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.categoryId.localeCompare(b.categoryId));
+  // Dias: os das baterias e os com resultado oficial vigente. O Enduro não tem bateria, então o dia dele só
+  // existe para o público quando há oficial (spec §6.5).
+  const days = [...new Set([...summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])), ...officials.map((o) => o.day)])].sort();
 
   return {
     id: event.id,

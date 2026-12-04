@@ -66,8 +66,9 @@ export async function buildEnduroSnapshot(db: Db, eventId: string, eventCategory
     }),
     currentEnduroTimes(db, eventCategoryId, day),
   ]);
-  // Só quem tem ao menos um tempo no dia entra: inscrito que nem largou não vira "Não completou" no oficial.
-  const people = new Map(regs.filter((r) => times.has(r.id)).map((r) => [r.id, r]));
+  // Todo inscrito confirmado entra, como na grade: quem não tem tempo (em alguma ou em todas as especiais) fica
+  // como "Não completou", abaixo de quem completou, sem posição e com 0 ponto (spec G4).
+  const people = new Map(regs.map((r) => [r.id, r]));
   const computed = computeEnduroDay(
     config,
     [...people.values()].map((r) => ({ registrationId: r.id, raceNumber: r.raceNumber, times: times.get(r.id) ?? {} })),

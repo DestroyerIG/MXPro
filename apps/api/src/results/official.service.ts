@@ -12,6 +12,7 @@ import {
   reopenReasonSchema,
 } from '@mxpro/shared';
 import { z } from 'zod';
+import { currentEnduroTimes } from '../enduro/enduro-times.service.ts';
 import { AppError } from '../errors.ts';
 import type { LiveHub } from '../live/live-bus.ts';
 import { dayStandingsFromResolved } from '../live/live-day.service.ts';
@@ -333,7 +334,8 @@ async function officializeEnduro(
         const latest = await tx.officialResult.findFirst({ where: { eventCategoryId, day }, orderBy: { revision: 'desc' }, select: { revision: true, reopenedAt: true } });
         if (latest && latest.reopenedAt === null) throw ALREADY_OFFICIAL();
         const snapshot = await buildEnduroSnapshot(tx, eventId, eventCategoryId, day);
-        if (snapshot.enduroRows.length === 0) throw new AppError(409, 'CATEGORY_DAY_NOT_READY', 'Digite ao menos um tempo neste dia antes de oficializar.');
+        // O snapshot lista todo inscrito confirmado; "pronto" é haver ao menos um tempo vigente no dia.
+        if ((await currentEnduroTimes(tx, eventCategoryId, day)).size === 0) throw new AppError(409, 'CATEGORY_DAY_NOT_READY', 'Digite ao menos um tempo neste dia antes de oficializar.');
         const { eventCount, lastEventReceivedAt } = await enduroStamps(tx, eventCategoryId, day);
         const revision = (latest?.revision ?? 0) + 1;
         const row = await tx.officialResult.create({

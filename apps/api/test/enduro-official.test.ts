@@ -2,6 +2,7 @@ import type { PrismaClient } from '@mxpro/db';
 import { ENDURO_TEMPLATE, computeEnduroDay } from '@mxpro/rules-engine';
 import type { CategoryDaySummaryDto, ChampionshipStandingsDto, EnduroOfficialSnapshot, LiveDayDto, OfficialSnapshot, PilotHistoryItemDto, PilotSummaryDto } from '@mxpro/shared';
 import ExcelJS from 'exceljs';
+import { buildEnduroPdfDoc } from '../src/results/official-pdf.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PASSWORD, SESSION_COOKIE, actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
@@ -92,10 +93,10 @@ async function loginAs(email: string) {
 describe('oficializar o dia de Enduro', () => {
   it('201, snapshot ENDURO igual ao computeEnduroDay e uma célula sintética por piloto', async () => {
     const w = await world();
-    const [a, b, c] = [await newPilot('Ana Souza'), await newPilot('Bruno Lima'), await newPilot('Caio Mendes')];
-    const s = await stage(w, 1, [{ pilot: a, raceNumber: '1' }, { pilot: b, raceNumber: '2' }, { pilot: c, raceNumber: '3' }]);
-    const [ra, rb, rc] = s.registrations as [(typeof s.registrations)[number], (typeof s.registrations)[number], (typeof s.registrations)[number]];
-    await s.times([rb.id, ra.id]); // Caio sem tempo nenhum
+    const [a, b, c, d] = [await newPilot('Ana Souza'), await newPilot('Bruno Lima'), await newPilot('Caio Mendes'), await newPilot('Dani Reis')];
+    const s = await stage(w, 1, [{ pilot: a, raceNumber: '1' }, { pilot: b, raceNumber: '2' }, { pilot: c, raceNumber: '3' }, { pilot: d, raceNumber: '4' }]);
+    const [ra, rb, rc, rd] = s.registrations as [(typeof s.registrations)[number], (typeof s.registrations)[number], (typeof s.registrations)[number], (typeof s.registrations)[number]];
+    await s.times([rb.id, ra.id]); // Caio só com a ES1; Dani sem tempo nenhum
     await org('POST', `/api/events/${s.event.id}/enduro/${s.ec.id}/${DAY}/times`, { times: [{ registrationId: rc.id, specialKey: ES1, timeMs: 70_000 }] });
 
     const res = await s.officialize();
@@ -108,13 +109,20 @@ describe('oficializar o dia de Enduro', () => {
       { registrationId: ra.id, raceNumber: '1', times: { [ES1]: 62_000, [ES2]: 62_000, [ES3]: 62_000 } },
       { registrationId: rb.id, raceNumber: '2', times: { [ES1]: 61_000, [ES2]: 61_000, [ES3]: 61_000 } },
       { registrationId: rc.id, raceNumber: '3', times: { [ES1]: 70_000 } },
+      { registrationId: rd.id, raceNumber: '4', times: {} },
     ]);
     expect(snap.enduroRows.map(({ registrationId, position, specials, totalMs, gapMs, status, points }) => ({ registrationId, position, specials, totalMs, gapMs, status, points }))).toEqual(expected);
-    expect(snap.enduroRows.map((r) => r.fullName)).toEqual(['Bruno Lima', 'Ana Souza', 'Caio Mendes']);
+    expect(snap.enduroRows.map((r) => r.fullName)).toEqual(['Bruno Lima', 'Ana Souza', 'Caio Mendes', 'Dani Reis']);
+    expect(snap.enduroRows[3]).toMatchObject({ position: null, status: 'INCOMPLETE', totalMs: null, specials: [null, null, null], points: 0 });
 
-    expect(snap.dayStandings).toHaveLength(3);
+    expect(snap.dayStandings).toHaveLength(4);
     expect(snap.dayStandings[0]).toMatchObject({ position: 1, totalPoints: 25, raceNumber: '2', heats: [{ heatId: 'enduro-day', status: 'CLASSIFIED', position: 1, points: 25 }] });
     expect(snap.dayStandings[2]).toMatchObject({ position: null, totalPoints: 0, heats: [{ heatId: 'enduro-day', status: 'NOT_CLASSIFIED', position: null, points: 0 }] });
+
+    expect(snap.dayStandings[3]).toMatchObject({ position: null, totalPoints: 0, heats: [{ heatId: 'enduro-day', status: 'NOT_CLASSIFIED', position: null, points: 0 }] });
+    // O PDF lista os dois que não completaram com "Não completou" no lugar da posição.
+    const doc = JSON.stringify(buildEnduroPdfDoc(snap, { revision: 1, officializedAt: now.getTime(), reopened: false, supersededBy: null }, { brandName: 'MXPro', primaryColor: '#111111', logo: null, nameMode: 'FULL_NAME' }));
+    expect(doc.match(/Não completou/g)).toHaveLength(2);
 
     const row = await db.officialResult.findFirstOrThrow({ where: { eventCategoryId: s.ec.id } });
     expect(row.eventCount).toBe(7);
@@ -148,7 +156,7 @@ describe('oficializar o dia de Enduro', () => {
 describe('PDF e planilha', () => {
   async function official() {
     const w = await world();
-    const s = await stage(w, 1, [{ pilot: await newPilot('Ana Souza'), raceNumber: '1', team: 'Equipe X' }, { pilot: await newPilot('Bruno Lima'), raceNumber: '2' }, { pilot: await newPilot('Caio Mendes'), raceNumber: '3' }]);
+    const s = await stage(w, 1, [{ pilot: await newPilot('Ana Souza'), raceNumber: '1', team: 'Equipe X' }, { pilot: await newPilot('Bruno Lima'), raceNumber: '2' }, { pilot: await newPilot('Caio Mendes'), raceNumber: '3' }, { pilot: await newPilot('Dani Reis'), raceNumber: '4' }]);
     const [a, b, c] = s.registrations as [(typeof s.registrations)[number], (typeof s.registrations)[number], (typeof s.registrations)[number]];
     await s.times([a.id, b.id]);
     await org('POST', `/api/events/${s.event.id}/enduro/${s.ec.id}/${DAY}/times`, { times: [{ registrationId: c.id, specialKey: ES1, timeMs: 70_000 }] });
@@ -192,6 +200,8 @@ describe('PDF e planilha', () => {
     expect(cells[16]).toBe(first.points);
     expect((ws.getRow(3).values as unknown[])[15]).toBe('+0:04.500');
     expect((ws.getRow(4).values as unknown[])[1]).toBe('Não completou');
+    expect((ws.getRow(5).values as unknown[]).slice(1, 4)).toEqual(['Não completou', '4', 'Dani Reis']);
+    expect((ws.getRow(5).values as unknown[])[16]).toBe('Não completou');
     const corr = wb.getWorksheet('Correções de tempo')!;
     expect((corr.getRow(2).values as unknown[]).slice(1)).toEqual(['1', 'Ana Souza', 'ES2', 61_000, '1:01.000', 59_500, '0:59.500', MOTIVO, expect.any(String)]);
   });
@@ -323,6 +333,8 @@ describe('rotas públicas', () => {
     const before = await app.inject({ method: 'GET', url: dayUrl(s.event.id, w.category.id) });
     expect(before.statusCode).toBe(200);
     expect(before.json()).toMatchObject({ provisional: true, official: null, rows: [], heatIds: [] });
+    // Sem oficial, o evento só de Enduro ainda não tem dia público.
+    expect((await app.inject({ method: 'GET', url: `/api/public/live/events/${s.event.id}` })).json().days).toEqual([]);
 
     await s.times(s.registrations.map((r) => r.id));
     await s.officialize();
@@ -338,6 +350,11 @@ describe('rotas públicas', () => {
     // A página do evento continua abrindo com a categoria Enduro e o oficial vigente.
     const ev = await app.inject({ method: 'GET', url: `/api/public/live/events/${s.event.id}` });
     expect(ev.statusCode).toBe(200);
+    expect(ev.json().days).toEqual([DAY]);
+    // Sem `dia`, a rota do dia já acha o dia do Enduro.
+    const auto = await app.inject({ method: 'GET', url: `/api/public/live/events/${s.event.id}/categories/${w.category.id}/day` });
+    expect(auto.statusCode).toBe(200);
+    expect(auto.json()).toMatchObject({ day: DAY, official: { revision: 1 } });
     expect(ev.json().officials).toEqual([{ categoryId: w.category.id, day: DAY, revision: 1 }]);
   });
 });
