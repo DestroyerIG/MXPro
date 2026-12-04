@@ -38,7 +38,7 @@ export class BrandingService {
   /** Busca a marca atual na API. Nunca lança erro: falhou = mantém a que está aplicada. */
   async refresh(): Promise<void> {
     try {
-      const branding = await firstValueFrom(this.http.get<Branding>(BRANDING_URL).pipe(timeout(BRANDING_TIMEOUT_MS)));
+      const branding = await firstValueFrom(this.http.get<Branding>(BRANDING_URL, { cache: 'no-cache' }).pipe(timeout(BRANDING_TIMEOUT_MS)));
       if (this.tryApply(branding)) writeCache(branding);
     } catch {
       // Offline ou API fora do ar: segue com a marca em cache/padrão.
@@ -58,6 +58,12 @@ export class BrandingService {
     for (const [name, value] of Object.entries(vars)) this.root.style.setProperty(name, value);
     this._branding.set(branding);
     return palette;
+  }
+
+  /** Depois de salvar a marca na API: aplica na hora e guarda no aparelho para a próxima abertura. */
+  update(branding: Branding): void {
+    this.apply(branding);
+    writeCache(branding);
   }
 
   private tryApply(branding: Branding): boolean {
