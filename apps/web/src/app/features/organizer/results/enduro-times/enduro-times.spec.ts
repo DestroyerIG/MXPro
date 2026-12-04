@@ -154,6 +154,31 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     requests[0].flush(empty);
   });
 
+  it('editar de volta ao valor salvo dentro da espera cancela o envio da célula', async () => {
+    const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+    const fixture = await setup(empty);
+    await type(cell('first', 1), '4:10.000', fixture);
+    await type(cell('first', 1), '', fixture); // volta ao valor salvo (vazio) antes do lote
+    await wait(BATCH_MS * 3);
+    http.expectNone(`${URL}/times`);
+    expect(cell('first', 1).value).toBe('');
+  });
+
+  it('fechar a tela com gravação em andamento ainda envia o que estava na fila', async () => {
+    const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+    const fixture = await setup(empty);
+    await type(cell('first', 1), '4:10.000', fixture);
+    await wait(BATCH_MS * 3);
+    const first = http.expectOne(`${URL}/times`); // em andamento (sem resposta ainda)
+    await type(cell('second', 1), '4:15.000', fixture);
+    fixture.destroy();
+    first.flush(empty);
+    await wait(BATCH_MS * 3);
+    const second = http.expectOne(`${URL}/times`);
+    expect(second.request.body).toEqual({ times: [{ registrationId: REG_2, specialKey: 'es_aaaaaaaa', timeMs: 255_000 }] });
+    second.flush(empty);
+  });
+
   it('valor inválido marca a célula com a mensagem do parser e não envia', async () => {
     const fixture = await setup();
     await type(cell('second', 2), 'abc', fixture);

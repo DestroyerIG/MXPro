@@ -139,6 +139,8 @@ export class EnduroTimes {
     const key = cellKey(row.registrationId, special.key);
     const edit = this.edits()[key];
     if (!edit || edit.status !== 'dirty' || edit.text === null) return;
+    // Esta edição substitui qualquer envio ainda na fila para a célula (voltar ao valor salvo ou errar não pode mandar o valor antigo).
+    this.queue.delete(key);
     const text = edit.text.trim();
     const saved = row.times[special.key] ?? null;
 
@@ -200,6 +202,7 @@ export class EnduroTimes {
   private readonly queue = new Map<string, QueuedTime>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private inFlight = false;
+  private destroyed = false;
 
   private enqueue(key: string, item: QueuedTime): void {
     this.queue.set(key, item);
@@ -227,6 +230,8 @@ export class EnduroTimes {
       this.onBatchError(batch, err);
     } finally {
       this.inFlight = false;
+      // A tela foi fechada com edições na fila enquanto esta gravação não voltava: manda agora.
+      if (this.destroyed && this.queue.size > 0) void this.flush();
     }
   }
 
@@ -253,7 +258,7 @@ export class EnduroTimes {
     });
     // Estado mudou por fora (dia oficializado, valor corrigido por outra pessoa): recarrega a grade.
     this.loaded.reload();
-    if (this.queue.size > 0) this.timer = setTimeout(() => void this.flush(), this.debounceMs);
+    if (this.queue.size > 0 && !this.destroyed) this.timer = setTimeout(() => void this.flush(), this.debounceMs);
   }
 
   // ─── Oficializar e reabrir (mesmos diálogos da revisão de motocross) ───
@@ -285,7 +290,9 @@ export class EnduroTimes {
   constructor() {
     // Sai da tela com edição pendente: manda o que falta agora, sem esperar o tempo do lote.
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
       clearTimeout(this.timer);
+      // Com gravação em andamento, o `finally` do flush manda o que sobrou quando ela voltar.
       if (this.queue.size > 0 && !this.inFlight) void this.flush();
     });
   }
