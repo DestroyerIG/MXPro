@@ -13,7 +13,7 @@ import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { ReasonDialog } from '../reason-dialog/reason-dialog';
 import { ReopenDialog } from '../reopen-dialog/reopen-dialog';
-import { ResultsApi, enduroGridUrl } from '../results-api';
+import { type OfficialFormat, ResultsApi, enduroGridUrl } from '../results-api';
 
 /**
  * Espera, em ms, depois da última edição antes de mandar o lote. Vem de um InjectionToken: o componente
@@ -35,9 +35,20 @@ const isTransient = (err: unknown): boolean => isOfflineError(err) || (err insta
 
 type CellStatus = 'dirty' | 'queued' | 'saving' | 'saved' | 'error';
 
-/** Estado de uma célula editada. `text` nulo = sem rascunho (mostra o valor salvo). */
+/** As três caixas de uma célula, como texto (só dígitos). */
+interface TimeParts {
+  min: string;
+  sec: string;
+  ms: string;
+}
+type TimePart = keyof TimeParts;
+
+/** Máximo de dígitos de cada caixa: minutos até 1440 (24 h), segundos 2, milésimos 3. */
+const PART_MAX_LENGTH: Record<TimePart, number> = { min: 4, sec: 2, ms: 3 };
+
+/** Estado de uma célula editada. `parts` nulo = sem rascunho (mostra o valor salvo). */
 interface CellEdit {
-  text: string | null;
+  parts: TimeParts | null;
   status: CellStatus;
   message?: string;
 }
@@ -57,6 +68,25 @@ interface PendingCorrection {
 }
 
 const cellKey = (registrationId: string, specialKey: string) => `${registrationId}|${specialKey}`;
+
+/** Distribui um tempo salvo (ms) nas três caixas. 1 h ou mais continua em minutos: 3 725 300 ms vira 62 : 05 . 300. */
+function toParts(ms: number): TimeParts {
+  return { min: String(Math.floor(ms / 60_000)), sec: String(Math.floor(ms / 1000) % 60).padStart(2, '0'), ms: String(ms % 1000).padStart(3, '0') };
+}
+
+/**
+ * Junta as caixas no texto que o `parseTimeInput` já entende (a validação continua toda lá). Caixa vazia vale
+ * zero; milésimos completam à direita (3 = 300). Só converte minutos ≥ 60 para h:mm, formato que o parser lê.
+ * As três vazias devolvem '' (= limpar o tempo).
+ */
+function toTimeText({ min, sec, ms }: TimeParts): string {
+  if (min === '' && sec === '' && ms === '') return '';
+  const millis = ms.padEnd(3, '0');
+  const seconds = sec.padStart(2, '0'); // 5 vira 05 (vazio vira 00)
+  const minutes = Number(min === '' ? '0' : min);
+  if (minutes < 60) return `${minutes}:${seconds}.${millis}`;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}.${millis}`;
+}
 
 /**
  * Grade de tempos do enduro (/painel/resultados/:eventId/enduro/:eventCategoryId/:day): a equipe digita o
@@ -109,14 +139,22 @@ export class EnduroTimes {
     void this.router.navigate(['/painel/resultados', this.eventId(), 'enduro', this.eventCategoryId(), day]);
   }
 
+  /** Descrição das três caixas de cada célula; o template a percorre com @for. Separador = texto fixo depois da caixa. */
+  protected readonly parts: { part: TimePart; label: string; max: number; width: string; placeholder: string; separator: string }[] = [
+    { part: 'min', label: 'minutos', max: PART_MAX_LENGTH.min, width: 'w-12', placeholder: 'min', separator: ':' },
+    { part: 'sec', label: 'segundos', max: PART_MAX_LENGTH.sec, width: 'w-10', placeholder: 'seg', separator: '.' },
+    { part: 'ms', label: 'milésimos', max: PART_MAX_LENGTH.ms, width: 'w-12', placeholder: 'mil', separator: '' },
+  ];
+
   // ─── Edição ───
   private readonly edits = signal<Record<string, CellEdit>>({});
 
-  protected cellText(row: EnduroGridRowDto, specialKey: string): string {
-    const edit = this.edits()[cellKey(row.registrationId, specialKey)];
-    if (edit?.text !== undefined && edit.text !== null) return edit.text;
+  /** O que as caixas mostram: o rascunho, se houver, ou o valor salvo distribuído em minutos, segundos e milésimos. */
+  protected cellParts(row: EnduroGridRowDto, specialKey: string): TimeParts {
+    const draft = this.edits()[cellKey(row.registrationId, specialKey)]?.parts;
+    if (draft) return draft;
     const saved = row.times[specialKey];
-    return saved === undefined ? '' : formatTimeMs(saved);
+    return saved === undefined ? { min: '', sec: '', ms: '' } : toParts(saved);
   }
   protected cellEdit(row: EnduroGridRowDto, specialKey: string): CellEdit | undefined {
     return this.edits()[cellKey(row.registrationId, specialKey)];
@@ -145,25 +183,75 @@ export class EnduroTimes {
     });
   }
 
-  protected onInput(row: EnduroGridRowDto, specialKey: string, text: string): void {
-    this.patchEdit(cellKey(row.registrationId, specialKey), { text, status: 'dirty' });
+  /**
+   * Digitou numa das três caixas: descarta o que não é dígito, corta no tamanho da caixa e guarda o rascunho.
+   * Escrevemos o valor filtrado de volta no input porque o Angular só atualiza `[value]` quando o signal muda.
+   * Completar a caixa (2 dígitos nos segundos, 3 nos milésimos) pula o foco para a seguinte.
+   */
+  protected onPartInput(row: EnduroGridRowDto, specialKey: string, part: TimePart, event: Event): void {
+    const box = event.target as HTMLInputElement;
+    const digits = box.value.replace(/\D/g, '').slice(0, PART_MAX_LENGTH[part]);
+    if (box.value !== digits) box.value = digits;
+    this.patchEdit(cellKey(row.registrationId, specialKey), { parts: { ...this.cellParts(row, specialKey), [part]: digits }, status: 'dirty' });
+    if (digits.length < PART_MAX_LENGTH[part]) return;
+    if (part === 'sec') this.focusBox(box.parentElement?.querySelector<HTMLInputElement>('input[data-part="ms"]'));
+    else if (part === 'ms') this.focusNextCell(box);
+  }
+
+  /**
+   * Colar um tempo completo ("4:05.300") numa das caixas: o `maxlength` cortaria o texto e o filtro de dígitos
+   * o transformaria em "405" minutos. Então, se o texto tem `:` ou `.`, cancelamos a colagem normal
+   * (`preventDefault`), passamos pelo `parseTimeInput` e espalhamos nas três caixas. Só dígitos segue o fluxo normal.
+   */
+  protected onPartPaste(event: ClipboardEvent, row: EnduroGridRowDto, specialKey: string): void {
+    if (this.readonly()) {
+      event.preventDefault(); // grade oficial: readonly bloqueia digitar, mas a colagem tratada por nós precisa do mesmo bloqueio
+      return;
+    }
+    const pasted = (event.clipboardData?.getData('text') ?? '').trim();
+    if (!/[:.,]/.test(pasted)) return;
+    event.preventDefault();
+    const key = cellKey(row.registrationId, specialKey);
+    const parsed = parseTimeInput(pasted);
+    if (parsed.ok) this.patchEdit(key, { parts: toParts(parsed.ms), status: 'dirty' });
+    else this.patchEdit(key, { parts: this.cellParts(row, specialKey), status: 'error', message: parsed.message });
+  }
+
+  /** Foca a caixa e seleciona o conteúdo: o que a pessoa digitar substitui o valor que já estava lá (senão o maxlength ignora). */
+  private focusBox(box: HTMLInputElement | null | undefined): void {
+    box?.focus();
+    box?.select();
+  }
+
+  /**
+   * `focusout` (diferente de `blur`) sobe pelo DOM, então um único listener no grupo das três caixas pega a saída
+   * de qualquer uma. `relatedTarget` é para onde o foco foi: se ainda está dentro do grupo, a pessoa só mudou de
+   * caixa e não gravamos; só gravamos quando o foco sai das três.
+   */
+  protected onGroupFocusOut(event: FocusEvent, row: EnduroGridRowDto, special: { key: string; name: string }): void {
+    const group = event.currentTarget as HTMLElement;
+    if (event.relatedTarget instanceof Node && group.contains(event.relatedTarget)) return;
+    this.commit(row, special);
   }
 
   /** Ao sair da célula: valida, pede o motivo se for correção, ou entra no próximo lote. */
   protected commit(row: EnduroGridRowDto, special: { key: string; name: string }): void {
     const key = cellKey(row.registrationId, special.key);
     const edit = this.edits()[key];
-    if (!edit || edit.status !== 'dirty' || edit.text === null) return;
+    if (!edit || edit.status !== 'dirty' || edit.parts === null) return;
     // Esta edição substitui qualquer envio ainda na fila para a célula (voltar ao valor salvo ou errar não pode mandar o valor antigo).
     this.queue.delete(key);
-    const text = edit.text.trim();
+    // Ao sair, segundos aparecem com 2 dígitos (5 vira 05) e milésimos com 3 (3 vira 300).
+    const parts = { ...edit.parts, sec: edit.parts.sec === '' ? '' : edit.parts.sec.padStart(2, '0'), ms: edit.parts.ms === '' ? '' : edit.parts.ms.padEnd(3, '0') };
+    this.patchEdit(key, { ...edit, parts });
+    const text = toTimeText(parts);
     const saved = row.times[special.key] ?? null;
 
     let timeMs: number | null = null;
     if (text !== '') {
       const parsed = parseTimeInput(text);
       if (!parsed.ok) {
-        this.patchEdit(key, { text: edit.text, status: 'error', message: parsed.message });
+        this.patchEdit(key, { parts, status: 'error', message: parsed.message });
         return;
       }
       timeMs = parsed.ms;
@@ -183,14 +271,18 @@ export class EnduroTimes {
     this.reasonDialog()?.open();
   }
 
-  /** Enter vai para a próxima célula (Tab já faz o mesmo: a ordem do DOM é direita, depois a próxima linha). */
+  /** Enter vai para a próxima célula (Tab anda caixa a caixa, na ordem do DOM). */
   protected next(event: Event): void {
     event.preventDefault();
-    const inputs = [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[data-cell]')];
-    const at = inputs.indexOf(event.target as HTMLInputElement);
-    const target = inputs[at + 1];
-    if (target) target.focus();
-    else (event.target as HTMLInputElement).blur();
+    this.focusNextCell(event.target as HTMLInputElement);
+  }
+
+  /** Foca os minutos da célula seguinte (a próxima especial do piloto; na última, a primeira do piloto de baixo). Na última célula, tira o foco. */
+  private focusNextCell(from: HTMLInputElement): void {
+    const groups = [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-cell]')];
+    const target = groups[groups.indexOf(from.closest<HTMLElement>('[data-cell]')!) + 1]?.querySelector<HTMLInputElement>('input');
+    if (target) this.focusBox(target);
+    else from.blur();
   }
 
   // ─── Motivo da correção ───
@@ -222,7 +314,7 @@ export class EnduroTimes {
 
   private enqueue(key: string, item: QueuedTime): void {
     this.queue.set(key, item);
-    this.patchEdit(key, { text: this.edits()[key]?.text ?? null, status: 'queued' });
+    this.patchEdit(key, { parts: this.edits()[key]?.parts ?? null, status: 'queued' });
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.debounceMs);
   }
@@ -237,7 +329,7 @@ export class EnduroTimes {
     if (batch.length === 0) return;
     this.queue.clear();
     this.inFlight = true;
-    for (const [key] of batch) this.patchEdit(key, { text: this.edits()[key]?.text ?? null, status: 'saving' });
+    for (const [key] of batch) this.patchEdit(key, { parts: this.edits()[key]?.parts ?? null, status: 'saving' });
     let transient = false;
     try {
       const grid = await this.api.saveEnduroTimes(this.eventId(), this.eventCategoryId(), this.day(), { times: batch.map(([, t]) => t) });
@@ -245,7 +337,7 @@ export class EnduroTimes {
       this.grid.set(grid);
       // Só fecha a célula que continua "Salvando…" com o valor enviado: se a pessoa a editou de novo enquanto o
       // lote voltava (dirty/queued), o que ela digitou vale mais que o valor salvo.
-      for (const [key] of batch) if (this.edits()[key]?.status === 'saving') this.patchEdit(key, { text: null, status: 'saved' });
+      for (const [key] of batch) if (this.edits()[key]?.status === 'saving') this.patchEdit(key, { parts: null, status: 'saved' });
     } catch (err) {
       transient = isTransient(err);
       this.onBatchError(batch, err, transient);
@@ -277,10 +369,10 @@ export class EnduroTimes {
       const stillSaving = edit?.status === 'saving';
       if (transient || (failed.size > 0 && !failed.has(index))) {
         if (!this.queue.has(key)) this.queue.set(key, item);
-        if (stillSaving) this.patchEdit(key, { text: edit.text, status: 'queued', message: transient ? RETRY_MESSAGE : undefined });
+        if (stillSaving) this.patchEdit(key, { parts: edit.parts, status: 'queued', message: transient ? RETRY_MESSAGE : undefined });
       } else if (stillSaving) {
         const message = Object.entries(problem.fields).find(([f]) => f.startsWith(`times.${index}.`))?.[1] ?? problem.message;
-        this.patchEdit(key, { text: edit.text, status: 'error', message });
+        this.patchEdit(key, { parts: edit.parts, status: 'error', message });
       }
     });
     if (transient) {
@@ -323,6 +415,22 @@ export class EnduroTimes {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
     } finally {
       this.officializing.set(false);
+    }
+  }
+
+  // ─── Baixar o resultado oficial (mesmo padrão da revisão de motocross) ───
+  /** Download em andamento: enquanto houver um, PDF e planilha ficam desabilitados (sem baixar duas vezes). */
+  protected readonly downloading = signal(false);
+
+  protected async download(officialResultId: string, format: OfficialFormat): Promise<void> {
+    if (this.downloading()) return;
+    this.downloading.set(true);
+    try {
+      await this.api.downloadOfficial(this.eventId(), officialResultId, format);
+    } catch (err) {
+      this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
+    } finally {
+      this.downloading.set(false);
     }
   }
 

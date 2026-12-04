@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { EnduroGridDto, EnduroGridRowDto, Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
 import { settle } from '../../events/events.testing';
-import { enduroGridUrl } from '../results-api';
+import { ResultsApi, enduroGridUrl } from '../results-api';
 import { ENDURO_RETRY_DELAYS_MS, ENDURO_SAVE_DEBOUNCE_MS, EnduroTimes } from './enduro-times';
 
 const EVENT_ID = '019a8f00-0000-7000-8000-000000000a01';
@@ -90,15 +90,35 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
   }
 
   const text = (node: Element) => node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-  const cell = (reg: 'first' | 'second', special: 1 | 2) => el.querySelectorAll<HTMLInputElement>('tbody tr')[reg === 'first' ? 0 : 1].querySelectorAll<HTMLInputElement>('input')[special - 1];
+  const group = (reg: 'first' | 'second', special: 1 | 2) => el.querySelectorAll('tbody tr')[reg === 'first' ? 0 : 1].querySelectorAll<HTMLElement>('[role="group"]')[special - 1];
+  /** As três caixas (minutos, segundos, milésimos) de uma célula. */
+  const boxes = (reg: 'first' | 'second', special: 1 | 2) => [...group(reg, special).querySelectorAll<HTMLInputElement>('input')];
+  /** A primeira caixa (minutos): é onde o foco entra na célula. */
+  const cell = (reg: 'first' | 'second', special: 1 | 2) => boxes(reg, special)[0];
+  /** O tempo mostrado na célula como `m:ss.mmm` (vazio quando as três caixas estão vazias). */
+  const shown = (reg: 'first' | 'second', special: 1 | 2) => {
+    const [m, s, ms] = boxes(reg, special).map((b) => b.value);
+    return m === '' && s === '' && ms === '' ? '' : `${m}:${s}.${ms}`;
+  };
   const rowText = (n: number) => text(el.querySelectorAll('tbody tr')[n]);
   const labelled = (label: string) => [...el.querySelectorAll<HTMLElement>('button')].filter((b) => !b.closest('dialog')).find((b) => text(b).startsWith(label));
 
-  async function type(input: HTMLInputElement, value: string, fixture: { whenStable(): Promise<unknown> }) {
-    input.focus();
-    input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('blur'));
+  /** Digita nas três caixas a partir de "m:ss.mmm" (ou "m:ss"; vazio limpa as três), sem sair da célula. */
+  function fill(minBox: HTMLInputElement, value: string) {
+    const parts = value === '' ? ['', '', ''] : value.split(/[:.,]/);
+    const group = minBox.closest('[role="group"]')!;
+    [...group.querySelectorAll<HTMLInputElement>('input')].forEach((box, i) => {
+      box.focus();
+      box.value = parts[i] ?? '';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  /** Tira o foco do grupo (relatedTarget nulo = foi para fora das três caixas). */
+  const leave = (box: HTMLInputElement, relatedTarget: Element | null = null) => box.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget }));
+
+  async function type(minBox: HTMLInputElement, value: string, fixture: { whenStable(): Promise<unknown> }) {
+    fill(minBox, value);
+    leave(minBox);
     await fixture.whenStable();
   }
 
@@ -111,8 +131,8 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     const heads = [...el.querySelectorAll('thead th')].map((th) => text(th));
     expect(heads).toEqual(['Nº', 'Piloto', 'ES1', 'ES2', 'Total', 'Dif.', 'Pos.', 'Pts']);
     expect(el.querySelectorAll('tbody tr')).toHaveLength(2);
-    expect(cell('first', 1).value).toBe('4:10.000');
-    expect(cell('first', 2).value).toBe('4:20.000');
+    expect(shown('first', 1)).toBe('4:10.000');
+    expect(shown('first', 2)).toBe('4:20.000');
     expect(rowText(0)).toContain('8:30.000'); // Total vindo da API, sem recalcular no front
     expect(rowText(0)).toContain('25');
   });
@@ -135,7 +155,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     await settle();
     await fixture.whenStable();
     expect(rowText(1)).toContain('Salvo');
-    expect(cell('second', 2).value).toBe('4:12.300');
+    expect(shown('second', 2)).toBe('4:12.300');
   });
 
   it('agrupa as edições feitas dentro da espera em um único POST', async () => {
@@ -162,7 +182,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     await type(cell('first', 1), '', fixture); // volta ao valor salvo (vazio) antes do lote
     await wait(BATCH_MS * 3);
     http.expectNone(`${URL}/times`);
-    expect(cell('first', 1).value).toBe('');
+    expect(shown('first', 1)).toBe('');
   });
 
   it('fechar a tela com gravação em andamento ainda envia o que estava na fila', async () => {
@@ -182,7 +202,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
 
   it('valor inválido marca a célula com a mensagem do parser e não envia', async () => {
     const fixture = await setup();
-    await type(cell('second', 2), 'abc', fixture);
+    await type(cell('second', 2), '4:75.000', fixture);
     await wait(BATCH_MS * 3);
     http.expectNone(`${URL}/times`);
     expect(rowText(1)).toContain('Use o formato m:ss.mmm');
@@ -199,6 +219,251 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     expect(document.activeElement).toBe(cell('second', 1));
   });
 
+  describe('campos de minutos, segundos e milésimos', () => {
+    const OFFICIAL_ID = '019a8f00-0000-7000-8000-000000000c01';
+    const input = (box: HTMLInputElement, value: string) => {
+      box.focus();
+      box.value = value;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    it('cada célula tem três caixas com rótulo próprio dentro de um grupo', async () => {
+      await setup();
+      expect(group('first', 1).getAttribute('aria-label')).toBe('ES1 do nº 27');
+      expect(boxes('first', 1).map((b) => b.getAttribute('aria-label'))).toEqual(['ES1 do nº 27, minutos', 'ES1 do nº 27, segundos', 'ES1 do nº 27, milésimos']);
+    });
+
+    it('aceita só dígitos e respeita o tamanho de cada caixa', async () => {
+      await setup();
+      const [min, sec, ms] = boxes('second', 2);
+      input(min, 'a4b:');
+      expect(min.value).toBe('4');
+      input(min, '12345');
+      expect(min.value).toBe('1234');
+      input(sec, '1x');
+      expect(sec.value).toBe('1');
+      input(ms, '3,0');
+      expect(ms.value).toBe('30');
+    });
+
+    it('2 dígitos nos segundos pulam para os milésimos, e 3 nos milésimos para a próxima célula', async () => {
+      await setup();
+      const [, sec, ms] = boxes('first', 2);
+      input(sec, '12');
+      expect(document.activeElement).toBe(ms);
+      input(ms, '300');
+      expect(document.activeElement).toBe(cell('second', 1)); // ES2 é a última do piloto: vai para a ES1 do seguinte
+      input(boxes('first', 1)[2], '300');
+      expect(document.activeElement).toBe(cell('first', 2));
+    });
+
+    it('caixa vazia vale zero e milésimos com menos de 3 dígitos completam à direita', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min, sec, ms] = boxes('first', 1);
+      input(min, '4');
+      input(sec, '05');
+      input(ms, '3');
+      leave(ms);
+      await fixture.whenStable();
+      expect(shown('first', 1)).toBe('4:05.300'); // ao sair, os milésimos aparecem com 3 dígitos
+      const [min2, sec2] = boxes('second', 1);
+      input(min2, '');
+      input(sec2, '45'); // minutos e milésimos vazios = 0 e 000
+      leave(sec2);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({
+        times: [
+          { registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 245_300 },
+          { registrationId: REG_2, specialKey: 'es_aaaaaaaa', timeMs: 45_000 },
+        ],
+      });
+      req.flush(empty);
+    });
+
+    it('segundos com um dígito completam à esquerda: 4 : 5 . 3 grava 4:05.300 e mostra 05 ao sair', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min, sec, ms] = boxes('first', 1);
+      input(min, '4');
+      input(sec, '5');
+      input(ms, '3');
+      leave(ms);
+      await fixture.whenStable();
+      expect(shown('first', 1)).toBe('4:05.300');
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 245_300 }] });
+      req.flush(empty);
+    });
+
+    const paste = (box: HTMLInputElement, text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+      box.dispatchEvent(event);
+      return event;
+    };
+
+    it('colar um tempo completo espalha nas três caixas e grava o tempo certo', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min] = boxes('first', 1);
+      min.focus();
+      expect(paste(min, '4:05.300').defaultPrevented).toBe(true);
+      await fixture.whenStable();
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['4', '05', '300']);
+      leave(min);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 245_300 }] });
+      req.flush(empty);
+    });
+
+    it('colar um tempo inválido mostra o erro do parser e não muda as caixas', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min] = boxes('first', 1);
+      input(min, '7');
+      paste(min, '4:75.000');
+      await fixture.whenStable();
+      expect(rowText(0)).toContain('Use o formato m:ss.mmm');
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['7', '', '']);
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('colar só dígitos segue o filtro normal (sem cancelar a colagem)', async () => {
+      await setup();
+      expect(paste(boxes('second', 2)[0], '123').defaultPrevented).toBe(false);
+    });
+
+    it('o foco que entra numa caixa pelo auto-avanço seleciona o conteúdo', async () => {
+      await setup();
+      const [, sec, ms] = boxes('first', 1); // 4:10.000 salvo
+      input(sec, '12');
+      expect(document.activeElement).toBe(ms);
+      expect([ms.selectionStart, ms.selectionEnd]).toEqual([0, 3]);
+    });
+
+    it('em dia oficial, colar um tempo não muda as caixas nem enfileira nada', async () => {
+      const fixture = await setup(grid({ state: 'OFFICIAL', officialResultId: OFFICIAL_ID }));
+      const [min] = boxes('first', 1);
+      expect(paste(min, '4:05.300').defaultPrevented).toBe(true);
+      leave(min);
+      await fixture.whenStable();
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['4', '10', '000']);
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('segundos a partir de 60 dão o erro do formato na célula e não enviam', async () => {
+      const fixture = await setup();
+      await type(cell('second', 2), '4:60.000', fixture);
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+      expect(rowText(1)).toContain('Use o formato m:ss.mmm');
+      expect(boxes('second', 2).every((b) => b.getAttribute('aria-invalid') === 'true')).toBe(true);
+    });
+
+    it('só grava quando o foco sai do grupo, não ao passar de uma caixa para outra', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      const [min, sec] = boxes('first', 1);
+      input(min, '4');
+      leave(min, sec); // foi para a caixa ao lado, dentro do grupo
+      input(sec, '10');
+      leave(sec, boxes('first', 1)[2]);
+      await fixture.whenStable();
+      expect(rowText(0)).not.toContain('Salvando…');
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+      leave(sec, cell('first', 2)); // agora saiu do grupo
+      await fixture.whenStable();
+      expect(rowText(0)).toContain('Salvando…');
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 250_000 }] });
+      req.flush(empty);
+    });
+
+    it('tempo salvo de 1 h ou mais aparece distribuído em minutos, segundos e milésimos', async () => {
+      await setup(grid({ rows: [row(REG_1, '27', { times: { es_aaaaaaaa: 3_725_300 } }), row(REG_2, '14')] }));
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['62', '05', '300']);
+      expect(boxes('second', 1).map((b) => b.value)).toEqual(['', '', '']);
+    });
+
+    it('digitar 62 minutos grava 1 h 02 min 05,300 s', async () => {
+      const empty = grid({ rows: [row(REG_1, '27'), row(REG_2, '14')] });
+      const fixture = await setup(empty);
+      await type(cell('first', 1), '62:05.300', fixture);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: 'es_aaaaaaaa', timeMs: 3_725_300 }] });
+      req.flush(empty);
+    });
+
+    it('em dia oficial as três caixas ficam somente leitura', async () => {
+      await setup(grid({ state: 'OFFICIAL', officialResultId: OFFICIAL_ID }));
+      expect(boxes('first', 1).every((b) => b.readOnly)).toBe(true);
+    });
+  });
+
+  describe('baixar o resultado oficial na grade', () => {
+    const OFFICIAL_ID = '019a8f00-0000-7000-8000-000000000c01';
+    const official = () => grid({ state: 'OFFICIAL', officialResultId: OFFICIAL_ID });
+
+    it('o organizador baixa o PDF e a planilha do resultado oficial', async () => {
+      await setup(official());
+      const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockResolvedValue(undefined);
+      labelled('Baixar PDF')!.click();
+      await wait(0);
+      labelled('Baixar planilha')!.click();
+      expect(download).toHaveBeenNthCalledWith(1, EVENT_ID, OFFICIAL_ID, 'pdf');
+      expect(download).toHaveBeenNthCalledWith(2, EVENT_ID, OFFICIAL_ID, 'xlsx');
+    });
+
+    it('os dois botões ficam desabilitados enquanto um download está em andamento', async () => {
+      const fixture = await setup(official());
+      let finish!: () => void;
+      const download = vi.spyOn(TestBed.inject(ResultsApi), 'downloadOfficial').mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+      labelled('Baixar PDF')!.click();
+      await fixture.whenStable();
+      expect((labelled('Baixar PDF') as HTMLButtonElement).disabled).toBe(true);
+      expect((labelled('Baixar planilha') as HTMLButtonElement).disabled).toBe(true);
+      labelled('Baixar planilha')!.click();
+      expect(download).toHaveBeenCalledTimes(1);
+      finish();
+      await wait(0);
+      await fixture.whenStable();
+      expect((labelled('Baixar PDF') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('a secretaria não vê os botões', async () => {
+      await setup(official(), 'SECRETARY');
+      expect(labelled('Baixar PDF')).toBeUndefined();
+      expect(labelled('Baixar planilha')).toBeUndefined();
+    });
+
+    it('sem resultado oficial os botões não aparecem', async () => {
+      await setup();
+      expect(labelled('Baixar PDF')).toBeUndefined();
+    });
+
+    it('logo depois de oficializar, a grade recarrega e passa a mostrar os botões', async () => {
+      const fixture = await setup(grid({ state: 'READY' }));
+      expect(labelled('Baixar PDF')).toBeUndefined();
+      const officializing = TestBed.inject(ResultsApi);
+      vi.spyOn(officializing, 'officialize').mockResolvedValue({ id: OFFICIAL_ID, revision: 1 } as never);
+      await (fixture.componentInstance as unknown as { officialize(): Promise<void> }).officialize();
+      TestBed.tick();
+      http.expectOne(URL).flush(official());
+      await settle();
+      await fixture.whenStable();
+      expect(labelled('Baixar PDF')).toBeDefined();
+    });
+  });
+
   describe('correção de tempo já salvo', () => {
     it('alterar uma célula com valor abre o diálogo de motivo; cancelar devolve o valor antigo', async () => {
       const fixture = await setup();
@@ -209,7 +474,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       const cancel = [...dialog.querySelectorAll('button')].find((b) => text(b) === 'Cancelar')!;
       cancel.click();
       await fixture.whenStable();
-      expect(cell('first', 1).value).toBe('4:10.000');
+      expect(shown('first', 1)).toBe('4:10.000');
       await wait(BATCH_MS * 3);
       http.expectNone(`${URL}/times`);
     });
@@ -245,7 +510,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     await settle();
     await fixture.whenStable();
     expect(rowText(1)).toContain('Especial não existe nas regras atuais da categoria.');
-    expect(cell('second', 2).value).toBe('4:12.300');
+    expect(shown('second', 2)).toBe('4:12.300');
   });
 
   describe('dia oficial', () => {
@@ -288,14 +553,13 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       await wait(BATCH_MS * 3);
       const first = http.expectOne(`${URL}/times`); // em voo
       const input = cell('first', 1);
-      input.value = '4:11.000'; // digitando de novo (ainda sem sair da célula)
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      fill(input, '4:11'); // digitando de novo (ainda sem sair da célula)
       await fixture.whenStable();
       first.flush(grid({ rows: [row(REG_1, '27', { times: { es_aaaaaaaa: 250_000 } }), row(REG_2, '14')] }));
       await settle();
       await fixture.whenStable();
-      expect(cell('first', 1).value).toBe('4:11.000');
-      input.dispatchEvent(new Event('blur')); // sair da célula ainda trata o valor novo: agora é correção do 4:10.000 salvo
+      expect(shown('first', 1)).toBe('4:11.');
+      leave(input); // sair da célula ainda trata o valor novo: agora é correção do 4:10.000 salvo
       await fixture.whenStable();
       const dialog = el.querySelector('dialog')!;
       expect(dialog.open).toBe(true);
