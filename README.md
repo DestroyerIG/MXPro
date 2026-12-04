@@ -309,7 +309,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/inscricoes` | Inscritos - **Nova inscrição** (manual, já confirmada, sem Pix) - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
-| `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir | Organizador |
+| `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir (a secretaria também abre a lista; só os itens de Enduro têm link, para a grade) | Organizador / secretaria |
 | `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
 | `/painel/resultados/:eventId/enduro/:eventCategoryId/:day` | Grade de tempos do enduro (piloto × especial): digitar, corrigir com motivo e ver o resultado calculado; só leitura com o dia oficializado | Organizador / secretaria |
 | `/painel/campeonato` · `?campeonato=<id>` | Ranking do campeonato: abas por categoria, etapas com descarte marcado, "Atualizado após a Etapa N", Exportar PDF e Planilha; **Editar regras** (descarte e desempate) só para o organizador | Organizador / secretaria |
@@ -623,7 +623,8 @@ o mesmo ranking com a linha dele destacada e recebeu `404` ao pedir o de uma cat
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
 - [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) ao resultado ao
-  vivo por SSE (0007), ao resultado oficial (0008) e ao campeonato com a área do piloto (0009) e ao enduro com tempo digitado (0010).
+  vivo por SSE (0007), ao resultado oficial (0008), ao campeonato com a área do piloto (0009) e ao enduro com tempo
+  digitado (0010).
 
 ## Licença
 

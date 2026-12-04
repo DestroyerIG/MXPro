@@ -85,7 +85,9 @@
   marca e a "Revisão N". O histórico do piloto mostra posição, pontos e o PDF, com a lista de baterias vazia.
 - **Público:** não há classificação ao vivo do enduro. A página pública do evento mostra, na categoria Enduro, só o
   link "Resultado oficial (PDF)" depois de oficializada, pela mesma rota pública de PDF do motocross. A modalidade vai
-  explícita nos DTOs da lista de resultados e do ao vivo, e não deduzida de "não tem bateria".
+  explícita nos DTOs da lista de resultados e do ao vivo, e não deduzida de "não tem bateria". A rota pública do dia
+  da categoria continua devolvendo as linhas oficiais do enduro (nº, nome público, equipe e pontos, sem dado pessoal),
+  mas a página pública só mostra o link do PDF.
 - **Telas:** grade piloto × especial em `/painel/resultados/:eventId/enduro/:eventCategoryId/:day`, com Tab e Enter
   entre células, salvamento em lote com indicação por célula, pedido de motivo ao corrigir e leitura apenas no dia
   oficializado. A classificação vem da API; o front não recalcula. A lista de inscritos ganha "Nova inscrição" e a
