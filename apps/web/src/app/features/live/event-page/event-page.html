@@ -27,117 +27,126 @@
         <ui-tabs label="Categorias" [tabs]="categoryTabs()" [(selected)]="category" />
       }
 
-      <section data-testid="main-heat" class="rounded-lg border border-line bg-surface p-4">
-        @if (mainHeat(); as heat) {
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-bold">{{ heat.summary.name }}</h2>
-            <div class="flex items-center gap-2">
-              @if (mainPanel(); as p) {
-                @if (p.kind === 'table') {
-                  <span class="text-sm font-bold">{{ p.lapLabel }}</span>
-                  @if (p.category.official; as o) {
-                    <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
-                  }
-                }
-              }
-              <ui-status-badge [tone]="badge[heat.status].tone">{{ badge[heat.status].label }}</ui-status-badge>
-            </div>
-          </div>
-          @if (mainPanel(); as p) {
-            @if (p.kind === 'table') {
-              <app-live-table [rows]="p.category.rows" />
-            } @else if (p.kind === 'waiting') {
-              <p class="text-ink-2">Aguardando largada · {{ p.scheduled ? 'previsto ' + p.scheduled : 'sem horário previsto' }}</p>
-            } @else if (p.kind === 'unavailable') {
-              <p class="text-ink-2">Classificação indisponível</p>
-            } @else if (p.kind === 'no-rows') {
-              <p class="text-ink-2">Aguardando grid</p>
-            } @else {
-              <p class="text-ink-2">Carregando classificação…</p>
-            }
-          }
-        } @else {
-          <p class="text-ink-2">Nenhuma bateria desta categoria neste dia.</p>
-        }
-      </section>
-
-      @if (closedHeats().length) {
-        <section class="grid gap-2">
-          <h2 class="text-base font-bold">Baterias encerradas</h2>
-          @for (heat of closedHeats(); track heat.id) {
-            <details class="rounded-lg border border-line bg-surface" (toggle)="onToggle(heat.id, $event)">
-              <summary class="cursor-pointer px-4 py-3 font-bold">
-                {{ heat.name }}
-                @if (heat.panel.kind === 'table' && heat.panel.category.official; as o) {
-                  <ui-status-badge tone="ok" class="ml-2">Oficial · Revisão {{ o.revision }}</ui-status-badge>
-                }
-              </summary>
-              <div class="px-4 pb-4">
-                @if (heat.panel.kind === 'table') {
-                  <app-live-table [rows]="heat.panel.category.rows" [compact]="true" />
-                } @else if (heat.panel.kind === 'unavailable') {
-                  <p class="text-sm text-ink-2">Classificação indisponível</p>
-                } @else if (heat.panel.kind === 'no-rows') {
-                  <p class="text-sm text-ink-2">Sem pilotos nesta bateria</p>
-                } @else {
-                  <p class="text-sm text-ink-2">Carregando…</p>
-                }
-              </div>
-            </details>
+      @if (isEnduro()) {
+        <section data-testid="enduro-official" class="rounded-lg border border-line bg-surface p-4">
+          @if (enduroPdfUrl(); as url) {
+            <a uiButton variant="secondary" size="sm" [href]="url" download>Resultado oficial (PDF)</a>
+          } @else {
+            <p class="text-ink-2">Resultado ainda não oficializado</p>
           }
         </section>
-      }
-
-      @if (dayError()) {
-        <p role="alert" class="rounded-lg bg-warn px-4 py-2 text-sm font-bold text-on-warn">
-          Não foi possível carregar a geral do dia.
-        </p>
-      }
-
-      @if (dayTable(); as d) {
-        <section data-testid="day-standings" class="rounded-lg border border-line bg-surface p-4">
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-bold">Geral do dia</h2>
-            @if (d.official; as o) {
-              <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
-            } @else {
-              <ui-status-badge tone="warn">Provisório</ui-status-badge>
-            }
-          </div>
-          @if (d.pdfUrl; as url) {
-            <!-- Link comum com `download`: a rota do PDF é pública, o navegador baixa sem passar pelo HttpClient. -->
-            <a uiButton variant="secondary" size="sm" class="mb-3" [href]="url" download>Baixar resultado oficial (PDF)</a>
-          }
-          <div class="overflow-x-auto">
-            <table uiTable>
-              <caption class="sr-only">Geral do dia</caption>
-              <thead>
-                <tr>
-                  <th scope="col" class="w-12">POS</th>
-                  <th scope="col" class="w-12">Nº</th>
-                  <th scope="col">PILOTO</th>
-                  @for (name of d.heatNames; track $index) {
-                    <th scope="col" class="num">{{ name }}</th>
-                  }
-                  <th scope="col" class="num">TOTAL</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of d.rows; track row.raceNumber) {
-                  <tr>
-                    <td class="font-bold">{{ row.pos }}</td>
-                    <td class="font-bold">{{ row.raceNumber }}</td>
-                    <td class="min-w-32 font-bold">{{ row.displayName }}</td>
-                    @for (cell of row.cells; track $index) {
-                      <td class="num">{{ cell }}</td>
+      } @else {
+        <section data-testid="main-heat" class="rounded-lg border border-line bg-surface p-4">
+          @if (mainHeat(); as heat) {
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-bold">{{ heat.summary.name }}</h2>
+              <div class="flex items-center gap-2">
+                @if (mainPanel(); as p) {
+                  @if (p.kind === 'table') {
+                    <span class="text-sm font-bold">{{ p.lapLabel }}</span>
+                    @if (p.category.official; as o) {
+                      <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
                     }
-                    <td class="num font-bold">{{ row.totalPoints }}</td>
-                  </tr>
+                  }
                 }
-              </tbody>
-            </table>
-          </div>
+                <ui-status-badge [tone]="badge[heat.status].tone">{{ badge[heat.status].label }}</ui-status-badge>
+              </div>
+            </div>
+            @if (mainPanel(); as p) {
+              @if (p.kind === 'table') {
+                <app-live-table [rows]="p.category.rows" />
+              } @else if (p.kind === 'waiting') {
+                <p class="text-ink-2">Aguardando largada · {{ p.scheduled ? 'previsto ' + p.scheduled : 'sem horário previsto' }}</p>
+              } @else if (p.kind === 'unavailable') {
+                <p class="text-ink-2">Classificação indisponível</p>
+              } @else if (p.kind === 'no-rows') {
+                <p class="text-ink-2">Aguardando grid</p>
+              } @else {
+                <p class="text-ink-2">Carregando classificação…</p>
+              }
+            }
+          } @else {
+            <p class="text-ink-2">Nenhuma bateria desta categoria neste dia.</p>
+          }
         </section>
+        @if (closedHeats().length) {
+          <section class="grid gap-2">
+            <h2 class="text-base font-bold">Baterias encerradas</h2>
+            @for (heat of closedHeats(); track heat.id) {
+              <details class="rounded-lg border border-line bg-surface" (toggle)="onToggle(heat.id, $event)">
+                <summary class="cursor-pointer px-4 py-3 font-bold">
+                  {{ heat.name }}
+                  @if (heat.panel.kind === 'table' && heat.panel.category.official; as o) {
+                    <ui-status-badge tone="ok" class="ml-2">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+                  }
+                </summary>
+                <div class="px-4 pb-4">
+                  @if (heat.panel.kind === 'table') {
+                    <app-live-table [rows]="heat.panel.category.rows" [compact]="true" />
+                  } @else if (heat.panel.kind === 'unavailable') {
+                    <p class="text-sm text-ink-2">Classificação indisponível</p>
+                  } @else if (heat.panel.kind === 'no-rows') {
+                    <p class="text-sm text-ink-2">Sem pilotos nesta bateria</p>
+                  } @else {
+                    <p class="text-sm text-ink-2">Carregando…</p>
+                  }
+                </div>
+              </details>
+            }
+          </section>
+        }
+
+        @if (dayError()) {
+          <p role="alert" class="rounded-lg bg-warn px-4 py-2 text-sm font-bold text-on-warn">
+            Não foi possível carregar a geral do dia.
+          </p>
+        }
+
+        @if (dayTable(); as d) {
+          <section data-testid="day-standings" class="rounded-lg border border-line bg-surface p-4">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-bold">Geral do dia</h2>
+              @if (d.official; as o) {
+                <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+              } @else {
+                <ui-status-badge tone="warn">Provisório</ui-status-badge>
+              }
+            </div>
+            @if (d.pdfUrl; as url) {
+              <!-- Link comum com `download`: a rota do PDF é pública, o navegador baixa sem passar pelo HttpClient. -->
+              <a uiButton variant="secondary" size="sm" class="mb-3" [href]="url" download>Baixar resultado oficial (PDF)</a>
+            }
+            <div class="overflow-x-auto">
+              <table uiTable>
+                <caption class="sr-only">Geral do dia</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" class="w-12">POS</th>
+                    <th scope="col" class="w-12">Nº</th>
+                    <th scope="col">PILOTO</th>
+                    @for (name of d.heatNames; track $index) {
+                      <th scope="col" class="num">{{ name }}</th>
+                    }
+                    <th scope="col" class="num">TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of d.rows; track row.raceNumber) {
+                    <tr>
+                      <td class="font-bold">{{ row.pos }}</td>
+                      <td class="font-bold">{{ row.raceNumber }}</td>
+                      <td class="min-w-32 font-bold">{{ row.displayName }}</td>
+                      @for (cell of row.cells; track $index) {
+                        <td class="num">{{ cell }}</td>
+                      }
+                      <td class="num font-bold">{{ row.totalPoints }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
       }
     } @else {
       <p class="text-ink-2">Carregando…</p>

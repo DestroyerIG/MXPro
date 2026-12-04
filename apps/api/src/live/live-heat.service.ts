@@ -3,7 +3,7 @@ import type { PrismaClient } from '@mxpro/db';
 import {
   type HeatResult,
   type HeatRow,
-  type RaceConfig,
+  type MotocrossConfigV1,
   type TimingEventInput,
   computeHeatResult,
   effectiveTimingEvents,
@@ -17,10 +17,11 @@ import {
   type LiveHeatDto,
   type LiveHeatStatus,
   type LiveRowDto,
-  type OfficialSnapshot,
+  type AnyOfficialSnapshot,
   type PublicNameDisplay,
   type UnresolvedGroupDto,
   eventDayKey,
+  isEnduroSnapshot,
   publicDisplayName,
 } from '@mxpro/shared';
 
@@ -82,7 +83,7 @@ export interface ResolvedCategory {
   /** Inscritos do grid nesta categoria, mais os de fora do grid que têm passagem (identificados pela pista ou por vínculo). */
   own: { id: string; raceNumber: string; team: string | null; eventCategoryId: string }[];
   /** null = sem versão de regras ou config inválida (a categoria fica `unavailable`). */
-  config: RaceConfig | null;
+  config: MotocrossConfigV1 | null;
   /** Versão das regras usada (a citada na largada ou a mais alta); vai para o snapshot oficial. */
   configVersionId: string | null;
   /** null quando não há largada, não há inscritos ou a config está indisponível. */
@@ -217,10 +218,11 @@ export async function resolveHeat(
     // Sem largada ainda não há config congelada: usar a mais alta é o normal (sem aviso a cada consulta).
     if (start && !cited) log.warn({ heatId, eventCategoryId: hc.eventCategoryId, configFallback: true }, 'ao vivo: usando a versão mais recente das regras');
 
-    let config: RaceConfig | null = null;
+    let config: MotocrossConfigV1 | null = null;
     if (chosen) {
       const parsed = raceConfigSchema.safeParse(chosen.config);
-      if (parsed.success) config = parsed.data;
+      // Só o motocross tem cálculo ao vivo por bateria; outra modalidade segue como "sem config".
+      if (parsed.success) config = parsed.data.modality === 'MOTOCROSS' ? parsed.data : null;
       else log.error({ heatId, eventCategoryId: hc.eventCategoryId, configVersionId: chosen.id }, 'ao vivo: configuração inválida');
     }
     // O motor recebe UMA config por chamada; por isso uma chamada por categoria (cada uma com a sua).
@@ -278,7 +280,9 @@ async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, 
   const frozen = new Map(
     latest.flatMap((o) => {
       if (o.reopenedAt !== null) return [];
-      const heat = (o.snapshot as unknown as OfficialSnapshot).heats.find((h) => h.heatId === dto.heat.id);
+      const snap = o.snapshot as unknown as AnyOfficialSnapshot;
+      if (isEnduroSnapshot(snap)) return []; // Enduro não tem bateria
+      const heat = snap.heats.find((h) => h.heatId === dto.heat.id);
       return heat ? [[o.eventCategoryId, { revision: o.revision, heat }] as const] : [];
     }),
   );

@@ -127,6 +127,17 @@ export class EventPage {
     return picked && this.event()?.days.includes(picked) ? picked : this.defaultDay();
   });
 
+  // --- enduro: sem bateria nem ao vivo, só o resultado oficial ---
+  /** Enduro: o tempo é digitado, não há bateria nem ao vivo; para a categoria só vale o PDF oficial. */
+  protected readonly isEnduro = computed(() => this.event()?.categories.find((c) => c.id === this.category())?.modality === 'ENDURO');
+  /** Link do PDF oficial do enduro neste dia (nulo enquanto não houver revisão oficial vigente). */
+  protected readonly enduroPdfUrl = computed(() => {
+    const category = this.category();
+    const day = this.day();
+    const official = this.event()?.officials.some((o) => o.categoryId === category && o.day === day);
+    return official ? officialPdfUrl(this.eventId(), category, day) : null;
+  });
+
   // --- baterias da categoria no dia ---
   private readonly categoryHeats = computed(() =>
     this.heatViews().filter(

@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@mxpro/db';
-import { MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
+import { ENDURO_TEMPLATE, MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
@@ -88,10 +88,10 @@ describe('PUT …/rules antes da largada (rascunho)', () => {
   });
 
   it('modalidade não suportada: 409 com mensagem clara', async () => {
-    const { url } = await setup('ENDURO');
+    const { url } = await setup('CROSS_COUNTRY');
     const res = await as('PUT', url, { config: custom });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toEqual({ code: 'MODALITY_NOT_SUPPORTED', message: 'As regras de Enduro ainda não estão disponíveis no sistema.' });
+    expect(res.json()).toEqual({ code: 'MODALITY_NOT_SUPPORTED', message: 'As regras de Cross Country ainda não estão disponíveis no sistema.' });
   });
 });
 
@@ -128,6 +128,51 @@ describe('PUT …/rules depois da largada (congelada)', () => {
     await startHeat(event.id, ec.id);
     expect((await as('PUT', url, { config: custom })).statusCode).toBe(400);
     expect((await as('PUT', url, { config: custom, reason: 'Ajuste da tabela de pontos' })).json().current.version).toBe(1);
+  });
+});
+
+describe('categoria Enduro', () => {
+  it('sem nada salvo: devolve o modelo pronto do Enduro (suportado)', async () => {
+    const { url } = await setup('ENDURO');
+    const body = (await as('GET', url)).json();
+    expect(body).toMatchObject({ supported: true, saved: false, frozen: false, config: ENDURO_TEMPLATE });
+  });
+
+  it('salvar config ENDURO numa categoria Enduro é aceito', async () => {
+    const { url } = await setup('ENDURO');
+    const res = await as('PUT', url, { config: { ...ENDURO_TEMPLATE, points: [20, 17, 15] } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ saved: true, config: { modality: 'ENDURO', points: [20, 17, 15] } });
+  });
+
+  it('config MOTOCROSS numa categoria Enduro: 400 no campo modality', async () => {
+    const { url } = await setup('ENDURO');
+    const res = await as('PUT', url, { config: MOTOCROSS_TEMPLATE });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().details[0].field).toBe('modality');
+  });
+
+  it('com tempo digitado a categoria fica congelada e salvar sem motivo é recusado (400)', async () => {
+    const { event, ec, url } = await setup('ENDURO');
+    await as('PUT', url, { config: ENDURO_TEMPLATE });
+    const pilot = await db.user.create({ data: { name: 'Piloto Teste', email: 'p@mxpro.test', passwordHash: null, role: 'PILOT' } });
+    const reg = await db.registration.create({
+      data: { eventId: event.id, eventCategoryId: ec.id, pilotId: pilot.id, raceNumber: '7', bike: 'KTM 300', entryFeeCents: 15000, holdExpiresAt: new Date(Date.now() + 30 * 60_000) },
+    });
+    await db.enduroStageTime.create({
+      data: {
+        eventCategoryId: ec.id,
+        day: '2027-03-13',
+        registrationId: reg.id,
+        specialKey: ENDURO_TEMPLATE.specials[0]!.key,
+        timeMs: 252_310,
+        createdById: pilot.id,
+      },
+    });
+    expect((await as('GET', url)).json().frozen).toBe(true);
+    const res = await as('PUT', url, { config: { ...ENDURO_TEMPLATE, points: [20] } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().details[0].field).toBe('reason');
   });
 });
 

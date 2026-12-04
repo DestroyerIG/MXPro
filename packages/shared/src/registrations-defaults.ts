@@ -97,7 +97,9 @@ export const INSPECTION_STATUS_LABELS: Record<InspectionStatus, string> = {
 export interface StaffRegistrationDto {
   id: string;
   raceNumber: string;
-  pilot: { id: string; name: string; email: string };
+  pilot: { id: string; name: string; email: string | null };
+  /** Formulário público ou cadastro manual pela secretaria. */
+  source: 'PUBLIC' | 'MANUAL';
   category: { id: string; name: string };
   bike: string;
   team: string | null;

@@ -145,6 +145,19 @@ async function checkAvailability(
   if (!isRegistrationOpen(ec.event, now)) {
     throw new AppError(409, 'REGISTRATION_CLOSED', 'As inscrições deste evento não estão abertas.');
   }
+  await checkSlots(tx, ec, input, now);
+}
+
+/**
+ * Número livre e vaga (sem olhar a janela de inscrições). A inscrição manual usa só esta parte: a
+ * secretaria pode inscrever com o prazo público já encerrado.
+ */
+export async function checkSlots(
+  tx: Prisma.TransactionClient,
+  ec: { id: string; maxEntries: number | null },
+  input: { raceNumber: string; pilotId: string | null; exceptId?: string },
+  now: Date,
+) {
   await expireStaleHolds(tx, { eventCategoryId: ec.id }, now);
   const others = { eventCategoryId: ec.id, ...activeWhere(now), ...(input.exceptId ? { id: { not: input.exceptId } } : {}) };
   if (input.pilotId && (await tx.registration.count({ where: { ...others, pilotId: input.pilotId } })) > 0) throw alreadyRegistered();
@@ -186,8 +199,17 @@ export async function createRegistration(
   }
   const account = ctx.user ? undefined : input.account;
   if (!ctx.user && !account) throw fieldError('account', 'Crie sua conta (ou entre) para se inscrever.');
-  if (account && (await db.user.findUnique({ where: { email: account.email }, select: { id: true } }))) {
-    throw fieldError('account.email', 'Já existe uma conta com este e-mail. Entre com ela para se inscrever.');
+  if (account) {
+    const existing = await db.user.findUnique({ where: { email: account.email }, select: { passwordHash: true } });
+    if (existing) {
+      // Piloto cadastrado pela secretaria não tem senha: "entrar" não resolve, ele precisa falar com a organização.
+      throw fieldError(
+        'account.email',
+        existing.passwordHash === null
+          ? 'Este e-mail já foi cadastrado pela organização. Procure a secretaria.'
+          : 'Já existe uma conta com este e-mail. Entre com ela para se inscrever.',
+      );
+    }
   }
   const passwordHash = account ? await hash(account.password) : null; // fora da transação (é lento de propósito)
 
@@ -215,7 +237,7 @@ export async function createRegistration(
           data: { name: account.name, email: account.email, passwordHash, role: 'PILOT' },
           select: { id: true, name: true, email: true },
         });
-        newUser = { ...user, role: 'PILOT' };
+        newUser = { id: user.id, name: user.name, email: account.email, role: 'PILOT' };
         pilotId = user.id;
         await tx.consent.create({
           data: { userId: pilotId, kind: 'PRIVACY_POLICY', documentVersion: CONSENT_DOCUMENT_VERSION, ip: ctx.meta.ip ?? null, userAgent: ctx.meta.userAgent?.slice(0, 300) ?? null },

@@ -1,4 +1,4 @@
-import type { FinishRule, RaceConfig, StartType, Tiebreak } from '@mxpro/rules-engine';
+import type { FinishRule, MotocrossConfigV1, StartType, Tiebreak } from '@mxpro/rules-engine';
 import { msToDisplay, parseRaceTime } from '../../../../shared/format/race-time';
 
 /**
@@ -62,7 +62,7 @@ export function parseCount(text: string): number | null {
   return /^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : null;
 }
 
-export function toFormModel(config: RaceConfig): RulesFormModel {
+export function toFormModel(config: MotocrossConfigV1): RulesFormModel {
   const { finish } = config;
   return {
     start: config.start,
@@ -85,7 +85,7 @@ export function toFormModel(config: RaceConfig): RulesFormModel {
  * Monta a configuração para a API. Só é chamada com o formulário válido; se ainda assim algo não
  * puder ser lido, devolve null (a API valida de novo de qualquer jeito, com o motor de regras).
  */
-export function toConfig(m: RulesFormModel): RaceConfig | null {
+export function toConfig(m: RulesFormModel): MotocrossConfigV1 | null {
   const heats = parseCount(m.heatsPerCategory);
   const minLapMs = parseRaceTime(m.minLap);
   const penaltyMs = parseSeconds(m.penalty);
@@ -134,3 +134,36 @@ export const SERVER_FIELD_MAP: Record<string, keyof RulesFormModel> = {
   tiebreak: 'tiebreak',
   reason: 'reason',
 };
+
+// ─── Tabela de pontos: regras compartilhadas pelos formulários de Motocross e Enduro ───
+
+/** Erro de UMA posição da tabela (0 a 1000), ou undefined. */
+export function pointValueError(text: string): string | undefined {
+  const n = parseCount(text);
+  return n === null || n > 1000 ? 'Use de 0 a 1000.' : undefined;
+}
+
+/** Regra da tabela inteira: um 2º lugar nunca vale mais que o 1º. */
+export function pointsOrderError(points: readonly string[]): string | undefined {
+  const pts = points.map(parseCount);
+  if (pts.some((n) => n === null)) return undefined;
+  return pts.every((n, i) => i === 0 || n! <= pts[i - 1]!) ? undefined : 'Cada posição deve valer o mesmo ou menos que a anterior.';
+}
+
+/** Nova última posição, valendo 1 ponto a menos que a anterior (nunca abaixo de 0). */
+export function withAddedPoint(points: readonly string[]): string[] {
+  const last = parseCount(points.at(-1) ?? '') ?? 1;
+  return [...points, String(Math.max(0, last - 1))];
+}
+
+/** Tira a última posição (sempre sobra ao menos uma). */
+export function withoutLastPoint(points: readonly string[]): string[] {
+  return points.length > 1 ? points.slice(0, -1) : [...points];
+}
+
+/** Erro do motivo da mudança: obrigatório (5+) com a categoria congelada; 500 no máximo sempre. */
+export function reasonError(text: string, frozen: boolean, frozenMessage: string): string | undefined {
+  const t = text.trim();
+  if (frozen && t.length < 5) return frozenMessage;
+  return t.length > 500 ? 'Use no máximo 500 caracteres.' : undefined;
+}

@@ -6,3 +6,4 @@ export * from './grid.js';
 export * from './heat-start.js';
 export * from './resolve-events.js';
 export * from './championship.js';
+export * from './enduro.js';

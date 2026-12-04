@@ -154,7 +154,7 @@ const noEmail = (body: string) => {
 describe('GET /me/pilot/history', () => {
   it('piloto vê só os próprios dias oficiais, do mais recente ao mais antigo, com as baterias em ordem', async () => {
     const { e1, e2, mx1, ana } = await seedChampionship();
-    const res = await (await loginAs(ana.email))('/api/me/pilot/history');
+    const res = await (await loginAs(ana.email!))('/api/me/pilot/history');
     expect(res.statusCode).toBe(200);
     noEmail(res.body);
     const items: PilotHistoryItemDto[] = res.json();
@@ -208,7 +208,7 @@ describe('GET /me/pilot/history', () => {
     await seedOfficial(feme2, '2026-11-07', [row(c2, 1, [{ position: 1, points: 25 }])]);
     await db.officialResult.updateMany({ where: { eventCategoryId: feme2.id }, data: { reopenedAt: now, reopenedById: officializerId, reopenReason: 'Correção' } });
 
-    const items: PilotHistoryItemDto[] = (await (await loginAs(carla.email))('/api/me/pilot/history')).json();
+    const items: PilotHistoryItemDto[] = (await (await loginAs(carla.email!))('/api/me/pilot/history')).json();
     expect(items.map((i) => [i.categoryName, i.day])).toEqual([
       ['Feminino', '2026-10-10'],
       ['MX2', '2026-10-10'],
@@ -220,7 +220,7 @@ describe('GET /me/pilot/history', () => {
   it('piloto sem resultado oficial: lista vazia', async () => {
     await seedChampionship();
     const dani = await pilot('Dani Rocha');
-    const res = await (await loginAs(dani.email))('/api/me/pilot/history');
+    const res = await (await loginAs(dani.email!))('/api/me/pilot/history');
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([]);
   });
@@ -231,7 +231,7 @@ describe('GET /me/pilot/history', () => {
 describe('GET /me/pilot/summary', () => {
   it('conta etapas, vitórias de bateria, pódios, melhor dia e a posição no campeonato', async () => {
     const { champ, mx1, ana } = await seedChampionship();
-    const res = await (await loginAs(ana.email))('/api/me/pilot/summary');
+    const res = await (await loginAs(ana.email!))('/api/me/pilot/summary');
     expect(res.statusCode).toBe(200);
     noEmail(res.body);
     const body: PilotSummaryDto = res.json();
@@ -248,7 +248,7 @@ describe('GET /me/pilot/summary', () => {
     const dani = await pilot('Dani Rocha');
     await register(await eventCategory(e3.id, mx1.id), dani.id, '31');
 
-    const body: PilotSummaryDto = (await (await loginAs(dani.email))('/api/me/pilot/summary')).json();
+    const body: PilotSummaryDto = (await (await loginAs(dani.email!))('/api/me/pilot/summary')).json();
     expect(body.championships).toEqual([
       { championshipId: champ.id, championshipName: 'Copa Verão de Motocross', season: 2026, categoryId: mx1.id, categoryName: 'MX1', position: null, total: 0 },
     ]);
@@ -256,7 +256,7 @@ describe('GET /me/pilot/summary', () => {
 
   it('piloto novo: zeros, sem campeonatos e sem próxima etapa', async () => {
     const dani = await pilot('Dani Rocha');
-    const body: PilotSummaryDto = (await (await loginAs(dani.email))('/api/me/pilot/summary')).json();
+    const body: PilotSummaryDto = (await (await loginAs(dani.email!))('/api/me/pilot/summary')).json();
     expect(body).toEqual({ stagesRaced: 0, heatWins: 0, podiums: 0, bestDayPosition: null, championships: [], nextStage: null });
   });
 });
@@ -356,7 +356,7 @@ describe('GET /me/championships/:id/standings', () => {
   it('ranking da categoria do piloto: isMe na linha dele, sem pilotId e com nome público', async () => {
     const { champ, mx1, ana } = await seedChampionship();
     await db.settings.create({ data: { id: 1, brandName: 'MX', primaryColor: '#cc0000', publicNameDisplay: 'INITIALS' } });
-    const res = await (await loginAs(ana.email))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
+    const res = await (await loginAs(ana.email!))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
     expect(res.statusCode).toBe(200);
     noEmail(res.body);
     expect(res.body).not.toContain('pilotId');
@@ -378,7 +378,7 @@ describe('GET /me/championships/:id/standings', () => {
     const dani = await pilot('Dani Rocha');
     await register(await eventCategory(e3.id, mx1.id), dani.id, '31');
 
-    const res = await (await loginAs(dani.email))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
+    const res = await (await loginAs(dani.email!))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
     expect(res.statusCode).toBe(200);
     const body: CategoryStandingsDto = res.json();
     expect(body.rows).toHaveLength(2);
@@ -393,7 +393,7 @@ describe('GET /me/championships/:id/standings', () => {
   it('piloto que já pontuou vê o ranking mesmo sem inscrição ativa agora', async () => {
     const { champ, mx1, ana } = await seedChampionship();
     await db.registration.updateMany({ where: { pilotId: ana.id }, data: { status: 'CANCELED' } });
-    const res = await (await loginAs(ana.email))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
+    const res = await (await loginAs(ana.email!))(`/api/me/championships/${champ.id}/standings?categoryId=${mx1.id}`);
     expect(res.statusCode).toBe(200);
     expect((res.json() as CategoryStandingsDto).rows.find((r) => r.isMe)).toMatchObject({ total: 88 });
   });
@@ -410,7 +410,7 @@ describe('GET /me/championships/:id/standings', () => {
     const fem2 = await eventCategory(avulso.id, fem.id);
     await register(fem2, ana.id, '14');
 
-    const get = await loginAs(ana.email);
+    const get = await loginAs(ana.email!);
     const unknown = '0190a3c4-0000-7000-8000-000000000000';
     for (const url of [
       `/api/me/championships/${champ.id}/standings?categoryId=${fem.id}`, // categoria alheia
@@ -428,7 +428,7 @@ describe('GET /me/championships/:id/standings', () => {
 
   it('categoryId é obrigatório e precisa ser um uuid', async () => {
     const { champ, ana } = await seedChampionship();
-    const get = await loginAs(ana.email);
+    const get = await loginAs(ana.email!);
     for (const query of ['', '?categoryId=abc']) {
       const res = await get(`/api/me/championships/${champ.id}/standings${query}`);
       expect(res.statusCode).toBe(400);

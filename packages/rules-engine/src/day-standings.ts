@@ -1,4 +1,4 @@
-import type { RaceConfig } from './config.js';
+import type { MotocrossConfigV1 } from './config.js';
 import type { HeatResult, HeatRow, HeatRowStatus } from './heat-result.js';
 
 /**
@@ -7,7 +7,7 @@ import type { HeatResult, HeatRow, HeatRowStatus } from './heat-result.js';
  */
 
 /** Pontos de um piloto numa bateria: só quem é classificado pontua, conforme a tabela da prova. */
-export function heatPoints(row: Pick<HeatRow, 'status' | 'position'>, config: RaceConfig): number {
+export function heatPoints(row: Pick<HeatRow, 'status' | 'position'>, config: MotocrossConfigV1): number {
   if (row.status !== 'CLASSIFIED' || row.position === null) return 0;
   return config.points[row.position - 1] ?? 0;
 }
@@ -18,7 +18,7 @@ export interface DayStandingsInput {
    * Baterias do dia, na ORDEM DA PROGRAMAÇÃO (a última é a usada no desempate).
    * Cada bateria traz a sua configuração: os pontos saem da tabela dela.
    */
-  heats: readonly { heatId: string; result: HeatResult; config: RaceConfig }[];
+  heats: readonly { heatId: string; result: HeatResult; config: MotocrossConfigV1 }[];
 }
 
 /** Desempenho de um piloto numa bateria do dia. null = não correu essa bateria. */

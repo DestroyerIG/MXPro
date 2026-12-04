@@ -1,6 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import type { Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
 import { EVENTS_URL } from '../../events/events-api';
 import { eventDto, settle } from '../../events/events.testing';
@@ -39,17 +40,17 @@ describe('ResultsList (/painel/resultados)', () => {
     };
   });
 
-  async function setup() {
+  async function setup(role: Role = 'ORGANIZER', summaries = SUMMARIES) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
-    await signInAs('ORGANIZER');
+    await signInAs(role);
     const fixture = TestBed.createComponent(ResultsList);
     fixture.detectChanges();
     await settle();
     http.expectOne(EVENTS_URL).flush({ events: [EVENT] });
     await settle();
     TestBed.tick();
-    http.expectOne(resultsUrl(EVENT.id)).flush(SUMMARIES);
+    http.expectOne(resultsUrl(EVENT.id)).flush(summaries);
     await settle();
     await fixture.whenStable();
     el = fixture.nativeElement as HTMLElement;
@@ -78,6 +79,32 @@ describe('ResultsList (/painel/resultados)', () => {
     expect(text(rowOf('MX2'))).toContain('Não identificadas: 3');
     expect(text(rowOf('Feminino'))).toContain('Eventos depois da oficialização: 4');
     expect(text(rowOf('Feminino'))).not.toContain('Não identificadas');
+  });
+
+  const ENDURO = summaryDto({ eventCategoryId: 'ec-enduro', categoryName: 'Enduro Pro', modality: 'ENDURO', heatsTotal: 0, heatsFinished: 0, state: 'READY' });
+
+  it('o item de enduro leva à grade de tempos, não à revisão', async () => {
+    await setup('ORGANIZER', [ENDURO]);
+    const link = control(rowOf('Enduro Pro'), 'Tempos') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(`/painel/resultados/${EVENT.id}/enduro/ec-enduro/2099-03-13`);
+    expect(control(rowOf('Enduro Pro'), 'Revisar')).toBeUndefined();
+  });
+
+  it('motocross sem bateria continua indo para a revisão (a modalidade manda, não o nº de baterias)', async () => {
+    await setup('ORGANIZER', [summaryDto({ heatsTotal: 0, heatsFinished: 0 })]);
+    expect(control(rowOf('MX1'), 'Revisar')).toBeDefined();
+    expect(control(rowOf('MX1'), 'Tempos')).toBeUndefined();
+  });
+
+  it('a secretaria só tem link nos itens de enduro; motocross e ações oficiais ficam sem ação', async () => {
+    await setup('SECRETARY', [...SUMMARIES, ENDURO, summaryDto({ eventCategoryId: 'ec-enduro-off', categoryName: 'Enduro Off', modality: 'ENDURO', heatsTotal: 0, state: 'OFFICIAL', current: revisionDto() })]);
+    expect(control(rowOf('Enduro Pro'), 'Tempos')).toBeDefined();
+    expect(control(rowOf('MX1'), 'Revisar')).toBeUndefined();
+    expect(control(rowOf('Feminino'), 'PDF')).toBeUndefined();
+    expect(control(rowOf('Feminino'), 'Reabrir')).toBeUndefined();
+    expect(control(rowOf('Enduro Off'), 'Tempos')).toBeDefined();
+    expect(control(rowOf('Enduro Off'), 'PDF')).toBeUndefined();
+    expect(control(rowOf('Enduro Off'), 'Reabrir')).toBeUndefined();
   });
 
   it('PDF e Planilha só aparecem na categoria oficial', async () => {

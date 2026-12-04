@@ -58,7 +58,12 @@ function startMethod(heat: HeatRow): { method: StartType | null; problem: string
       return { method: null, problem: `O grid de ${MODALITY_LABELS[ec.modality]} ainda não está disponível no sistema.` };
     }
     const saved = ec.raceConfigs[0]?.config;
-    methods.add((saved ? raceConfigSchema.parse(saved) : template).start);
+    const config = saved ? raceConfigSchema.parse(saved) : template;
+    // Só o motocross tem grid de largada; as demais modalidades (ex.: Enduro) não têm.
+    if (config.modality !== 'MOTOCROSS') {
+      return { method: null, problem: `O grid de ${MODALITY_LABELS[ec.modality]} ainda não está disponível no sistema.` };
+    }
+    methods.add(config.start);
   }
   if (methods.size === 0) return { method: null, problem: 'A bateria não tem categorias.' };
   if (methods.size > 1) {

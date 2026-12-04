@@ -12,6 +12,7 @@ import { type MercadoPagoOrders, createMercadoPagoOrders } from './payments/merc
 import { categoryRoutes } from './routes/categories.ts';
 import { championshipStandingsRoutes } from './routes/championship-standings.ts';
 import { championshipRoutes } from './routes/championships.ts';
+import { enduroRoutes } from './routes/enduro.ts';
 import { eventRoutes } from './routes/events.ts';
 import { authRoutes } from './routes/auth.ts';
 import { healthRoutes } from './routes/health.ts';
@@ -117,6 +118,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(timekeepingRoutes);
       await api.register(liveRoutes, { publicRateLimitPerMin: config.publicRateLimitPerMin });
       await api.register(resultsRoutes);
+      await api.register(enduroRoutes);
     },
     { prefix: '/api' },
   );

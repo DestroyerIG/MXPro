@@ -22,11 +22,12 @@ const staffInclude = {
 } satisfies Prisma.RegistrationInclude;
 type StaffRow = Prisma.RegistrationGetPayload<{ include: typeof staffInclude }>;
 
-function toStaffDto(r: StaffRow): StaffRegistrationDto {
+export function toStaffDto(r: StaffRow): StaffRegistrationDto {
   return {
     id: r.id,
     raceNumber: r.raceNumber,
     pilot: r.pilot,
+    source: r.source,
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     bike: r.bike,
     team: r.team,
@@ -61,7 +62,7 @@ export async function listEventRegistrations(db: PrismaClient, eventId: string, 
   return rows.map(toStaffDto).sort(byRaceNumber);
 }
 
-async function findInEvent(db: PrismaClient | Prisma.TransactionClient, eventId: string, id: string) {
+export async function findInEvent(db: PrismaClient | Prisma.TransactionClient, eventId: string, id: string) {
   const reg = await db.registration.findFirst({ where: { id, eventId }, include: staffInclude });
   if (!reg) throw new AppError(404, 'REGISTRATION_NOT_FOUND', 'Inscrição não encontrada neste evento.');
   return reg;

@@ -47,7 +47,7 @@ describe('raceConfigSchema', () => {
     [{ finish: { type: 'FIXED_LAPS', laps: 0 } }, 'finish.laps', 'Use pelo menos 1 volta.'],
     [{ finish: { type: 'POR_SORTE' } }, 'finish.type', 'Escolha como a bateria termina.'],
     [{ schemaVersion: 2 }, 'schemaVersion', 'Versão de configuração não suportada.'],
-    [{ modality: 'ENDURO' }, 'modality', 'Modalidade não suportada nesta versão.'],
+    [{ modality: 'CROSS_COUNTRY' }, 'modality', 'Modalidade não suportada nesta versão.'],
   ])('recusa %o', (patch, field, message) => {
     expect(errorsOf(raceConfigSchema, { ...valid, ...patch })[field]).toBe(message);
   });

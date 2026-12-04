@@ -1,4 +1,4 @@
-import { type RaceConfig, minLapsToClassify } from './config.js';
+import { type MotocrossConfigV1, minLapsToClassify } from './config.js';
 
 /**
  * Resultado de uma bateria a partir dos eventos de cronometragem (docs/arquitetura.md §5.1).
@@ -40,7 +40,7 @@ export interface HeatEntryInput {
 }
 
 export interface HeatResultInput {
-  config: RaceConfig;
+  config: MotocrossConfigV1;
   /** Largada (ms desde 1970): a 1ª volta é medida a partir daqui. */
   startedAt: number;
   entries: readonly HeatEntryInput[];
@@ -174,7 +174,7 @@ function countLaps(
  * "Tempo + N voltas" sem o evento: a bateria ainda não terminou.
  */
 function findFlagAt(
-  config: RaceConfig,
+  config: MotocrossConfigV1,
   effective: readonly TimingEventInput[],
   passesByPilot: Map<string, TimingEventInput[]>,
   startedAt: number,

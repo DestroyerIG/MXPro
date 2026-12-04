@@ -67,6 +67,16 @@ describe('POST /api/auth/login', () => {
     }
   });
 
+  it('conta sem senha (passwordHash nulo) nunca loga: mesma resposta 401 de senha errada', async () => {
+    await createUser(db, { email: 'org@mxpro.test', role: 'ORGANIZER' });
+    await db.user.create({ data: { name: 'Piloto Manual', email: 'manual@mxpro.test', passwordHash: null, role: 'PILOT' } });
+    const wrongPassword = await login('org@mxpro.test', 'errada');
+    const noPassword = await login('manual@mxpro.test', 'qualquer-senha');
+    expect(noPassword.statusCode).toBe(401);
+    expect(noPassword.json()).toEqual(wrongPassword.json());
+    expect(sessionCookieOf(noPassword)).toBeUndefined();
+  });
+
   it('dados inválidos: 400 com mensagens em português por campo', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'x', password: '' } });
     expect(res.statusCode).toBe(400);

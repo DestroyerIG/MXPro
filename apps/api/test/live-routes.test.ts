@@ -98,7 +98,7 @@ describe('rotas públicas do ao vivo', () => {
       startDate: '2027-03-13',
       endDate: '2027-03-14',
       timeZone: 'America/Sao_Paulo',
-      categories: [{ id: s.cat.id, name: 'MX2' }],
+      categories: [{ id: s.cat.id, name: 'MX2', modality: 'MOTOCROSS' }],
       days: ['2027-03-13'],
       onAirHeatId: h1.id,
       sponsors: [{ name: 'Patrocinador', logoUrl: 'https://x.test/logo.png' }],

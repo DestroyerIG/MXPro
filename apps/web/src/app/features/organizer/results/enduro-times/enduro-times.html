@@ -1,0 +1,128 @@
+<a routerLink="/painel/resultados" [queryParams]="{ evento: eventId() }" class="text-sm font-bold text-brand-text underline-offset-2 hover:underline">Voltar para resultados</a>
+
+@if (grid(); as g) {
+  <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">{{ g.categoryName }} • {{ dayLabel() }}</h1>
+      <p class="mt-1 text-sm text-ink-2">Digite o tempo de cada especial (ex.: 4:12.310). Salva sozinho.</p>
+    </div>
+    <div class="flex items-center gap-2">
+      @if (g.state === 'OFFICIAL') {
+        <ui-status-badge tone="ok">Oficial</ui-status-badge>
+      } @else if (g.state === 'READY') {
+        <ui-status-badge tone="brand">Pronta para oficializar</ui-status-badge>
+      } @else {
+        <ui-status-badge tone="idle">Aguardando tempos</ui-status-badge>
+      }
+      @if (canOfficialize()) {
+        @if (hasPendingSaves()) {
+          <span class="text-xs text-ink-2" role="status">Aguarde: salvando os tempos…</span>
+        }
+        <button uiButton type="button" [disabled]="officializing() || hasPendingSaves()" (click)="openOfficialize()">Oficializar</button>
+      }
+    </div>
+  </header>
+
+  @if (dayTabs().length) {
+    <div class="mt-4">
+      <ui-tabs label="Dias da prova" [tabs]="dayTabs()" [selected]="day()" (selectedChange)="selectDay($event)" />
+    </div>
+  }
+
+  @if (readonly()) {
+    <div role="status" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-4 py-3 text-sm">
+      <p class="font-bold">Reabra o resultado para corrigir.</p>
+      @if (isOrganizer()) {
+        <button uiButton type="button" variant="danger" size="sm" (click)="openReopen()">Reabrir</button>
+      }
+    </div>
+  }
+
+  @if (g.rows.length) {
+    <div class="mt-4 overflow-x-auto rounded-md">
+      <table uiTable>
+        <caption class="sr-only">Tempos das especiais</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="w-12">Nº</th>
+            <th scope="col">Piloto</th>
+            @for (s of g.specials; track s.key) {
+              <th scope="col">{{ s.name }}</th>
+            }
+            <th scope="col" class="num">Total</th>
+            <th scope="col" class="num">Dif.</th>
+            <th scope="col" class="num">Pos.</th>
+            <th scope="col" class="num">Pts</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of g.rows; track r.registrationId) {
+            <tr>
+              <td class="font-bold">{{ r.raceNumber }}</td>
+              <td class="min-w-40 font-bold">{{ r.fullName }}</td>
+              @for (s of g.specials; track s.key) {
+                <td class="min-w-32 align-top">
+                  <input
+                    data-cell
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    class="h-9 w-28 rounded-md border bg-surface px-2 text-sm tabular-nums text-ink disabled:opacity-70"
+                    [class.border-control]="cellEdit(r, s.key)?.status !== 'error'"
+                    [class.border-danger]="cellEdit(r, s.key)?.status === 'error'"
+                    [attr.aria-label]="s.name + ' do nº ' + r.raceNumber"
+                    [attr.aria-invalid]="cellEdit(r, s.key)?.status === 'error' ? 'true' : null"
+                    [value]="cellText(r, s.key)"
+                    [readOnly]="readonly()"
+                    (input)="onInput(r, s.key, $any($event.target).value)"
+                    (blur)="commit(r, s)"
+                    (keydown.enter)="next($event)"
+                  />
+                  <span aria-live="polite" class="mt-0.5 block text-xs" [class.text-danger-text]="cellEdit(r, s.key)?.status === 'error'" [class.text-ink-2]="cellEdit(r, s.key)?.status !== 'error'">
+                    {{ statusText(cellEdit(r, s.key)) }}
+                  </span>
+                </td>
+              }
+              <td class="num">{{ totalText(r) }}</td>
+              <td class="num">{{ gapText(r) }}</td>
+              <td class="num font-bold">{{ r.result.position ?? '-' }}</td>
+              <td class="num">{{ r.result.points }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhum piloto confirmado nesta categoria ainda.</p>
+  }
+
+  <app-reason-dialog
+    heading="Corrigir tempo"
+    confirmLabel="Corrigir"
+    [minLength]="5"
+    [maxLength]="500"
+    hint="Fica na auditoria, com seu nome e a data."
+    (confirmed)="confirmCorrection($event)"
+    (closed)="cancelCorrection()"
+  >
+    <p class="text-sm text-ink-2">{{ correction()?.label }}</p>
+  </app-reason-dialog>
+
+  <ui-confirm-dialog #officializeDialog [heading]="'Oficializar ' + g.categoryName + '?'" confirmLabel="Oficializar" tone="primary" (confirmed)="officialize()">
+    O resultado do dia vira oficial (PDF e planilha) e os tempos ficam travados até alguém reabrir.
+  </ui-confirm-dialog>
+
+  <app-reopen-dialog
+    [eventId]="eventId()"
+    [categoryName]="g.categoryName"
+    [revision]="g.officialResultId ? { id: g.officialResultId } : null"
+    (changed)="reload()"
+  />
+} @else if (loadFailed()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar a grade de tempos.</p>
+    <button uiButton class="mt-4" (click)="reload()">Tentar de novo</button>
+  </div>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando a grade…</span></div>
+}

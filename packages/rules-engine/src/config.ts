@@ -48,8 +48,32 @@ export interface MotocrossConfigV1 {
   tiebreak: Tiebreak;
 }
 
-/** Hoje só Motocross; as demais modalidades entram como novos tipos desta união. */
-export type RaceConfig = MotocrossConfigV1;
+/** Desempate do Enduro: compara as especiais (a melhor de cada piloto, ou a partir da última). */
+export const ENDURO_TIEBREAKS = ['BEST_SPECIAL', 'LAST_SPECIAL'] as const;
+export type EnduroTiebreak = (typeof ENDURO_TIEBREAKS)[number];
+export const ENDURO_TIEBREAK_LABELS: Record<EnduroTiebreak, string> = {
+  BEST_SPECIAL: 'Melhor tempo numa especial',
+  LAST_SPECIAL: 'Melhor tempo na última especial',
+};
+
+/** Uma especial cronometrada. `key` é estável (os tempos digitados apontam para ela); `name` é livre. */
+export interface EnduroSpecial {
+  key: string;
+  name: string;
+}
+
+/** Configuração de uma prova de Enduro (tempo digitado por especial), versão 1. */
+export interface EnduroConfigV1 {
+  schemaVersion: 1;
+  modality: 'ENDURO';
+  specials: EnduroSpecial[];
+  /** Pontos por posição: [0] = 1º lugar. Fora da tabela: 0 ponto. */
+  points: number[];
+  tiebreak: EnduroTiebreak;
+}
+
+/** União das modalidades configuráveis hoje; discriminada por `modality`. */
+export type RaceConfig = MotocrossConfigV1 | EnduroConfigV1;
 
 /** Tabela de pontos comum no motocross (escopo: 1º=25, 2º=22, 3º=20, 4º=18, 5º=16, 6º=15…). */
 export const DEFAULT_POINTS: readonly number[] = [25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
@@ -66,6 +90,27 @@ export const MOTOCROSS_TEMPLATE: MotocrossConfigV1 = {
   minLeaderLapsPct: 50,
   points: [...DEFAULT_POINTS],
   tiebreak: 'LAST_HEAT',
+};
+
+/** Gera a chave estável de uma especial: `es_` + 8 caracteres [a-z0-9]. */
+export function newSpecialKey(random: () => number = Math.random): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let key = 'es_';
+  for (let i = 0; i < 8; i++) key += alphabet[Math.floor(random() * alphabet.length)] ?? 'a';
+  return key;
+}
+
+/** Modelo pronto "Enduro": 3 especiais; o organizador renomeia, adiciona ou remove. */
+export const ENDURO_TEMPLATE: EnduroConfigV1 = {
+  schemaVersion: 1,
+  modality: 'ENDURO',
+  specials: [
+    { key: 'es_tmpl0001', name: 'ES1' },
+    { key: 'es_tmpl0002', name: 'ES2' },
+    { key: 'es_tmpl0003', name: 'ES3' },
+  ],
+  points: [...DEFAULT_POINTS],
+  tiebreak: 'BEST_SPECIAL',
 };
 
 /**

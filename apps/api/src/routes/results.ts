@@ -35,8 +35,10 @@ function validDay(raw: unknown): string {
  */
 export async function resultsRoutes(app: FastifyInstance): Promise<void> {
   const organizer = app.requireRole('ORGANIZER');
+  const staff = app.requireRole('ORGANIZER', 'SECRETARY');
 
-  app.get('/events/:id/results', { preHandler: organizer }, async (request) => listCategoryDays(app.db, eventId(request.params), request.log));
+  // A lista também é da secretaria (ela digita os tempos do enduro); detalhe, oficializar e reabrir seguem do organizador.
+  app.get('/events/:id/results', { preHandler: staff }, async (request) => listCategoryDays(app.db, eventId(request.params), request.log));
 
   app.get('/events/:id/results/:eventCategoryId/:day', { preHandler: organizer }, async (request) =>
     getCategoryDayDetail(app.db, eventId(request.params), eventCategoryId(request.params), validDay(request.params), app.now(), request.log),

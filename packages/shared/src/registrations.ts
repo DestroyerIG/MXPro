@@ -69,3 +69,58 @@ export const changeRaceNumberSchema = z.object({
     .max(300, 'Use no máximo 300 caracteres.'),
 });
 export type ChangeRaceNumberRequest = z.input<typeof changeRaceNumberSchema>;
+
+/**
+ * Inscrição manual (secretaria): piloto já cadastrado ou novo (e-mail opcional, sem senha) e o termo
+ * assinado em papel. Nº, moto e equipe seguem as regras da inscrição pública.
+ */
+/**
+ * Bloco do piloto da inscrição manual: ou `existingPilotId` (piloto já cadastrado) ou `name` (novo, com
+ * e-mail opcional). Validado campo a campo (e não por `z.union`) para o erro apontar o campo certo.
+ * E-mail vazio ("") vale como ausente: o formulário manda o campo em branco.
+ */
+const manualPilotSchema = z
+  .object({
+    existingPilotId: z.string().optional(),
+    name: z.string().trim().max(120, 'Use no máximo 120 caracteres.').optional(),
+    email: z
+      .string('Informe um e-mail válido.')
+      .trim()
+      .toLowerCase()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+  })
+  .superRefine((p, ctx) => {
+    if (p.existingPilotId) {
+      if (!z.uuid().safeParse(p.existingPilotId).success) ctx.addIssue({ code: 'custom', path: ['existingPilotId'], message: 'Piloto inválido.' });
+      return;
+    }
+    if (!p.name || p.name.length < 2) ctx.addIssue({ code: 'custom', path: ['name'], message: 'Informe o nome do piloto.' });
+    if (p.email && !z.email().max(254).safeParse(p.email).success) {
+      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Informe um e-mail válido.' });
+    }
+  })
+  .transform((p) =>
+    p.existingPilotId
+      ? ({ existingPilotId: p.existingPilotId } as { existingPilotId: string })
+      : ({ name: p.name!, ...(p.email ? { email: p.email } : {}) } as { name: string; email?: string }),
+  );
+
+export const createManualRegistrationSchema = z.object({
+  pilot: manualPilotSchema,
+  eventCategoryId: createRegistrationSchema.shape.eventCategoryId,
+  raceNumber: createRegistrationSchema.shape.raceNumber,
+  bike: createRegistrationSchema.shape.bike,
+  team: createRegistrationSchema.shape.team,
+  paperConsent: z.literal(true, 'Confirme que o termo e a política de privacidade foram assinados em papel.'),
+});
+export type CreateManualRegistrationRequest = z.input<typeof createManualRegistrationSchema>;
+
+/** Item da busca de pilotos (só equipe): e-mail mascarado, nunca completo. */
+export interface PilotSearchItemDto {
+  id: string;
+  name: string;
+  /** Formato `r***@gmail.com`; nulo se o piloto não tem e-mail. */
+  emailMasked: string | null;
+  lastRaceNumber: string | null;
+}

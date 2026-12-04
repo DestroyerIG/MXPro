@@ -14,3 +14,5 @@ export * from './race-number.js';
 export * from './live.js';
 export * from './official.js';
 export * from './championship.js';
+export * from './time-input.js';
+export * from './enduro.js';

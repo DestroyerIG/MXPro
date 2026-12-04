@@ -2,6 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { CategoryDaySummaryDto, EventDto } from '@mxpro/shared';
+import { SessionService } from '../../../../core/auth/session.service';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatDateRange } from '../../../../shared/format/date-time';
 import { Button } from '../../../../shared/ui/button/button';
@@ -28,6 +29,9 @@ import { type OfficialFormat, ResultsApi, resultsUrl } from '../results-api';
 export class ResultsList {
   private readonly api = inject(ResultsApi);
   private readonly router = inject(Router);
+  private readonly session = inject(SessionService);
+  /** A secretaria só digita tempos do enduro; revisão, PDF, planilha e reabrir são do organizador. */
+  protected readonly isOrganizer = computed(() => this.session.user()?.role === 'ORGANIZER');
 
   /** `?evento=<id>`. */
   readonly evento = input<string>();
@@ -58,7 +62,16 @@ export class ResultsList {
   protected readonly rows = computed(() =>
     this.all()
       .filter((s) => s.day === this.day())
-      .map((s) => ({ ...s, badge: stateBadge(s), finished: `${s.heatsFinished}/${s.heatsTotal} ${s.heatsTotal === 1 ? 'bateria encerrada' : 'baterias encerradas'}` })),
+      .map((s) => {
+        // Enduro não tem bateria: o item abre a grade de tempos em vez da revisão.
+        const enduro = s.modality === 'ENDURO';
+        return {
+          ...s,
+          enduro,
+          badge: stateBadge(s),
+          finished: enduro ? 'Tempos digitados' : `${s.heatsFinished}/${s.heatsTotal} ${s.heatsTotal === 1 ? 'bateria encerrada' : 'baterias encerradas'}`,
+        };
+      }),
   );
 
   protected readonly error = signal<string | null>(null);

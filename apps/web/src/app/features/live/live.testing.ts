@@ -63,7 +63,7 @@ export function liveEvent(onAirHeatId: string | null = 'h1', overrides: Partial<
     timeZone: 'America/Sao_Paulo',
     startDate: '2026-12-05',
     endDate: '2026-12-05',
-    categories: [{ id: 'mx2', name: 'MX2' }],
+    categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }],
     heats: [],
     days: ['2026-12-05'],
     onAirHeatId,

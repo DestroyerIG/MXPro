@@ -6,6 +6,7 @@ import {
   listMyRegistrations,
   renewPix,
 } from '../registrations/registrations.service.ts';
+import { createManualRegistration, searchPilots } from '../registrations/manual-registration.service.ts';
 import { changeRaceNumber, listEventRegistrations, setInspection } from '../registrations/staff-registrations.service.ts';
 import { idParam } from './params.ts';
 import { pixDeps } from './payments.ts';
@@ -63,6 +64,15 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
   const staff = app.requireRole('ORGANIZER', 'SECRETARY');
   app.get('/events/:id/registrations', { preHandler: staff }, async (request) => ({
     registrations: await listEventRegistrations(app.db, eventId(request.params), app.now()),
+  }));
+  // Inscrição manual (sem Pix) e busca de pilotos já cadastrados (para não duplicar o cadastro).
+  app.post('/events/:id/registrations/manual', { preHandler: staff }, async (request, reply) => {
+    const row = await createManualRegistration(app.db, eventId(request.params), request.body ?? {}, request.user!.id, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id }, 'inscrição manual criada');
+    return reply.status(201).send(row);
+  });
+  app.get('/pilots', { preHandler: staff }, async (request) => ({
+    pilots: await searchPilots(app.db, (request.query as { search?: unknown } | undefined)?.search),
   }));
   app.patch('/events/:id/registrations/:registrationId/inspection', { preHandler: staff }, async (request) => {
     const row = await setInspection(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());

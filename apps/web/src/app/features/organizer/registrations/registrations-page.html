@@ -1,7 +1,12 @@
-<header>
-  <h1 class="text-2xl font-bold">Inscritos - Check-in e vistoria</h1>
-  @if (selectedEvent(); as e) {
-    <p class="mt-1 text-sm text-ink-2">{{ e.name }} • {{ e.city }}/{{ e.state }}</p>
+<header class="flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold">Inscritos - Check-in e vistoria</h1>
+    @if (selectedEvent(); as e) {
+      <p class="mt-1 text-sm text-ink-2">{{ e.name }} • {{ e.city }}/{{ e.state }}</p>
+    }
+  </div>
+  @if (editable() && selectedId()) {
+    <button uiButton type="button" (click)="openManualDialog()">Nova inscrição</button>
   }
 </header>
 
@@ -187,3 +192,7 @@
     </form>
   }
 </dialog>
+
+@if (selectedId(); as eventId) {
+  <app-manual-registration-dialog [eventId]="eventId" (created)="onManualCreated()" />
+}

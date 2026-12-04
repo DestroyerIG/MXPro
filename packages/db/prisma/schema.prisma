@@ -31,10 +31,12 @@ enum PublicNameDisplay {
 model User {
   id                  String               @id @default(uuid(7)) @db.Uuid
   /// Sempre gravado em minúsculas (normalizado pela API).
-  email               String               @unique
+  /// Nulo para piloto cadastrado pela secretaria sem e-mail.
+  email               String?              @unique
   name                String
   /// Hash argon2id. A senha em texto nunca é armazenada.
-  passwordHash        String               @map("password_hash")
+  /// Nulo = conta sem acesso (piloto cadastrado pela secretaria); nunca loga.
+  passwordHash        String?              @map("password_hash")
   role                Role
   /// Usuário desativado não consegue logar e perde as sessões abertas.
   active              Boolean              @default(true)
@@ -51,6 +53,8 @@ model User {
   /// Vistorias feitas pelo usuário (secretaria/organizador).
   inspections         Registration[]       @relation("RegistrationInspector")
   consents            Consent[]
+  consentsRecorded    Consent[]            @relation("ConsentRecordedBy")
+  enduroStageTimes    EnduroStageTime[]
   timingEvents        TimingEvent[]
   officializedResults OfficialResult[]     @relation("OfficialResultOfficializedBy")
   reopenedResults     OfficialResult[]     @relation("OfficialResultReopenedBy")
@@ -233,6 +237,7 @@ model EventCategory {
   raceConfigs     RaceConfigVersion[]
   registrations   Registration[]
   officialResults OfficialResult[]
+  enduroTimes     EnduroStageTime[]
 
   @@unique([eventId, categoryId])
   /// Alvo da FK composta de HeatCategory (garante categoria e bateria do mesmo evento).
@@ -363,6 +368,8 @@ model Registration {
   bike             String
   team             String?
   status           RegistrationStatus @default(PENDING_PAYMENT)
+  /// Origem: formulário público ou cadastro manual pela secretaria.
+  source           RegistrationSource @default(PUBLIC)
   /// Valor cobrado em CENTAVOS, copiado da categoria na hora da inscrição: mudar o preço
   /// depois não altera inscrições já feitas.
   entryFeeCents    Int                @map("entry_fee_cents")
@@ -378,6 +385,7 @@ model Registration {
   payments         Payment[]
   gridPositions    GridPosition[]
   consents         Consent[]
+  enduroTimes      EnduroStageTime[]
   timingEvents     TimingEvent[]
 
   @@index([eventId, status])
@@ -440,6 +448,10 @@ model Consent {
   acceptedAt      DateTime      @default(now()) @map("accepted_at") @db.Timestamptz(3)
   ip              String?
   userAgent       String?       @map("user_agent")
+  /// Online (aceite na tela) ou em papel (secretaria registra que foi assinado).
+  method          ConsentMethod @default(ONLINE)
+  recordedById    String?       @map("recorded_by_id") @db.Uuid
+  recordedBy      User?         @relation("ConsentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@map("consents")
@@ -602,4 +614,37 @@ model OfficialResult {
   @@unique([eventCategoryId, day, revision])
   @@index([eventId, day])
   @@map("official_results")
+}
+
+enum RegistrationSource {
+  PUBLIC
+  MANUAL
+}
+
+enum ConsentMethod {
+  ONLINE
+  PAPER
+}
+
+/// Tempo de uma especial de Enduro digitado pela secretaria (append-only: o último registro da célula vale;
+/// apagar = novo registro com timeMs nulo).
+model EnduroStageTime {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  eventCategoryId String          @map("event_category_id") @db.Uuid
+  eventCategory   EventCategory   @relation(fields: [eventCategoryId], references: [id], onDelete: Restrict)
+  /// Dia da prova (YYYY-MM-DD).
+  day             String          @db.VarChar(10)
+  registrationId  String          @map("registration_id") @db.Uuid
+  registration    Registration    @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  /// Chave estável da especial na config (es_xxxxxxxx).
+  specialKey      String          @map("special_key") @db.VarChar(20)
+  /// Nulo = tempo apagado.
+  timeMs          Int?            @map("time_ms")
+  reason          String?
+  createdById     String          @map("created_by_id") @db.Uuid
+  createdBy       User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([eventCategoryId, day, registrationId, specialKey, createdAt])
+  @@map("enduro_stage_times")
 }

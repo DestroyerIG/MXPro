@@ -71,7 +71,8 @@ export function paymentBadge(r: StaffRegistrationDto): { label: string; tone: St
   if (isPaidNoSlot(r)) return { label: 'Pago sem vaga', tone: 'danger' };
   switch (r.status) {
     case 'CONFIRMED':
-      return { label: 'Pago', tone: 'ok' };
+      // Inscrição feita pela equipe: não passou pelo Pix, mas conta como paga nos totais.
+      return r.source === 'MANUAL' ? { label: 'Manual', tone: 'idle' } : { label: 'Pago', tone: 'ok' };
     case 'PENDING_PAYMENT':
       return { label: 'Pendente', tone: 'warn' };
     case 'CANCELED':

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RaceConfig, TimingEventType } from '@mxpro/rules-engine';
+import type { MotocrossConfigV1, TimingEventType } from '@mxpro/rules-engine';
 import type { HeatStatus } from './events-defaults.js';
 
 /** Contratos da cronometragem (fase 5): o que o tablet envia, o que a API devolve. */
@@ -104,6 +104,6 @@ export interface TimekeepingHeatDto {
 export interface HeatPackDto {
   heat: TimekeepingHeatDto & { timeZone: string };
   entries: { registrationId: string; raceNumber: string; pilotName: string; categoryId: string; eventCategoryId: string }[];
-  categories: { eventCategoryId: string; name: string; configVersionId: string; config: RaceConfig }[];
+  categories: { eventCategoryId: string; name: string; configVersionId: string; config: MotocrossConfigV1 }[];
   serverNow: number;
 }

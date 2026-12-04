@@ -6,16 +6,22 @@ import {
   type OfficialHeat,
   type OfficialRevisionDto,
   type OfficialRow,
+  type EnduroOfficialSnapshot,
   type OfficialSnapshot,
+  isEnduroSnapshot,
   reopenReasonSchema,
 } from '@mxpro/shared';
 import { z } from 'zod';
+import { currentEnduroTimes } from '../enduro/enduro-times.service.ts';
 import { AppError } from '../errors.ts';
 import type { LiveHub } from '../live/live-bus.ts';
 import { dayStandingsFromResolved } from '../live/live-day.service.ts';
 import type { LiveLogger, ResolvedHeat } from '../live/live-heat.service.ts';
 import { categoryDayHeats, categoryDayState, categoryEventStamps, unresolvedOf } from './category-day.service.ts';
 import { parseCorrectionBody } from './corrections.service.ts';
+import { buildEnduroSnapshot, enduroStamps } from './enduro-official.ts';
+
+export { buildEnduroSnapshot };
 
 /**
  * Oficializar e reabrir a categoria no dia (spec §5.4). O snapshot congela o MESMO cálculo do ao vivo
@@ -39,16 +45,17 @@ const OFFICIAL_NOT_FOUND = () => new AppError(404, 'OFFICIAL_NOT_FOUND', 'Result
 interface CategoryInfo {
   event: OfficialSnapshot['event'];
   category: OfficialSnapshot['category'];
+  modality: string;
 }
 
 /** Categoria do evento (404 se não for deste evento), com o que o snapshot guarda do evento e da categoria. */
 async function categoryInfo(db: PrismaClient, eventId: string, eventCategoryId: string): Promise<CategoryInfo> {
   const ec = await db.eventCategory.findFirst({
     where: { id: eventCategoryId, eventId },
-    select: { category: { select: { id: true, name: true } }, event: { select: { id: true, name: true, timeZone: true } } },
+    select: { modality: true, category: { select: { id: true, name: true } }, event: { select: { id: true, name: true, timeZone: true } } },
   });
   if (!ec) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.');
-  return { event: ec.event, category: { eventCategoryId, categoryId: ec.category.id, name: ec.category.name } };
+  return { event: ec.event, modality: ec.modality, category: { eventCategoryId, categoryId: ec.category.id, name: ec.category.name } };
 }
 
 async function dayHeats(db: PrismaClient, eventId: string, eventCategoryId: string, day: string, log?: LiveLogger): Promise<ResolvedHeat[]> {
@@ -197,8 +204,9 @@ export async function buildSnapshot(
   eventId: string,
   eventCategoryId: string,
   day: string,
-): Promise<{ snapshot: OfficialSnapshot; lastEventReceivedAt: Date | null; eventCount: number }> {
+): Promise<{ snapshot: OfficialSnapshot | EnduroOfficialSnapshot; lastEventReceivedAt: Date | null; eventCount: number }> {
   const info = await categoryInfo(db, eventId, eventCategoryId);
+  if (info.modality === 'ENDURO') return { snapshot: await buildEnduroSnapshot(db, eventId, eventCategoryId, day), ...(await enduroStamps(db, eventCategoryId, day)) };
   return assembleSnapshot(db, info, day, await dayHeats(db, eventId, eventCategoryId, day));
 }
 
@@ -242,6 +250,7 @@ export async function officialize(
   opts: OfficialOptions,
 ): Promise<OfficialRevisionDto> {
   const info = await categoryInfo(db, eventId, eventCategoryId);
+  if (info.modality === 'ENDURO') return officializeEnduro(db, info, eventId, day, userId, opts);
   const heatIds = (await db.heat.findMany({ where: { eventId, categories: { some: { eventCategoryId } } }, select: { id: true }, orderBy: { id: 'asc' } })).map(
     (h) => h.id,
   );
@@ -303,6 +312,67 @@ export async function officialize(
   return revisionDto(db, id);
 }
 
+/**
+ * Oficializa um dia de Enduro. Não há bateria para travar: o lock de aviso é o mesmo da gravação de tempos
+ * (`saveEnduroTimes`), então gravar e oficializar da mesma categoria/dia passam um de cada vez. O corte
+ * (`eventCount`, `lastEventReceivedAt`) conta os registros de tempo do dia.
+ */
+async function officializeEnduro(
+  db: PrismaClient,
+  info: CategoryInfo,
+  eventId: string,
+  day: string,
+  userId: string,
+  opts: OfficialOptions,
+): Promise<OfficialRevisionDto> {
+  const { eventCategoryId } = info.category;
+  let id: string;
+  try {
+    id = await db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`enduro:${eventCategoryId}:${day}`}))`;
+        const latest = await tx.officialResult.findFirst({ where: { eventCategoryId, day }, orderBy: { revision: 'desc' }, select: { revision: true, reopenedAt: true } });
+        if (latest && latest.reopenedAt === null) throw ALREADY_OFFICIAL();
+        const snapshot = await buildEnduroSnapshot(tx, eventId, eventCategoryId, day);
+        // O snapshot lista todo inscrito confirmado; "pronto" é haver ao menos um tempo vigente no dia.
+        if ((await currentEnduroTimes(tx, eventCategoryId, day)).size === 0) throw new AppError(409, 'CATEGORY_DAY_NOT_READY', 'Digite ao menos um tempo neste dia antes de oficializar.');
+        const { eventCount, lastEventReceivedAt } = await enduroStamps(tx, eventCategoryId, day);
+        const revision = (latest?.revision ?? 0) + 1;
+        const row = await tx.officialResult.create({
+          data: {
+            eventId,
+            eventCategoryId,
+            day,
+            revision,
+            officializedAt: opts.now,
+            officializedById: userId,
+            lastEventReceivedAt,
+            eventCount,
+            snapshot: snapshot as unknown as Prisma.InputJsonValue,
+          },
+          select: { id: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            entityType: 'official_result',
+            entityId: row.id,
+            action: 'official.publish',
+            after: { eventCategoryId, day, revision, eventCount, lastEventReceivedAt: lastEventReceivedAt?.toISOString() ?? null },
+            userId,
+          },
+        });
+        return row.id;
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) throw ALREADY_OFFICIAL();
+    throw err;
+  }
+  opts.live?.publishOfficial(eventId, info.category.categoryId, day, []);
+  return revisionDto(db, id);
+}
+
 const reopenBodySchema = z.object({ reason: reopenReasonSchema });
 
 /**
@@ -344,7 +414,9 @@ export async function reopen(
     });
   });
 
-  const frozenHeatIds = (current.snapshot as unknown as OfficialSnapshot).heats.map((h) => h.heatId);
+  const frozen = current.snapshot as unknown as OfficialSnapshot | EnduroOfficialSnapshot;
+  // O Enduro não tem bateria: nada de bateria do ao vivo para atualizar.
+  const frozenHeatIds = isEnduroSnapshot(frozen) ? [] : frozen.heats.map((h) => h.heatId);
   opts.live?.publishOfficial(eventId, current.eventCategory.categoryId, current.day, frozenHeatIds);
   return revisionDto(db, officialResultId);
 }

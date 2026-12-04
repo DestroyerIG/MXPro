@@ -64,6 +64,36 @@ function timingEvent(s: Awaited<ReturnType<typeof setup>>, patch: Record<string,
   });
 }
 
+describe('enduro_stage_times append-only', () => {
+  async function stageTime() {
+    const s = await setup();
+    const ec = await db.eventCategory.findFirstOrThrow({ where: { eventId: s.event.id } });
+    return db.enduroStageTime.create({
+      data: { eventCategoryId: ec.id, day: '2027-03-13', registrationId: s.registration.id, specialKey: 'es_tmpl0001', timeMs: 60_000, createdById: s.keeper.id },
+    });
+  }
+
+  it('insere um tempo (e aceita timeMs nulo para apagar)', async () => {
+    const t = await stageTime();
+    expect(t.createdAt).toBeInstanceOf(Date);
+    const cleared = await db.enduroStageTime.create({
+      data: { eventCategoryId: t.eventCategoryId, day: t.day, registrationId: t.registrationId, specialKey: t.specialKey, timeMs: null, reason: 'Digitado errado', createdById: t.createdById },
+    });
+    expect(cleared.timeMs).toBeNull();
+  });
+
+  it('recusa UPDATE', async () => {
+    const t = await stageTime();
+    await expect(db.enduroStageTime.update({ where: { id: t.id }, data: { timeMs: 1 } })).rejects.toThrow(/append-only/);
+  });
+
+  it('recusa DELETE', async () => {
+    const t = await stageTime();
+    await expect(db.enduroStageTime.delete({ where: { id: t.id } })).rejects.toThrow(/append-only/);
+    expect(await db.enduroStageTime.count()).toBe(1);
+  });
+});
+
 describe('timing_events append-only', () => {
   it('insere um evento com serverReceivedAt e payload padrão', async () => {
     const s = await setup();

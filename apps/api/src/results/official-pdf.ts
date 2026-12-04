@@ -1,5 +1,13 @@
 import { createRequire } from 'node:module';
-import { type OfficialCorrectionKind, type OfficialSnapshot, type PublicNameDisplay, publicDisplayName } from '@mxpro/shared';
+import {
+  type AnyOfficialSnapshot,
+  type EnduroOfficialSnapshot,
+  type OfficialCorrectionKind,
+  type OfficialSnapshot,
+  type PublicNameDisplay,
+  isEnduroSnapshot,
+  publicDisplayName,
+} from '@mxpro/shared';
 import pdfmake from 'pdfmake';
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces.js';
 import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
@@ -49,11 +57,8 @@ function watermarkText(revision: PdfRevision): string | null {
   return revision.supersededBy === null ? 'REABERTO' : `SUBSTITUÍDO PELA REVISÃO ${revision.supersededBy}`;
 }
 
-export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
-  const name = (fullName: string) => publicDisplayName(fullName, branding.nameMode);
-  const { event, category, heats, dayStandings, corrections } = snapshot;
-
-  const header: Content = {
+function pdfHeader(eventName: string, branding: PdfBranding): Content {
+  return {
     table: {
       widths: ['auto', '*'],
       body: [
@@ -61,7 +66,7 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
           logoOrName(branding),
           {
             stack: [
-              { text: event.name, fontSize: 14, bold: true, color: '#FFFFFF' },
+              { text: eventName, fontSize: 14, bold: true, color: '#FFFFFF' },
               { text: 'RESULTADO OFICIAL', fontSize: 11, bold: true, color: '#FFFFFF', characterSpacing: 1 },
             ],
             alignment: 'right',
@@ -72,14 +77,38 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
     },
     layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => branding.primaryColor },
   };
+}
 
-  const info: Content = {
+function pdfInfo(day: string, categoryName: string, event: { timeZone: string }, revision: PdfRevision): Content {
+  return {
     columns: [
-      { text: [{ text: category.name, bold: true }, `  ·  ${dayText(snapshot.day)}  ·  Revisão ${revision.revision}`] },
+      { text: [{ text: categoryName, bold: true }, `  ·  ${dayText(day)}  ·  Revisão ${revision.revision}`] },
       { text: `Oficializado em ${dateTimeText(revision.officializedAt, event.timeZone)}`, alignment: 'right', color: MUTED },
     ],
     margin: [0, 8, 0, 4],
   };
+}
+
+const pdfFooter = (branding: PdfBranding) => (currentPage: number, pageCount: number) => ({
+  columns: [
+    { text: `Página ${currentPage} de ${pageCount}`, color: MUTED },
+    { text: `Gerado por ${branding.brandName}`, alignment: 'right' as const, color: MUTED },
+  ],
+  fontSize: 8,
+  margin: [32, 16, 32, 0] as [number, number, number, number],
+});
+
+const PDF_STYLES = {
+  h2: { fontSize: 12, bold: true, margin: [0, 14, 0, 4] as [number, number, number, number] },
+  th: { bold: true, fontSize: 8, color: MUTED },
+};
+
+export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
+  const name = (fullName: string) => publicDisplayName(fullName, branding.nameMode);
+  const { event, category, heats, dayStandings, corrections } = snapshot;
+
+  const header = pdfHeader(event.name, branding);
+  const info = pdfInfo(snapshot.day, category.name, event, revision);
 
   const heatSections: Content[] = heats.map((heat) => ({
     stack: [
@@ -174,20 +203,100 @@ export function buildOfficialPdfDoc(snapshot: OfficialSnapshot, revision: PdfRev
     pageMargins: [32, 32, 32, 48],
     ...(watermark ? { watermark: { text: watermark, color: '#B91C1C', opacity: 0.15, bold: true } } : {}),
     content: [header, info, ...heatSections, daySection, correctionsSection],
-    footer: (currentPage: number, pageCount: number) => ({
-      columns: [
-        { text: `Página ${currentPage} de ${pageCount}`, color: MUTED },
-        { text: `Gerado por ${branding.brandName}`, alignment: 'right', color: MUTED },
-      ],
-      fontSize: 8,
-      margin: [32, 16, 32, 0],
-    }),
+    footer: pdfFooter(branding),
     defaultStyle: { font: 'Roboto', fontSize: 9 },
-    styles: {
-      h2: { fontSize: 12, bold: true, margin: [0, 14, 0, 4] },
-      th: { bold: true, fontSize: 8, color: MUTED },
-    },
+    styles: PDF_STYLES,
   };
+}
+
+/** Tempo de especial em texto; "-" quando não há tempo. */
+const timeCell = (ms: number | null) => num(ms === null ? '-' : msToDisplay(ms));
+
+/** Dif. do Enduro: "-" para o líder e para quem não completou; senão "+m:ss.mmm". */
+const enduroGap = (ms: number | null) => (ms === null ? '-' : `+${msToDisplay(ms)}`);
+
+/** Paisagem quando o Enduro tem mais de 4 especiais (as colunas ES1…ESn não cabem em retrato). */
+const ENDURO_LANDSCAPE_AFTER_SPECIALS = 4;
+
+/**
+ * PDF do Enduro (spec §6.5): Pos, Nº, Piloto, Equipe, ES1…ESn, Total, Dif. e Pts, e a seção "Correções de
+ * tempo". Puro, como o do motocross. "Não completou" aparece no lugar da posição.
+ */
+export function buildEnduroPdfDoc(snapshot: EnduroOfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
+  const name = (fullName: string) => publicDisplayName(fullName, branding.nameMode);
+  const { event, category, specials, enduroRows, corrections } = snapshot;
+
+  const results: Content = {
+    stack: [
+      { text: 'Resultado do dia', style: 'h2' },
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          widths: ['auto', 'auto', '*', '*', ...specials.map(() => 'auto'), 'auto', 'auto', 'auto'],
+          body: [
+            [th('POS'), th('Nº'), th('PILOTO'), th('EQUIPE'), ...specials.map((s) => th(s.name, 'right')), th('TOTAL', 'right'), th('DIF.', 'right'), th('PTS', 'right')],
+            ...enduroRows.map((r): TableCell[] => [
+              { text: r.position === null ? 'Não completou' : String(r.position), bold: true },
+              { text: r.raceNumber, bold: true },
+              name(r.fullName),
+              r.team ?? '',
+              ...r.specials.map(timeCell),
+              timeCell(r.totalMs),
+              num(enduroGap(r.gapMs)),
+              num(String(r.points)),
+            ]),
+          ],
+        },
+        layout: 'lightHorizontalLines',
+      },
+    ],
+  };
+
+  const correctionsSection: Content = {
+    stack: [
+      { text: 'Correções de tempo', style: 'h2' },
+      corrections.length === 0
+        ? { text: 'Nenhuma correção de tempo registrada.', color: MUTED }
+        : {
+            table: {
+              headerRows: 1,
+              dontBreakRows: true,
+              widths: ['auto', 'auto', 'auto', 'auto', 'auto', '*'],
+              body: [
+                [th('Nº'), th('PILOTO'), th('ESPECIAL'), th('ANTES', 'right'), th('DEPOIS', 'right'), th('MOTIVO')],
+                ...corrections.map((c): TableCell[] => [
+                  { text: c.raceNumber, bold: true },
+                  name(c.fullName),
+                  c.specialName,
+                  timeCell(c.beforeMs),
+                  c.afterMs === null ? num('apagado') : timeCell(c.afterMs),
+                  c.reason,
+                ]),
+              ],
+            },
+            layout: 'lightHorizontalLines',
+          },
+    ],
+  };
+
+  const watermark = watermarkText(revision);
+  return {
+    info: { title: `Resultado oficial – ${event.name} – ${category.name} – ${dayText(snapshot.day)} – Revisão ${revision.revision}`, author: branding.brandName },
+    pageSize: 'A4',
+    pageOrientation: specials.length > ENDURO_LANDSCAPE_AFTER_SPECIALS ? 'landscape' : 'portrait',
+    pageMargins: [32, 32, 32, 48],
+    ...(watermark ? { watermark: { text: watermark, color: '#B91C1C', opacity: 0.15, bold: true } } : {}),
+    content: [pdfHeader(event.name, branding), pdfInfo(snapshot.day, category.name, event, revision), results, correctionsSection],
+    footer: pdfFooter(branding),
+    defaultStyle: { font: 'Roboto', fontSize: 9 },
+    styles: PDF_STYLES,
+  };
+}
+
+/** Monta o documento certo para o snapshot: o antigo, sem `kind`, é motocross. */
+export function buildAnyPdfDoc(snapshot: AnyOfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
+  return isEnduroSnapshot(snapshot) ? buildEnduroPdfDoc(snapshot, revision, branding) : buildOfficialPdfDoc(snapshot, revision, branding);
 }
 
 // ─── Renderização (Node) ────────────────────────────────────────────────────────────────────────

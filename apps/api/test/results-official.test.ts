@@ -339,6 +339,15 @@ describe('oficializar', () => {
     expect(detail.summary.state).toBe('OFFICIAL');
   });
 
+  it('a lista de resultados é da equipe: SECRETARY lê (200), PILOT leva 403, e o detalhe segue só do organizador', async () => {
+    const s = await setup();
+    const secretary = await actingAs(app, db, 'SECRETARY');
+    expect((await secretary('GET', `/api/events/${s.ev.id}/results`)).statusCode).toBe(200);
+    expect((await secretary('GET', `/api/events/${s.ev.id}/results/${s.mx2.ec.id}/${DAY}`)).statusCode).toBe(403);
+    const pilot = await actingAs(app, db, 'PILOT');
+    expect((await pilot('GET', `/api/events/${s.ev.id}/results`)).statusCode).toBe(403);
+  });
+
   it('SECRETARY e TIMEKEEPER: 403 em oficializar e reabrir', async () => {
     const s = await setup();
     await runHeat(s);

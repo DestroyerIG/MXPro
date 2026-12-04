@@ -6,13 +6,16 @@ import type {
   CategoryDaySummaryDto,
   LiveDayDto,
   OfficialRevisionDto,
-  OfficialSnapshot,
+  AnyOfficialSnapshot,
   ReviewPersonDto,
   TimingEventDto,
   UndoableEventDto,
   UnresolvedGroupDto,
 } from '@mxpro/shared';
+import { isEnduroSnapshot } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
+import { currentEnduroTimes, enduroDays } from '../enduro/enduro-times.service.ts';
+import { loadRevisions } from './revisions.ts';
 import { byName, existingEvent } from '../events/event-guard.ts';
 import { heatDayKey, liveDayFromResolved } from '../live/live-day.service.ts';
 import { type LiveLogger, type ResolvedHeat, liveHeatFromResolved, resolveHeat } from '../live/live-heat.service.ts';
@@ -45,40 +48,6 @@ export const activeHeats = (heats: ResolvedHeat[]) => heats.filter((h) => h.stat
 
 /** Passagens não identificadas pendentes da categoria no dia: as mesmas na lista do painel e no 409 de oficializar. */
 export const unresolvedOf = (heats: ResolvedHeat[]): UnresolvedGroupDto[] => activeHeats(heats).flatMap((h) => h.unresolved);
-
-/** Revisões oficiais de um evento, por "categoria|dia", em ordem crescente de revisão. */
-export async function loadRevisions(db: PrismaClient, eventId: string, filter: { eventCategoryId?: string; day?: string } = {}) {
-  const rows = await db.officialResult.findMany({
-    where: { eventId, ...filter },
-    orderBy: { revision: 'asc' },
-    select: {
-      id: true,
-      eventCategoryId: true,
-      day: true,
-      revision: true,
-      officializedAt: true,
-      officializedBy: { select: { name: true } },
-      reopenedAt: true,
-      reopenedBy: { select: { name: true } },
-      reopenReason: true,
-    },
-  });
-  const byKey = new Map<string, OfficialRevisionDto[]>();
-  for (const r of rows) {
-    const key = `${r.eventCategoryId}|${r.day}`;
-    const dto: OfficialRevisionDto = {
-      id: r.id,
-      revision: r.revision,
-      officializedAt: r.officializedAt.getTime(),
-      officializedBy: r.officializedBy.name,
-      reopenedAt: r.reopenedAt?.getTime() ?? null,
-      reopenedBy: r.reopenedBy?.name ?? null,
-      reopenReason: r.reopenReason,
-    };
-    byKey.set(key, [...(byKey.get(key) ?? []), dto]);
-  }
-  return byKey;
-}
 
 /** true quando a última revisão da categoria no dia existe e não foi reaberta (bloqueia correções). */
 export async function isCategoryDayOfficial(db: PrismaClient, eventCategoryId: string, day: string): Promise<boolean> {
@@ -119,6 +88,7 @@ async function summarize(db: PrismaClient, cat: CategoryRef, day: string, heats:
     eventCategoryId: cat.eventCategoryId,
     categoryId: cat.categoryId,
     categoryName: cat.categoryName,
+    modality: 'MOTOCROSS',
     day,
     state,
     heatsFinished: active.filter((h) => h.status === 'FINISHED').length,
@@ -178,7 +148,9 @@ export async function categoryEventStamps(db: PrismaClient, heatIds: string[], e
 async function officialDrift(db: PrismaClient, cat: CategoryRef, heats: ResolvedHeat[], revisionId: string): Promise<{ lateEventCount: number; heatsChanged: boolean }> {
   const rev = await db.officialResult.findUnique({ where: { id: revisionId }, select: { snapshot: true, lastEventReceivedAt: true, eventCount: true } });
   if (!rev) return { lateEventCount: 0, heatsChanged: false };
-  const frozen = new Set((rev.snapshot as unknown as OfficialSnapshot).heats.map((h) => h.heatId));
+  const snap = rev.snapshot as unknown as AnyOfficialSnapshot;
+  if (isEnduroSnapshot(snap)) return { lateEventCount: 0, heatsChanged: false }; // Enduro oficial fica travado: nada chega depois
+  const frozen = new Set(snap.heats.map((h) => h.heatId));
   const current = new Map(heats.map((h) => [h.heat.id, h]));
   const wouldPlay = (h: ResolvedHeat) => h.startedAt !== null && h.categories.some((c) => c.categoryId === cat.categoryId && c.result && c.config);
   const heatsChanged =
@@ -193,7 +165,7 @@ async function officialDrift(db: PrismaClient, cat: CategoryRef, heats: Resolved
 
 /** Uma entrada por (categoria do evento × dia com bateria), em ordem de dia e de nome da categoria. */
 export async function listCategoryDays(db: PrismaClient, eventId: string, log?: LiveLogger): Promise<CategoryDaySummaryDto[]> {
-  await existingEvent(db, eventId);
+  const event = await existingEvent(db, eventId);
   const [heats, revisions] = await Promise.all([
     db.heat.findMany({ where: { eventId }, select: { id: true } }),
     loadRevisions(db, eventId),
@@ -212,11 +184,44 @@ export async function listCategoryDays(db: PrismaClient, eventId: string, log?: 
     }
   }
   const nameOrder = byName<CategoryRef>((c) => c.categoryName);
-  return Promise.all(
-    [...groups.values()]
-      .sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat))
-      .map((g) => summarize(db, g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? [])),
+  const heatItems = await Promise.all(
+    [...groups.values()].map(async (g) => ({ day: g.day, cat: g.cat, summary: await summarize(db, g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? []) })),
   );
+  const enduroItems = await enduroSummaries(db, event, revisions);
+  return [...heatItems, ...enduroItems].sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat)).map((i) => i.summary);
+}
+
+/**
+ * Enduro não tem bateria: o dia vem dos tempos digitados. Um item por dia do evento que tenha tempo
+ * (ou o primeiro dia, se ainda não há nenhum). READY = tem tempo vigente; OFFICIAL = oficial vigente.
+ */
+async function enduroSummaries(
+  db: PrismaClient,
+  event: Awaited<ReturnType<typeof existingEvent>>,
+  revisions: Map<string, OfficialRevisionDto[]>,
+): Promise<{ day: string; cat: CategoryRef; summary: CategoryDaySummaryDto }[]> {
+  const cats = await db.eventCategory.findMany({
+    where: { eventId: event.id, modality: 'ENDURO', raceConfigs: { some: {} } },
+    select: { id: true, category: { select: { id: true, name: true } } },
+  });
+  const eventDays = enduroDays(event);
+  const out: { day: string; cat: CategoryRef; summary: CategoryDaySummaryDto }[] = [];
+  for (const ec of cats) {
+    const cat: CategoryRef = { eventCategoryId: ec.id, categoryId: ec.category.id, categoryName: ec.category.name };
+    const withTimes = new Set((await db.enduroStageTime.findMany({ where: { eventCategoryId: ec.id }, distinct: ['day'], select: { day: true } })).map((r) => r.day));
+    const days = eventDays.filter((d) => withTimes.has(d));
+    for (const day of days.length > 0 ? days : eventDays.slice(0, 1)) {
+      const current = revisions.get(`${ec.id}|${day}`)?.at(-1) ?? null;
+      const hasTimes = (await currentEnduroTimes(db, ec.id, day)).size > 0;
+      const state: CategoryDayState = current && current.reopenedAt === null ? 'OFFICIAL' : hasTimes ? 'READY' : 'PENDING';
+      out.push({
+        day,
+        cat,
+        summary: { ...cat, modality: 'ENDURO', day, state, heatsFinished: 0, heatsTotal: 0, unresolvedCount: 0, current, lateEventCount: 0, heatsChanged: false },
+      });
+    }
+  }
+  return out;
 }
 
 /** Inscrições que podem receber correção ou vínculo: as já resolvidas na bateria e as demais das categorias dela. */

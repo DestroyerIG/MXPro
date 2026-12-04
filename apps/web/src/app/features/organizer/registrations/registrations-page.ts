@@ -23,6 +23,7 @@ import {
   paymentBadge,
   totals,
 } from './registrations-filter';
+import { ManualRegistrationDialog } from './manual-registration-dialog/manual-registration-dialog';
 import { StaffRegistrationsApi, eventRegistrationsUrl } from './staff-registrations-api';
 
 interface NumberFormModel {
@@ -39,7 +40,7 @@ const fail = (message: string) => ({ kind: 'race-number', message });
  */
 @Component({
   selector: 'app-registrations-page',
-  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table],
+  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table, ManualRegistrationDialog],
   templateUrl: './registrations-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -133,6 +134,18 @@ export class RegistrationsPage {
     } finally {
       this.busyId.set(null);
     }
+  }
+
+  // ─── Nova inscrição manual (diálogo próprio) ───
+  private readonly manualDialog = viewChild.required(ManualRegistrationDialog);
+
+  protected openManualDialog(): void {
+    this.manualDialog().open();
+  }
+
+  protected onManualCreated(): void {
+    this.toasts.show('Inscrição confirmada.', { tone: 'ok' });
+    this.list.reload();
   }
 
   // ─── Troca do nº de largada (diálogo) ───

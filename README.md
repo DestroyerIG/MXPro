@@ -58,8 +58,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 
 > **Estado atual:** fundação (API, banco, login por perfil, CI), eventos, regras do motocross, inscrição com Pix,
 > **cronometragem offline real**, **resultados ao vivo** (página pública e telão), **resultado oficial** em PDF e
-> planilha, **campeonato** com descarte e desempate e **área do piloto** prontos. As demais modalidades são a próxima
-> fase (veja o [roadmap](#roadmap)).
+> planilha, **campeonato** com descarte e desempate e **área do piloto** prontos. **Enduro (tempo digitado)
+> disponível**: especiais, inscrição manual, resultado oficial e ranking. As demais modalidades e o CH do enduro são a
+> próxima fase (veja o [roadmap](#roadmap)).
 
 ## Telas
 
@@ -173,9 +174,20 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   categoria, com a linha dele destacada), **Histórico** (cada prova oficial com a posição no dia, as baterias, os
   pontos e o PDF oficial) e **Minhas inscrições**. O piloto só vê o ranking das categorias que disputa.
 
+- **Enduro com tempo digitado** ([ADR 0010](docs/decisions/0010-enduro-tempo-manual.md)):
+  - para quem cronometra com equipamento próprio: o organizador configura especiais (ES1, ES2…), pontos e desempate
+    (`BEST_SPECIAL` ou `LAST_SPECIAL`); a equipe digita o tempo de cada piloto em cada especial numa grade;
+  - o motor soma as especiais, ordena, calcula a diferença e os pontos; quem não tem tempo em alguma especial fica
+    "Não completou", sem posição e sem pontos;
+  - tempos **append-only**: corrigir ou apagar um tempo exige motivo e vai para a auditoria;
+  - **inscrição manual** pela secretaria, já confirmada e sem Pix, com busca de piloto existente (e-mail mascarado) para
+    não duplicar o cadastro, e termo assinado em papel registrado;
+  - oficializar, PDF, planilha, reabrir e o ranking do campeonato são os mesmos do motocross. O público vê só o link do
+    PDF oficial do enduro.
+
 ### Planejadas
 
-Regras das demais modalidades • Enduro (especiais e controles de horário) • integração com transponder • página
+Regras das demais modalidades • Enduro (controles de horário) • integração com transponder • página
 pública do campeonato • LGPD (exportação e anonimização dos dados do piloto).
 
 ## Princípios de arquitetura
@@ -294,11 +306,12 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/eventos/:id?aba=patrocinadores` | Patrocinadores do telão: nome e URL do logo, com ordem | Organizador (secretaria vê sem editar) |
 | `/painel/eventos/:id/categorias/:eventCategoryId/regras` | Regras da prova da categoria: modelo pronto, largada, término, duração, baterias, volta mínima, penalidade, % mínimo para classificar, tabela de pontos e desempate. Depois da largada, mudar exige motivo e cria nova versão | Organizador (secretaria vê sem editar) |
 | `/painel/categorias` | Catálogo de categorias: criar, renomear, desativar e excluir as nunca usadas | Organizador (secretaria vê sem editar) |
-| `/painel/inscricoes` | Inscritos - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
+| `/painel/inscricoes` | Inscritos - **Nova inscrição** (manual, já confirmada, sem Pix) - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
-| `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir | Organizador |
+| `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir (a secretaria também abre a lista; só os itens de Enduro têm link, para a grade) | Organizador / secretaria |
 | `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
+| `/painel/resultados/:eventId/enduro/:eventCategoryId/:day` | Grade de tempos do enduro (piloto × especial): digitar, corrigir com motivo e ver o resultado calculado; só leitura com o dia oficializado | Organizador / secretaria |
 | `/painel/campeonato` · `?campeonato=<id>` | Ranking do campeonato: abas por categoria, etapas com descarte marcado, "Atualizado após a Etapa N", Exportar PDF e Planilha; **Editar regras** (descarte e desempate) só para o organizador | Organizador / secretaria |
 | `/painel/<área>` | Cronometragem, Equipe | Organizador / secretaria |
 | `/inscricao/:eventId` | Inscrição pelo celular (link do evento): cria a conta do piloto na primeira vez, escolhe categoria, nº de largada, moto e equipe, e segue para o Pix | Público (sem login) |
@@ -351,6 +364,10 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/me/pilot/summary` | Resumo do piloto logado: etapas, vitórias e pódios de bateria, melhor posição num dia, campeonatos com posição e total, e a próxima etapa — **somente piloto** |
 | `GET /api/me/pilot/history` | Provas do piloto logado com oficial vigente: evento, categoria, dia, posição, pontos, baterias e o link do PDF oficial — **somente piloto** |
 | `GET /api/me/championships/:id/standings?categoryId=` | Ranking da categoria visto pelo piloto: nome público, sem o id dos outros, linha dele com `isMe`. `404 NOT_IN_CHAMPIONSHIP` se ele não disputa a categoria — **somente piloto** |
+| `POST /api/events/:id/registrations/manual` | Inscrição manual já confirmada, sem Pix: piloto existente ou novo (sem acesso; e-mail opcional), nº de largada, moto, equipe e termo em papel. `409 PILOT_EMAIL_EXISTS` devolve o id do piloto já cadastrado — organizador e secretaria |
+| `GET /api/pilots?search=` | Busca de pilotos por nome ou e-mail (mínimo 2 caracteres, até 20 itens `{ id, name, emailMasked, lastRaceNumber }`) — organizador e secretaria |
+| `GET /api/events/:id/enduro/:eventCategoryId/:day` | Grade do enduro: especiais, inscritos confirmados, tempos vigentes, resultado calculado e estado — organizador e secretaria |
+| `POST /api/events/:id/enduro/:eventCategoryId/:day/times` | Lote de tempos `{ registrationId, specialKey, timeMs \| null, reason? }`; tempo de 1 s a 24 h, motivo obrigatório ao corrigir, `409 RESULT_OFFICIAL` com o dia oficializado — organizador e secretaria |
 | `GET /api/events/:id/registrations` | Lista de inscritos do evento (sem as reservas vencidas não pagas) — organizador e secretaria |
 | `PATCH …/registrations/:registrationId/inspection` | Vistoria (aprovar, reprovar ou voltar a pendente) de inscrição paga, com quem e quando — organizador e secretaria |
 | `GET`/`POST /api/events/:id/heats/:heatId/grid` | Grid de largada: ver (com "desatualizado" e quem ficou de fora) e gerar de novo antes da largada; cada geração vai para a auditoria — organizador e secretaria |
@@ -584,7 +601,8 @@ o mesmo ranking com a linha dele destacada e recebeu `404` ao pedir o de uma cat
       ~~descarte e desempate configuráveis, com auditoria~~ ✓ • ~~tela do campeonato com PDF e planilha~~ ✓ •
       ~~área do piloto com resumo, ranking, histórico e próxima etapa~~ ✓. Regras decididas no
       [ADR 0009](docs/decisions/0009-campeonato.md)
-- [ ] **Demais modalidades:** Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
+- [x] **Enduro com tempo digitado:** ~~config de especiais e cálculo no motor~~ ✓ • ~~inscrição manual~~ ✓ • ~~grade de tempos auditada~~ ✓ • ~~oficial, PDF e planilha~~ ✓ • ~~ranking do campeonato~~ ✓. Regras decididas no [ADR 0010](docs/decisions/0010-enduro-tempo-manual.md)
+- [ ] **Demais modalidades:** CH do Enduro, Cross Country, Supercross, Regularidade e modalidade personalizada
 - [ ] **Transponder, financeiro e acabamento:** integração com equipamento, LGPD, backups e testes E2E
 
 ## Convenções
@@ -605,7 +623,8 @@ o mesmo ranking com a linha dele destacada e recebeu `404` ao pedir o de uma cat
   componentes, com os contrastes medidos.
 - [`docs/design/previa-visual.html`](docs/design/previa-visual.html): prévia interativa da direção visual.
 - [`docs/decisions/`](docs/decisions/): decisões de arquitetura (ADRs), da correção na pista (0001) ao resultado ao
-  vivo por SSE (0007), ao resultado oficial (0008) e ao campeonato com a área do piloto (0009).
+  vivo por SSE (0007), ao resultado oficial (0008), ao campeonato com a área do piloto (0009) e ao enduro com tempo
+  digitado (0010).
 
 ## Licença
 

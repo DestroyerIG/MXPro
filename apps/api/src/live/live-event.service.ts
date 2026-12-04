@@ -23,7 +23,7 @@ export async function computeLiveEvent(
   const event = await db.event.findFirst({
     where: { id: eventId, status: { in: [...PUBLIC_EVENT_STATUSES] } },
     include: {
-      categories: { select: { category: { select: { id: true, name: true } } } },
+      categories: { select: { modality: true, category: { select: { id: true, name: true } } } },
       heats: {
         where: { status: { not: 'CANCELED' } },
         select: { id: true, name: true, status: true, scheduledAt: true, categories: { select: { eventCategory: { select: { categoryId: true } } } } },
@@ -71,7 +71,6 @@ export async function computeLiveEvent(
   const finished = summaries.filter((s) => s.dto.status === 'FINISHED').sort((a, b) => (b.flagAt ?? 0) - (a.flagAt ?? 0));
   const onAir = inProgress[0] ?? finished[0] ?? null;
 
-  const days = [...new Set(summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])))].sort();
   const sponsors = (await listSponsors(db, eventId)).map(({ name, logoUrl }) => ({ name, logoUrl }));
   // Revisões vigentes: as não reabertas (só a última de cada categoria no dia pode estar assim).
   const officials = (
@@ -82,6 +81,9 @@ export async function computeLiveEvent(
   )
     .map((o) => ({ categoryId: o.eventCategory.categoryId, day: o.day, revision: o.revision }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.categoryId.localeCompare(b.categoryId));
+  // Dias: os das baterias e os com resultado oficial vigente. O Enduro não tem bateria, então o dia dele só
+  // existe para o público quando há oficial (spec §6.5).
+  const days = [...new Set([...summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])), ...officials.map((o) => o.day)])].sort();
 
   return {
     id: event.id,
@@ -92,7 +94,7 @@ export async function computeLiveEvent(
     timeZone: event.timeZone,
     startDate: isoDate(event.startDate),
     endDate: isoDate(event.endDate),
-    categories: event.categories.map((c) => c.category).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    categories: event.categories.map((c) => ({ ...c.category, modality: c.modality === 'ENDURO' ? ('ENDURO' as const) : ('MOTOCROSS' as const) })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
     heats: summaries.map((s) => s.dto),
     days,
     onAirHeatId: onAir?.dto.id ?? null,

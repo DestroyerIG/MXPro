@@ -1,7 +1,7 @@
 import { SETTINGS_ID } from '@mxpro/db';
 import type { PrismaClient } from '@mxpro/db';
-import { type DayStandings, type HeatResult, type RaceConfig, computeDayStandings } from '@mxpro/rules-engine';
-import { type LiveDayDto, type LiveDayRowDto, type OfficialSnapshot, type PublicNameDisplay, eventDayKey, publicDisplayName } from '@mxpro/shared';
+import { type DayStandings, type HeatResult, type MotocrossConfigV1, computeDayStandings } from '@mxpro/rules-engine';
+import { type LiveDayDto, type LiveDayRowDto, type AnyOfficialSnapshot, type PublicNameDisplay, eventDayKey, isEnduroSnapshot, publicDisplayName } from '@mxpro/shared';
 import { PUBLIC_EVENT_STATUSES } from './live-event.service.ts';
 import { type LiveLogger, type ResolvedCategory, type ResolvedHeat, resolveHeat } from './live-heat.service.ts';
 
@@ -25,7 +25,7 @@ export async function computeLiveDay(
     where: { id: eventId, status: { in: [...PUBLIC_EVENT_STATUSES] } },
     select: {
       timeZone: true,
-      categories: { where: { categoryId }, select: { id: true } },
+      categories: { where: { categoryId }, select: { id: true, modality: true } },
       heats: { where: { status: { not: 'CANCELED' }, categories: { some: { eventCategory: { categoryId } } } }, select: { id: true } },
     },
   });
@@ -40,8 +40,11 @@ export async function computeLiveDay(
   if (latest && latest.reopenedAt === null) {
     const settings = await db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } });
     const official = { revision: latest.revision, officializedAt: latest.officializedAt.getTime() };
-    return liveDayFromSnapshot(latest.snapshot as unknown as OfficialSnapshot, official, settings?.publicNameDisplay ?? 'FULL_NAME');
+    return liveDayFromSnapshot(latest.snapshot as unknown as AnyOfficialSnapshot, official, settings?.publicNameDisplay ?? 'FULL_NAME');
   }
+
+  // Enduro não tem ao vivo (spec §6.5): enquanto não há oficial, o dia é provisório e sem linhas.
+  if (eventCategory.modality === 'ENDURO') return { categoryId, day, heatIds: [], provisional: true, official: null, rows: [] };
 
   const resolved = (await Promise.all(event.heats.map((h) => resolveHeat(db, h.id, log)))).flatMap((r) => (r ? [r] : []));
   const inDay = resolved.filter((r) => heatDayKey(r) === day);
@@ -49,7 +52,25 @@ export async function computeLiveDay(
 }
 
 /** Geral do dia a partir do snapshot oficial: só nº, nome na forma pública, equipe e dados de prova. */
-export function liveDayFromSnapshot(snapshot: OfficialSnapshot, official: NonNullable<LiveDayDto['official']>, nameMode: PublicNameDisplay): LiveDayDto {
+export function liveDayFromSnapshot(snapshot: AnyOfficialSnapshot, official: NonNullable<LiveDayDto['official']>, nameMode: PublicNameDisplay): LiveDayDto {
+  // Enduro: sem baterias; a célula sintética `enduro-day` não corresponde a nenhuma bateria da tela.
+  if (isEnduroSnapshot(snapshot)) {
+    return {
+      categoryId: snapshot.category.categoryId,
+      day: snapshot.day,
+      heatIds: [],
+      provisional: false,
+      official,
+      rows: snapshot.dayStandings.map((r) => ({
+        position: r.position,
+        raceNumber: r.raceNumber,
+        displayName: publicDisplayName(r.fullName, nameMode),
+        team: r.team,
+        totalPoints: r.totalPoints,
+        heats: [],
+      })),
+    };
+  }
   return {
     categoryId: snapshot.category.categoryId,
     day: snapshot.day,
@@ -78,7 +99,7 @@ export interface PlayedHeat {
   resolved: ResolvedHeat;
   category: ResolvedCategory;
   result: HeatResult;
-  config: RaceConfig;
+  config: MotocrossConfigV1;
 }
 
 /**

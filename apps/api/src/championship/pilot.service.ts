@@ -2,10 +2,11 @@ import type { Prisma, PrismaClient } from '@mxpro/db';
 import {
   type CategoryStandingsDto,
   type NextStageDto,
-  type OfficialSnapshot,
+  type AnyOfficialSnapshot,
   type PilotHistoryItemDto,
   type PilotSummaryDto,
   eventDayKey,
+  isEnduroSnapshot,
   isRegistrationOpen,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
@@ -29,6 +30,8 @@ const fromDate = (d: Date) => d.toISOString().slice(0, 10);
 interface HistoryEntry {
   championshipId: string | null;
   item: PilotHistoryItemDto;
+  /** Posições por bateria, para vitórias e pódios. No Enduro, uma só: a do dia (célula `enduro-day`). */
+  heatPositions: (number | null)[];
 }
 
 async function historyEntries(db: PrismaClient, pilotId: string): Promise<HistoryEntry[]> {
@@ -58,12 +61,13 @@ async function historyEntries(db: PrismaClient, pilotId: string): Promise<Histor
 
   const entries: HistoryEntry[] = [];
   for (const o of latest.values()) {
-    const snapshot = o.snapshot as unknown as OfficialSnapshot;
+    const snapshot = o.snapshot as unknown as AnyOfficialSnapshot;
     const dayRow = snapshot.dayStandings.find((r) => mine.has(r.registrationId));
     if (!dayRow) continue;
     const category = o.eventCategory.category;
     entries.push({
       championshipId: o.event.championshipId,
+      heatPositions: dayRow.heats.flatMap((h) => (h ? [h.position] : [])),
       item: {
         eventId: o.eventId,
         eventName: o.event.name,
@@ -75,9 +79,12 @@ async function historyEntries(db: PrismaClient, pilotId: string): Promise<Histor
         position: dayRow.position,
         totalPoints: dayRow.totalPoints,
         // `dayRow.heats[i]` corresponde a `snapshot.heats[i]`; célula nula = não correu aquela bateria.
-        heats: dayRow.heats.flatMap((h, i) =>
-          h ? [{ name: snapshot.heats[i]?.name ?? `Bateria ${i + 1}`, status: h.status, position: h.position, points: h.points }] : [],
-        ),
+        // Enduro não tem bateria: a lista fica vazia e o dia conta como uma só (ver `dayHeats`).
+        heats: isEnduroSnapshot(snapshot)
+          ? []
+          : dayRow.heats.flatMap((h, i) =>
+              h ? [{ name: snapshot.heats[i]?.name ?? `Bateria ${i + 1}`, status: h.status, position: h.position, points: h.points }] : [],
+            ),
         officialPdfUrl: `/api/public/live/events/${o.eventId}/official/${category.id}/${o.day}.pdf`,
       },
     });
@@ -92,7 +99,7 @@ export async function pilotHistory(db: PrismaClient, pilotId: string): Promise<P
 
 export async function pilotSummary(db: PrismaClient, pilotId: string, now: Date): Promise<PilotSummaryDto> {
   const entries = await historyEntries(db, pilotId);
-  const heats = entries.flatMap((e) => e.item.heats);
+  const heatPositions = entries.flatMap((e) => e.heatPositions);
   const dayPositions = entries.map((e) => e.item.position).filter((p): p is number => p !== null);
 
   // Campeonatos do piloto: os do histórico e os das inscrições ativas.
@@ -136,8 +143,8 @@ export async function pilotSummary(db: PrismaClient, pilotId: string, now: Date)
 
   return {
     stagesRaced: new Set(entries.map((e) => e.item.eventId)).size,
-    heatWins: heats.filter((h) => h.position === 1).length,
-    podiums: heats.filter((h) => h.position !== null && h.position <= 3).length,
+    heatWins: heatPositions.filter((p) => p === 1).length,
+    podiums: heatPositions.filter((p) => p !== null && p <= 3).length,
     bestDayPosition: dayPositions.length > 0 ? Math.min(...dayPositions) : null,
     championships,
     nextStage: await nextStage(db, pilotId, [...championshipIds], now),

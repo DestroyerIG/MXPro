@@ -61,9 +61,16 @@ export default [
       },
       {
         path: 'resultados',
-        canMatch: [requireRoles('ORGANIZER')],
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
         loadComponent: () => import('./results/results-list/results-list').then((m) => m.ResultsList),
         title: 'Resultados | MXPro',
+      },
+      {
+        // Digitar tempos do enduro é da secretaria também; por isso não usa o canMatch só de organizador.
+        path: 'resultados/:eventId/enduro/:eventCategoryId/:day',
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
+        loadComponent: () => import('./results/enduro-times/enduro-times').then((m) => m.EnduroTimes),
+        title: 'Tempos do enduro | MXPro',
       },
       {
         path: 'resultados/:eventId/:eventCategoryId/:day',
