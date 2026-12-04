@@ -1,0 +1,263 @@
+import type { PrismaClient } from '@mxpro/db';
+import { ENDURO_TEMPLATE } from '@mxpro/rules-engine';
+import type { CategoryDaySummaryDto, EnduroGridDto } from '@mxpro/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
+
+/** Grade de tempos do Enduro: gravação append-only, correção com motivo, resultado do dia derivado. Banco real. */
+
+let db: PrismaClient;
+let app: Awaited<ReturnType<typeof integrationApp>>;
+let org: Awaited<ReturnType<typeof actingAs>>;
+let sec: Awaited<ReturnType<typeof actingAs>>;
+
+const DAY = '2027-03-13';
+const DAY2 = '2027-03-14';
+const [ES1, ES2, ES3] = ENDURO_TEMPLATE.specials.map((s) => s.key) as [string, string, string];
+const MOTIVO = 'Cronometrista digitou errado';
+
+beforeAll(() => {
+  db = testDb();
+});
+afterAll(async () => {
+  await db.$disconnect();
+});
+beforeEach(async () => {
+  await app?.close();
+  await resetDb(db);
+  app = await integrationApp(db, {}, { now: () => new Date('2027-03-13T18:00:00Z') });
+  org = await actingAs(app, db, 'ORGANIZER');
+  sec = await actingAs(app, db, 'SECRETARY');
+});
+
+async function setup(opts: { modality?: 'ENDURO' | 'MOTOCROSS'; rules?: boolean } = {}) {
+  const event = (await org('POST', '/api/events', { name: 'Enduro da Serra', startDate: DAY, endDate: DAY2, venue: 'Trilha', city: 'Lages', state: 'SC' })).json();
+  const cat = (await org('POST', '/api/categories', { name: 'Enduro Pro' })).json();
+  const ec = (await org('POST', `/api/events/${event.id}/categories`, { categoryId: cat.id, modality: opts.modality ?? 'ENDURO', entryFeeCents: 15000 })).json();
+  if (opts.rules !== false) await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config: ENDURO_TEMPLATE });
+  const reg = async (name: string, raceNumber: string, ecId = ec.id) =>
+    (
+      await sec('POST', `/api/events/${event.id}/registrations/manual`, {
+        pilot: { name },
+        eventCategoryId: ecId,
+        raceNumber,
+        bike: 'KTM 300',
+        paperConsent: true,
+      })
+    ).json().id as string;
+  const url = (day = DAY, id = ec.id) => `/api/events/${event.id}/enduro/${id}/${day}`;
+  const post = (body: object, day = DAY, who = sec) => who('POST', `${url(day)}/times`, body);
+  const grid = async (day = DAY) => (await sec('GET', url(day))).json() as EnduroGridDto;
+  return { event, ec, reg, url, post, grid };
+}
+const t = (registrationId: string, specialKey: string, timeMs: number | null, reason?: string) => ({ registrationId, specialKey, timeMs, ...(reason ? { reason } : {}) });
+
+describe('grade sem tempos', () => {
+  it('lista confirmadas por nº, com as especiais, estado PENDING e os dias do evento', async () => {
+    const { reg, grid } = await setup();
+    const b = await reg('Bruno', '9');
+    const a = await reg('Ana', '12');
+    const c = await reg('Carla', '5');
+    await db.registration.update({ where: { id: c }, data: { status: 'EXPIRED' } });
+    const g = await grid();
+    expect(g.rows.map((r) => r.registrationId)).toEqual([b, a]);
+    expect(g.specials.map((s) => s.name)).toEqual(['ES1', 'ES2', 'ES3']);
+    expect(g).toMatchObject({ state: 'PENDING', days: [DAY, DAY2], frozen: false, officialResultId: null, categoryName: 'Enduro Pro' });
+    expect(g.rows[0]!.result).toMatchObject({ position: null, status: 'INCOMPLETE' });
+  });
+});
+
+describe('gravar', () => {
+  it('lote novo: 200, tempos na grade, resultado calculado e estado READY', async () => {
+    const { reg, post, grid } = await setup();
+    const a = await reg('Ana', '1');
+    const b = await reg('Bruno', '2');
+    const res = await post({ times: [t(a, ES1, 60_000), t(a, ES2, 61_000), t(a, ES3, 62_000), t(b, ES1, 60_000), t(b, ES2, 70_000), t(b, ES3, 62_000)] });
+    expect(res.statusCode).toBe(200);
+    const g = res.json() as EnduroGridDto;
+    expect(g.state).toBe('READY');
+    expect(g.frozen).toBe(true);
+    expect(g.rows[0]!.times).toEqual({ [ES1]: 60_000, [ES2]: 61_000, [ES3]: 62_000 });
+    expect(g.rows[0]!.result).toMatchObject({ position: 1, totalMs: 183_000, gapMs: null, status: 'FINISHED', points: 25 });
+    expect(g.rows[1]!.result).toMatchObject({ position: 2, totalMs: 192_000, gapMs: 9_000 });
+    expect(await grid()).toEqual(g);
+  });
+
+  it('regravar o mesmo valor não cria registro', async () => {
+    const { reg, post } = await setup();
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000)] });
+    const res = await post({ times: [t(a, ES1, 60_000)] });
+    expect(res.statusCode).toBe(200);
+    expect(await db.enduroStageTime.count()).toBe(1);
+  });
+
+  it('trocar um valor exige motivo; com motivo cria registro novo, audita e guarda os dois', async () => {
+    const { reg, post } = await setup();
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000)] });
+    const semMotivo = await post({ times: [t(a, ES1, 59_000)] });
+    expect(semMotivo.statusCode).toBe(400);
+    expect(semMotivo.json().details).toEqual([{ field: 'times.0.reason', message: 'Informe o motivo para corrigir um tempo já digitado.' }]);
+    expect(await db.enduroStageTime.count()).toBe(1);
+
+    const res = await post({ times: [t(a, ES1, 59_000, MOTIVO)] });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as EnduroGridDto).rows[0]!.times[ES1]).toBe(59_000);
+    const rows = await db.enduroStageTime.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(rows.map((r) => r.timeMs)).toEqual([60_000, 59_000]);
+    const audits = await db.auditLog.findMany({ where: { action: 'time.correct' } });
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ entityType: 'enduro_time', entityId: rows[1]!.id, reason: MOTIVO, before: { timeMs: 60_000 }, after: { timeMs: 59_000 } });
+  });
+
+  it('apagar (null) com motivo: o tempo some e o piloto vira INCOMPLETE', async () => {
+    const { reg, post } = await setup();
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000), t(a, ES2, 61_000), t(a, ES3, 62_000)] });
+    const sem = await post({ times: [t(a, ES2, null)] });
+    expect(sem.statusCode).toBe(400);
+    const res = await post({ times: [t(a, ES2, null, MOTIVO)] });
+    const g = res.json() as EnduroGridDto;
+    expect(g.rows[0]!.times).toEqual({ [ES1]: 60_000, [ES3]: 62_000 });
+    expect(g.rows[0]!.result).toMatchObject({ status: 'INCOMPLETE', position: null });
+    expect(await db.enduroStageTime.count()).toBe(4);
+  });
+});
+
+describe('validações', () => {
+  it('inscrição de outra categoria ou não confirmada', async () => {
+    const { event, ec, reg, post } = await setup();
+    const cat2 = (await org('POST', '/api/categories', { name: 'Enduro Master' })).json();
+    const ec2 = (await org('POST', `/api/events/${event.id}/categories`, { categoryId: cat2.id, modality: 'ENDURO', entryFeeCents: 1000 })).json();
+    const outra = await reg('Outro', '7', ec2.id);
+    const res = await post({ times: [t(outra, ES1, 60_000)] });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().details[0].field).toBe('times.0.registrationId');
+
+    const a = await reg('Ana', '1');
+    await db.registration.update({ where: { id: a }, data: { status: 'CANCELED' } });
+    expect((await post({ times: [t(a, ES1, 60_000)] })).statusCode).toBe(400);
+    expect(await db.enduroStageTime.count()).toBe(0);
+    expect(ec.id).toBeTruthy();
+  });
+
+  it('especial fora da config e tempo fora de 1 s a 24 h', async () => {
+    const { reg, post } = await setup();
+    const a = await reg('Ana', '1');
+    const key = await post({ times: [t(a, 'es_naoexiste', 60_000)] });
+    expect(key.statusCode).toBe(400);
+    expect(key.json().details[0].field).toBe('times.0.specialKey');
+    for (const ms of [999, 86_400_001]) {
+      const res = await post({ times: [t(a, ES1, ms)] });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().details[0].field).toBe('times.0.timeMs');
+    }
+    expect(await db.enduroStageTime.count()).toBe(0);
+  });
+
+  it('dia fora do evento: 404', async () => {
+    const { reg, post, url } = await setup();
+    const a = await reg('Ana', '1');
+    const day = await post({ times: [t(a, ES1, 60_000)] }, '2027-03-15');
+    expect(day.statusCode).toBe(404);
+    expect(day.json().code).toBe('ENDURO_DAY_NOT_FOUND');
+    expect((await sec('GET', url('2027-03-12'))).statusCode).toBe(404);
+  });
+
+  it('categoria que não é Enduro: 409 NOT_ENDURO', async () => {
+    const { reg, post } = await setup({ modality: 'MOTOCROSS' });
+    const a = await reg('Ana', '1');
+    const res = await post({ times: [t(a, ES1, 60_000)] });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('NOT_ENDURO');
+  });
+
+  it('Enduro sem regras salvas: 409 RULES_NOT_SET', async () => {
+    const { reg, post } = await setup({ rules: false });
+    const a = await reg('Ana', '1');
+    const res = await post({ times: [t(a, ES1, 60_000)] });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('RULES_NOT_SET');
+  });
+});
+
+describe('regras mudam depois de digitar', () => {
+  it('especial removida e reordenada: os tempos seguem a chave e a removida some do total', async () => {
+    const { event, ec, reg, post, grid } = await setup();
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000), t(a, ES2, 61_000), t(a, ES3, 62_000)] });
+    const config = { ...ENDURO_TEMPLATE, specials: [ENDURO_TEMPLATE.specials[2]!, ENDURO_TEMPLATE.specials[0]!] };
+    const semMotivo = await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config });
+    expect(semMotivo.statusCode).toBe(400);
+    const salvo = await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config, reason: 'Retirada a ES2 do percurso' });
+    expect(salvo.statusCode).toBe(200);
+
+    const g = await grid();
+    expect(g.specials.map((s) => s.key)).toEqual([ES3, ES1]);
+    expect(g.rows[0]!.result).toMatchObject({ totalMs: 122_000, status: 'FINISHED', position: 1 });
+    expect(g.rows[0]!.times[ES2]).toBe(61_000); // o registro continua guardado, só não conta
+  });
+});
+
+describe('concorrência na mesma célula', () => {
+  it('o segundo sem motivo é recusado; com motivo vence e os dois registros ficam', async () => {
+    const { reg, post, grid } = await setup();
+    const a = await reg('Ana', '1');
+    expect((await post({ times: [t(a, ES1, 60_000)] })).statusCode).toBe(200);
+    expect((await post({ times: [t(a, ES1, 65_000)] })).statusCode).toBe(400);
+    expect((await post({ times: [t(a, ES1, 65_000, MOTIVO)] })).statusCode).toBe(200);
+    expect((await grid()).rows[0]!.times[ES1]).toBe(65_000);
+    expect(await db.enduroStageTime.count()).toBe(2);
+  });
+});
+
+describe('dia oficializado e permissões', () => {
+  it('com oficial vigente: 409 RESULT_OFFICIAL, estado OFFICIAL na grade; reaberto volta a aceitar', async () => {
+    const { event, ec, reg, post, grid } = await setup();
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000)] });
+    const user = await db.user.findFirstOrThrow({ where: { role: 'ORGANIZER' } });
+    const official = await db.officialResult.create({
+      data: { eventId: event.id, eventCategoryId: ec.id, day: DAY, revision: 1, officializedAt: new Date(), officializedById: user.id, eventCount: 0, snapshot: {} },
+    });
+    const res = await post({ times: [t(a, ES2, 61_000)] });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'RESULT_OFFICIAL', message: 'Este resultado está oficializado. Reabra para corrigir.' });
+    expect(await grid()).toMatchObject({ state: 'OFFICIAL', officialResultId: official.id });
+
+    await db.officialResult.update({ where: { id: official.id }, data: { reopenedAt: new Date(), reopenedById: user.id, reopenReason: 'Recurso aceito' } });
+    expect((await post({ times: [t(a, ES2, 61_000)] })).statusCode).toBe(200);
+  });
+
+  it('PILOT e TIMEKEEPER recebem 403; organizador pode', async () => {
+    const { reg, post, url } = await setup();
+    const a = await reg('Ana', '1');
+    for (const role of ['PILOT', 'TIMEKEEPER'] as const) {
+      const who = await actingAs(app, db, role);
+      expect((await post({ times: [t(a, ES1, 60_000)] }, DAY, who)).statusCode).toBe(403);
+      expect((await who('GET', url())).statusCode).toBe(403);
+    }
+    expect((await post({ times: [t(a, ES1, 60_000)] }, DAY, org)).statusCode).toBe(200);
+  });
+});
+
+describe('GET /events/:id/results', () => {
+  it('inclui o item do enduro: PENDING sem tempo (primeiro dia), READY com tempo, OFFICIAL com oficial', async () => {
+    const { event, ec, reg, post } = await setup();
+    const list = async () => ((await org('GET', `/api/events/${event.id}/results`)).json() as CategoryDaySummaryDto[]).filter((i) => i.eventCategoryId === ec.id);
+    expect(await list()).toMatchObject([{ day: DAY, state: 'PENDING', categoryName: 'Enduro Pro', heatsTotal: 0 }]);
+
+    const a = await reg('Ana', '1');
+    await post({ times: [t(a, ES1, 60_000)] }, DAY2);
+    expect(await list()).toMatchObject([{ day: DAY2, state: 'READY' }]);
+
+    const user = await db.user.findFirstOrThrow({ where: { role: 'ORGANIZER' } });
+    await db.officialResult.create({
+      data: { eventId: event.id, eventCategoryId: ec.id, day: DAY2, revision: 1, officializedAt: new Date(), officializedById: user.id, eventCount: 0, snapshot: {} },
+    });
+    const [item] = await list();
+    expect(item).toMatchObject({ day: DAY2, state: 'OFFICIAL' });
+    expect(item!.current).toMatchObject({ revision: 1, reopenedAt: null });
+  });
+});

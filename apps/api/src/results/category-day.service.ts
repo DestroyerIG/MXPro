@@ -13,6 +13,7 @@ import type {
   UnresolvedGroupDto,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
+import { currentEnduroTimes, enduroDays } from '../enduro/enduro-times.service.ts';
 import { byName, existingEvent } from '../events/event-guard.ts';
 import { heatDayKey, liveDayFromResolved } from '../live/live-day.service.ts';
 import { type LiveLogger, type ResolvedHeat, liveHeatFromResolved, resolveHeat } from '../live/live-heat.service.ts';
@@ -193,7 +194,7 @@ async function officialDrift(db: PrismaClient, cat: CategoryRef, heats: Resolved
 
 /** Uma entrada por (categoria do evento × dia com bateria), em ordem de dia e de nome da categoria. */
 export async function listCategoryDays(db: PrismaClient, eventId: string, log?: LiveLogger): Promise<CategoryDaySummaryDto[]> {
-  await existingEvent(db, eventId);
+  const event = await existingEvent(db, eventId);
   const [heats, revisions] = await Promise.all([
     db.heat.findMany({ where: { eventId }, select: { id: true } }),
     loadRevisions(db, eventId),
@@ -212,11 +213,44 @@ export async function listCategoryDays(db: PrismaClient, eventId: string, log?: 
     }
   }
   const nameOrder = byName<CategoryRef>((c) => c.categoryName);
-  return Promise.all(
-    [...groups.values()]
-      .sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat))
-      .map((g) => summarize(db, g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? [])),
+  const heatItems = await Promise.all(
+    [...groups.values()].map(async (g) => ({ day: g.day, cat: g.cat, summary: await summarize(db, g.cat, g.day, g.heats, revisions.get(`${g.cat.eventCategoryId}|${g.day}`) ?? []) })),
   );
+  const enduroItems = await enduroSummaries(db, event, revisions);
+  return [...heatItems, ...enduroItems].sort((a, b) => a.day.localeCompare(b.day) || nameOrder(a.cat, b.cat)).map((i) => i.summary);
+}
+
+/**
+ * Enduro não tem bateria: o dia vem dos tempos digitados. Um item por dia do evento que tenha tempo
+ * (ou o primeiro dia, se ainda não há nenhum). READY = tem tempo vigente; OFFICIAL = oficial vigente.
+ */
+async function enduroSummaries(
+  db: PrismaClient,
+  event: Awaited<ReturnType<typeof existingEvent>>,
+  revisions: Map<string, OfficialRevisionDto[]>,
+): Promise<{ day: string; cat: CategoryRef; summary: CategoryDaySummaryDto }[]> {
+  const cats = await db.eventCategory.findMany({
+    where: { eventId: event.id, modality: 'ENDURO', raceConfigs: { some: {} } },
+    select: { id: true, category: { select: { id: true, name: true } } },
+  });
+  const eventDays = enduroDays(event);
+  const out: { day: string; cat: CategoryRef; summary: CategoryDaySummaryDto }[] = [];
+  for (const ec of cats) {
+    const cat: CategoryRef = { eventCategoryId: ec.id, categoryId: ec.category.id, categoryName: ec.category.name };
+    const withTimes = new Set((await db.enduroStageTime.findMany({ where: { eventCategoryId: ec.id }, distinct: ['day'], select: { day: true } })).map((r) => r.day));
+    const days = eventDays.filter((d) => withTimes.has(d));
+    for (const day of days.length > 0 ? days : eventDays.slice(0, 1)) {
+      const current = revisions.get(`${ec.id}|${day}`)?.at(-1) ?? null;
+      const hasTimes = (await currentEnduroTimes(db, ec.id, day)).size > 0;
+      const state: CategoryDayState = current && current.reopenedAt === null ? 'OFFICIAL' : hasTimes ? 'READY' : 'PENDING';
+      out.push({
+        day,
+        cat,
+        summary: { ...cat, day, state, heatsFinished: 0, heatsTotal: 0, unresolvedCount: 0, current, lateEventCount: 0, heatsChanged: false },
+      });
+    }
+  }
+  return out;
 }
 
 /** Inscrições que podem receber correção ou vínculo: as já resolvidas na bateria e as demais das categorias dela. */
