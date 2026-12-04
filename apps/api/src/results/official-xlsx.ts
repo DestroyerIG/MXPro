@@ -13,7 +13,7 @@ const STATUS_LABEL: Record<LiveRowStatus, string> = { CLASSIFIED: 'Classificado'
 const MAX_SHEET_NAME = 31;
 
 /** Nome de aba aceito pelo Excel: sem `[]:*?/\`, até 31 caracteres e sem repetir outra aba. */
-function sheetName(raw: string, used: Set<string>): string {
+export function sheetName(raw: string, used: Set<string>): string {
   const base = raw.replace(/[[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_SHEET_NAME).trim() || 'Bateria';
   let name = base;
   for (let n = 2; used.has(name.toLowerCase()); n++) {

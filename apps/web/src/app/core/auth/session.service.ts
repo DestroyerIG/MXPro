@@ -20,7 +20,7 @@ export const HOME_BY_ROLE: Record<Role, string> = {
   ORGANIZER: '/painel',
   SECRETARY: '/painel',
   TIMEKEEPER: '/cronometragem',
-  PILOT: '/minhas-inscricoes', // a área completa do piloto (histórico, campeonato) chega na fase 7
+  PILOT: '/piloto',
 };
 
 /**

@@ -25,7 +25,7 @@ describe('Rotas do app', () => {
     ['ORGANIZER', '/painel', 'app-event-dashboard'],
     ['SECRETARY', '/painel', 'app-event-dashboard'],
     ['TIMEKEEPER', '/cronometragem', 'app-heat-picker'],
-    ['PILOT', '/minhas-inscricoes', 'app-my-registrations'],
+    ['PILOT', '/piloto', 'app-pilot-summary'],
   ])('raiz (/) leva %s para a área dele (%s)', async (role, expected, selector) => {
     await signInAs(role);
     const { url, root } = await open('/');

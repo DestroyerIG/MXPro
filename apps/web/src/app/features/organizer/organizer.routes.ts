@@ -71,7 +71,13 @@ export default [
         loadComponent: () => import('./results/result-review/result-review').then((m) => m.ResultReview),
         title: 'Revisão do resultado | MXPro',
       },
-      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados'].includes(item.path)).map((item) => ({
+      {
+        path: 'campeonato',
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
+        loadComponent: () => import('./championship/championship-page/championship-page').then((m) => m.ChampionshipPage),
+        title: 'Campeonato | MXPro',
+      },
+      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados', 'campeonato'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,
         title: `${item.label} | MXPro`,

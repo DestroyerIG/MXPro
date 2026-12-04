@@ -3,6 +3,8 @@
  * Tipos das respostas da API, rótulos em português e regras puras usadas pela API e pelo front.
  */
 
+import type { ChampionshipTiebreak } from '@mxpro/rules-engine';
+
 /** Modalidades do escopo (docs/arquitetura.md §4.7). */
 export const MODALITIES = ['MOTOCROSS', 'ENDURO', 'ENDURO_REGULARITY', 'CROSS_COUNTRY', 'SUPERCROSS', 'CUSTOM'] as const;
 export type Modality = (typeof MODALITIES)[number];
@@ -38,6 +40,9 @@ export interface ChampionshipDto {
   name: string;
   season: number;
   eventCount: number;
+  /** Quantas etapas de menor pontuação são descartadas no ranking (0 a 20). */
+  discardCount: number;
+  tiebreak: ChampionshipTiebreak;
 }
 
 export interface RegistrationWindowDto {

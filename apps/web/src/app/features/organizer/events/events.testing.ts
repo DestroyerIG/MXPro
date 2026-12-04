@@ -39,7 +39,7 @@ export const DRAFT_STAGE_3 = eventDto({
 });
 
 export const CHAMPIONSHIPS: ChampionshipDto[] = [
-  { id: '019a8f00-0000-7000-8000-000000000001', name: 'Copa Verão de Motocross', season: 2027, eventCount: 2 },
+  { id: '019a8f00-0000-7000-8000-000000000001', name: 'Copa Verão de Motocross', season: 2027, eventCount: 2, discardCount: 0, tiebreak: 'COUNTBACK' },
 ];
 
 /** Espera as promessas pendentes (respostas HTTP já entregues) e a tela se atualizar. */
