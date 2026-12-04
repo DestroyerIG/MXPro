@@ -204,6 +204,10 @@ export class EnduroTimes {
    * (`preventDefault`), passamos pelo `parseTimeInput` e espalhamos nas três caixas. Só dígitos segue o fluxo normal.
    */
   protected onPartPaste(event: ClipboardEvent, row: EnduroGridRowDto, specialKey: string): void {
+    if (this.readonly()) {
+      event.preventDefault(); // grade oficial: readonly bloqueia digitar, mas a colagem tratada por nós precisa do mesmo bloqueio
+      return;
+    }
     const pasted = (event.clipboardData?.getData('text') ?? '').trim();
     if (!/[:.,]/.test(pasted)) return;
     event.preventDefault();

@@ -346,6 +346,17 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       expect([ms.selectionStart, ms.selectionEnd]).toEqual([0, 3]);
     });
 
+    it('em dia oficial, colar um tempo não muda as caixas nem enfileira nada', async () => {
+      const fixture = await setup(grid({ state: 'OFFICIAL', officialResultId: OFFICIAL_ID }));
+      const [min] = boxes('first', 1);
+      expect(paste(min, '4:05.300').defaultPrevented).toBe(true);
+      leave(min);
+      await fixture.whenStable();
+      expect(boxes('first', 1).map((b) => b.value)).toEqual(['4', '10', '000']);
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+    });
+
     it('segundos a partir de 60 dão o erro do formato na célula e não enviam', async () => {
       const fixture = await setup();
       await type(cell('second', 2), '4:60.000', fixture);
