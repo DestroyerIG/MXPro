@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
+import { ENDURO_TEMPLATE, MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
 import type { EventCategoryDto, EventCategoryRulesDto, Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
 import { EVENTS_URL, eventCategoriesUrl, rulesUrl } from '../events-api';
@@ -17,6 +17,15 @@ const XC: EventCategoryDto = {
   id: 'ec-xc', eventId: EVENT_ID, category: { id: 'c-xc', name: 'Cross Country' }, modality: 'CROSS_COUNTRY',
   entryFeeCents: 12000, maxEntries: null, heatCount: 0,
 };
+
+const EN: EventCategoryDto = {
+  id: 'ec-en', eventId: EVENT_ID, category: { id: 'c-en', name: 'Enduro Pro' }, modality: 'ENDURO',
+  entryFeeCents: 20000, maxEntries: null, heatCount: 0,
+};
+
+function enduroDto(patch: Partial<EventCategoryRulesDto> = {}): EventCategoryRulesDto {
+  return rulesDto({ eventCategoryId: EN.id, config: structuredClone(ENDURO_TEMPLATE), ...patch });
+}
 
 function rulesDto(patch: Partial<EventCategoryRulesDto> = {}): EventCategoryRulesDto {
   return {
@@ -40,7 +49,7 @@ describe('CategoryRules (regras da prova da categoria)', () => {
     fixture.detectChanges();
     await settle();
     http.expectOne(`${EVENTS_URL}/${EVENT_ID}`).flush(eventDto());
-    http.expectOne(eventCategoriesUrl(EVENT_ID)).flush({ categories: [MX1, XC] });
+    http.expectOne(eventCategoriesUrl(EVENT_ID)).flush({ categories: [MX1, XC, EN] });
     http.expectOne(rulesUrl(EVENT_ID, category.id)).flush(rules);
     await settle();
     await fixture.whenStable();
@@ -144,5 +153,78 @@ describe('CategoryRules (regras da prova da categoria)', () => {
     await setup(rulesDto({ eventCategoryId: XC.id, supported: false, config: null }), { category: XC });
     expect(el.textContent).toContain('As regras de Cross Country ainda não estão disponíveis');
     expect(el.querySelector('form')).toBeNull();
+  });
+
+  describe('categoria Enduro', () => {
+    const specialNames = () => [...el.querySelectorAll<HTMLInputElement>('ol li input[type=text]')].slice(0, 30).filter((i) => i.getAttribute('aria-label') === null).map((i) => i.value);
+
+    it('mostra as especiais e o desempate; esconde baterias, volta mínima e largada', async () => {
+      await setup(enduroDto(), { category: EN });
+      expect(el.textContent).toContain('Regras da prova - Enduro');
+      expect(specialNames()).toEqual(['ES1', 'ES2', 'ES3']);
+      expect(input('Desempate').value).toBe('BEST_SPECIAL');
+      expect(el.textContent).not.toContain('Nº de baterias');
+      expect(el.textContent).not.toContain('Volta mínima');
+      expect(el.textContent).not.toContain('Largada');
+    });
+
+    it('remover a ES2 e salvar envia a config sem ela, mantendo as keys das outras', async () => {
+      const fixture = await setup(enduroDto(), { category: EN });
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Remover ES2')!.click();
+      fixture.detectChanges();
+      button('Salvar regras')!.click();
+      await settle();
+      const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+      expect(req.request.body.config.modality).toBe('ENDURO');
+      expect(req.request.body.config.specials).toEqual([
+        { key: 'es_tmpl0001', name: 'ES1' },
+        { key: 'es_tmpl0003', name: 'ES3' },
+      ]);
+      req.flush(enduroDto({ saved: true, config: req.request.body.config, current: V1, history: [V1] }));
+    });
+
+    it('adicionar especial gera key nova e o nome ES<n>; subir leva a key junto', async () => {
+      const fixture = await setup(enduroDto(), { category: EN });
+      button('Adicionar especial')!.click();
+      fixture.detectChanges();
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Subir ES4')!.click();
+      fixture.detectChanges();
+      expect(specialNames()).toEqual(['ES1', 'ES2', 'ES4', 'ES3']);
+      button('Salvar regras')!.click();
+      await settle();
+      const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+      const specials = req.request.body.config.specials as { key: string; name: string }[];
+      expect(specials.map((s) => s.name)).toEqual(['ES1', 'ES2', 'ES4', 'ES3']);
+      expect(specials[2]!.key).toMatch(/^es_[a-z0-9]{8}$/);
+      expect(specials[3]!.key).toBe('es_tmpl0003');
+      req.flush(enduroDto());
+    });
+
+    it('nome repetido mostra o erro no campo e não chama a API', async () => {
+      const fixture = await setup(enduroDto(), { category: EN });
+      const names = [...el.querySelectorAll<HTMLInputElement>('ui-form-field input[type=text]')];
+      type(names[1]!, 'es1');
+      fixture.detectChanges();
+      button('Salvar regras')!.click();
+      await settle();
+      await fixture.whenStable();
+      http.expectNone(rulesUrl(EVENT_ID, EN.id));
+      expect(el.textContent).toContain('Já existe uma especial com este nome.');
+    });
+
+    it('congelada: pede o motivo e o envia junto', async () => {
+      const fixture = await setup(enduroDto({ saved: true, frozen: true, current: V1, history: [V1] }), { category: EN });
+      expect(el.textContent).toContain('Já há tempos digitados');
+      button('Salvar regras')!.click();
+      await settle();
+      await fixture.whenStable();
+      http.expectNone(rulesUrl(EVENT_ID, EN.id));
+      expect(el.textContent).toContain('informe o motivo da mudança');
+      type(input('Motivo'), 'Especial renomeada');
+      fixture.detectChanges();
+      button('Salvar regras')!.click();
+      await settle();
+      expect(http.expectOne(rulesUrl(EVENT_ID, EN.id)).request.body.reason).toBe('Especial renomeada');
+    });
   });
 });

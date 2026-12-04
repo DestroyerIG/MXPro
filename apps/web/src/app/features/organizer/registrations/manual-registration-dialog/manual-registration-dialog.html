@@ -1,0 +1,110 @@
+<dialog
+  #dialog
+  aria-labelledby="manual-registration-title"
+  class="m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
+  (close)="onClosed()"
+>
+  <form novalidate class="grid gap-4 p-5" (submit)="onSubmit($event)">
+    <h2 id="manual-registration-title" class="text-lg font-bold">Nova inscrição</h2>
+    <p class="-mt-2 text-sm text-ink-2">Inscrição feita pela equipe, sem Pix: nasce confirmada.</p>
+
+    <!-- 1. Piloto: começa pela busca, para não cadastrar duas vezes quem já existe. -->
+    <fieldset class="grid gap-3 rounded-md border border-line p-3">
+      <legend class="px-1 text-sm font-bold">Piloto</legend>
+      @if (selected(); as pilot) {
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm">
+            <strong>{{ pilot.name }}</strong>
+            @if (pilot.emailMasked) {
+              <span class="text-ink-2"> • {{ pilot.emailMasked }}</span>
+            }
+          </p>
+          <button uiButton type="button" size="sm" variant="secondary" (click)="changePilot()">Trocar piloto</button>
+        </div>
+      } @else if (mode() === 'search') {
+        <ui-form-field label="Buscar piloto cadastrado" [hint]="searchHint() ?? undefined">
+          <input uiControl type="search" autocomplete="off" placeholder="Nome do piloto…" [formField]="manualForm.query" />
+        </ui-form-field>
+        @if (results().length) {
+          <ul class="grid gap-1" aria-label="Pilotos encontrados">
+            @for (p of results(); track p.id) {
+              <li>
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left text-sm hover:bg-zebra"
+                  (click)="choose(p)"
+                >
+                  <span class="font-bold">{{ p.name }}</span>
+                  <span class="text-xs text-ink-2">{{ p.emailMasked ?? 'sem e-mail' }}@if (p.lastRaceNumber) { • último nº {{ p.lastRaceNumber }} }</span>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else if (searchSettled()) {
+          <p class="text-sm text-ink-2">Nenhum piloto encontrado com esse nome.</p>
+        }
+        @if (pilotError(); as message) {
+          <p class="text-xs font-bold text-danger-text">{{ message }}</p>
+        }
+        <div>
+          <button uiButton type="button" size="sm" variant="secondary" (click)="startNewPilot()">Cadastrar piloto novo</button>
+        </div>
+      } @else {
+        <ui-form-field label="Nome completo" required [error]="fieldError('name')">
+          <input uiControl type="text" autocomplete="off" [formField]="manualForm.name" />
+        </ui-form-field>
+        <ui-form-field label="E-mail" hint="Opcional. Sem e-mail, o piloto não recebe avisos." [error]="fieldError('email')">
+          <input uiControl type="email" autocomplete="off" [formField]="manualForm.email" />
+        </ui-form-field>
+        @if (emailTakenPilotId()) {
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border-2 border-danger px-3 py-2">
+            <p class="text-sm font-bold text-danger-text">Já existe um piloto com este e-mail.</p>
+            <button uiButton type="button" size="sm" (click)="useExistingPilot()">Usar este piloto</button>
+          </div>
+        }
+        <div>
+          <button uiButton type="button" size="sm" variant="secondary" (click)="backToSearch()">Buscar piloto cadastrado</button>
+        </div>
+      }
+    </fieldset>
+
+    <!-- 2. Inscrição. -->
+    <div class="grid gap-4 sm:grid-cols-2">
+      <ui-form-field label="Categoria" required [error]="fieldError('categoryId')">
+        <select uiControl [formField]="manualForm.categoryId">
+          <option value="">Escolha…</option>
+          @for (c of categories.value()?.categories ?? []; track c.id) {
+            <option [value]="c.id">{{ c.category.name }}</option>
+          }
+        </select>
+      </ui-form-field>
+      <ui-form-field label="Nº de largada" required [error]="fieldError('raceNumber')">
+        <input uiControl type="text" inputmode="numeric" [formField]="manualForm.raceNumber" />
+      </ui-form-field>
+      <ui-form-field label="Moto" required [error]="fieldError('bike')">
+        <input uiControl type="text" placeholder="Ex.: Honda CRF 250F" [formField]="manualForm.bike" />
+      </ui-form-field>
+      <ui-form-field label="Equipe" hint="Opcional." [error]="fieldError('team')">
+        <input uiControl type="text" [formField]="manualForm.team" />
+      </ui-form-field>
+    </div>
+
+    <div>
+      <label class="flex items-start gap-3 text-sm">
+        <input type="checkbox" class="mt-0.5 size-5 shrink-0 accent-brand" [formField]="manualForm.paperConsent" />
+        <span>Termo de responsabilidade e política de privacidade assinados em papel</span>
+      </label>
+      @if (fieldError('paperConsent'); as message) {
+        <p class="mt-1 text-xs font-bold text-danger-text">{{ message }}</p>
+      }
+    </div>
+
+    @if (error(); as message) {
+      <p role="alert" class="text-sm font-bold text-danger-text">{{ message }}</p>
+    }
+    <div class="flex flex-wrap justify-end gap-2">
+      <button uiButton type="button" variant="secondary" (click)="close()">Cancelar</button>
+      <button uiButton type="submit" [disabled]="busy()">Confirmar inscrição</button>
+    </div>
+  </form>
+</dialog>

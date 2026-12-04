@@ -2,7 +2,19 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormField as SignalFormField, applyEach, disabled, form, submit, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
-import { MOTOCROSS_TEMPLATE, type MotocrossConfigV1, type RaceConfig, START_LABELS, START_TYPES, TIEBREAKS, TIEBREAK_LABELS } from '@mxpro/rules-engine';
+import {
+  ENDURO_TEMPLATE,
+  ENDURO_TIEBREAKS,
+  ENDURO_TIEBREAK_LABELS,
+  type EnduroConfigV1,
+  MOTOCROSS_TEMPLATE,
+  type MotocrossConfigV1,
+  type RaceConfig,
+  START_LABELS,
+  START_TYPES,
+  TIEBREAKS,
+  TIEBREAK_LABELS,
+} from '@mxpro/rules-engine';
 import {
   type EventCategoryDto,
   type EventCategoryRulesDto,
@@ -23,6 +35,16 @@ import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { EVENTS_URL, EventsApi, eventCategoriesUrl, rulesUrl } from '../events-api';
 import {
+  type EnduroFormModel,
+  MAX_SPECIALS,
+  specialErrorIndex,
+  toEnduroConfig,
+  toEnduroFormModel,
+  withMovedSpecial,
+  withNewSpecial,
+  withoutSpecial,
+} from './enduro-form-model';
+import {
   type RulesFormModel,
   SERVER_FIELD_MAP,
   parseCount,
@@ -39,10 +61,11 @@ const MODEL_CARDS: { modality: Modality; label: string }[] = MODALITIES.map((mod
   modality,
   label: { ENDURO_REGULARITY: 'Enduro Regul.', SUPERCROSS: 'Supercross' }[modality as string] ?? MODALITY_LABELS[modality],
 }));
-/** Este formulário edita só Motocross; a tela do Enduro entra em outra etapa. Outra modalidade cai no modelo. */
+/** Cada modalidade tem o seu formulário; a configuração de outra modalidade nunca entra nele (cai no modelo pronto). */
 const motocrossOrTemplate = (config: RaceConfig | null | undefined): MotocrossConfigV1 => (config?.modality === 'MOTOCROSS' ? config : MOTOCROSS_TEMPLATE);
+const enduroOrTemplate = (config: RaceConfig | null | undefined): EnduroConfigV1 => (config?.modality === 'ENDURO' ? config : ENDURO_TEMPLATE);
 
-const SUPPORTED: ReadonlySet<Modality> = new Set(['MOTOCROSS']);
+const SUPPORTED: ReadonlySet<Modality> = new Set(['MOTOCROSS', 'ENDURO']);
 
 const FINISH_OPTIONS = [
   { id: 'TIME_PLUS_LAPS', label: 'Tempo + voltas' },
@@ -102,10 +125,15 @@ export class CategoryRules {
   protected readonly frozen = computed(() => this.rules.value()?.frozen ?? false);
   protected readonly readOnly = computed(() => !this.canEdit() || this.locked() || !this.rules.value()?.supported);
 
+  /** Enduro ou Motocross: decide qual formulário a tela mostra. */
+  protected readonly isEnduro = computed(() => this.category()?.modality === 'ENDURO');
+  protected readonly maxSpecials = MAX_SPECIALS;
+
   protected readonly modelCards = MODEL_CARDS.map((c) => ({ ...c, ready: SUPPORTED.has(c.modality) }));
   protected readonly startOptions = START_TYPES.map((id) => ({ id, label: START_LABELS[id] }));
   protected readonly finishOptions = FINISH_OPTIONS;
   protected readonly tiebreakOptions = TIEBREAKS.map((id) => ({ id, label: TIEBREAK_LABELS[id] }));
+  protected readonly enduroTiebreakOptions = ENDURO_TIEBREAKS.map((id) => ({ id, label: ENDURO_TIEBREAK_LABELS[id] }));
 
   /**
    * O formulário parte da configuração em vigor. `linkedSignal`: é um signal GRAVÁVEL (o
@@ -172,6 +200,128 @@ export class CategoryRules {
       return text.length > 500 ? fail('Use no máximo 500 caracteres.') : undefined;
     });
   });
+
+  // ─── Enduro: especiais + pontos + desempate ───
+  /** Mesmo padrão do motocross: um `linkedSignal` que se refaz quando a categoria ou a versão salva muda. */
+  protected readonly enduroModel = linkedSignal<EnduroFormModel>(() => toEnduroFormModel(enduroOrTemplate(this.rules.value()?.config)));
+
+  protected readonly enduroForm = form(this.enduroModel, (p) => {
+    disabled(p, { when: () => this.readOnly() });
+    // applyEach: a mesma regra para cada especial da lista (e, mais abaixo, para cada posição de pontos).
+    applyEach(p.specials, (special) => {
+      validate(special.name, ({ value }) => {
+        const name = value().trim();
+        if (!name) return fail('Informe o nome da especial.');
+        if (name.length > 20) return fail('Use no máximo 20 caracteres no nome.');
+        const same = this.enduroModel().specials.filter((s) => s.name.trim().toLowerCase() === name.toLowerCase()).length;
+        return same > 1 ? fail('Já existe uma especial com este nome.') : undefined;
+      });
+    });
+    applyEach(p.points, (position) => {
+      validate(position, ({ value }) => {
+        const n = parseCount(value());
+        return n === null || n > 1000 ? fail('Use de 0 a 1000.') : undefined;
+      });
+    });
+    validate(p.points, ({ value }) => {
+      const pts = value().map(parseCount);
+      if (pts.some((n) => n === null)) return undefined;
+      return pts.every((n, i) => i === 0 || n! <= pts[i - 1]!)
+        ? undefined
+        : fail('Cada posição deve valer o mesmo ou menos que a anterior.');
+    });
+    validate(p.reason, ({ value }) => {
+      const text = value().trim();
+      if (this.frozen() && text.length < 5) return fail('Já há tempos digitados: informe o motivo da mudança (ao menos 5 caracteres).');
+      return text.length > 500 ? fail('Use no máximo 500 caracteres.') : undefined;
+    });
+  });
+  protected readonly enduroPointsRows = computed(() => Math.ceil(this.enduroModel().points.length / 2));
+  /** Erros da API por especial (índice) e geral (lista, pontos, desempate, motivo). */
+  private readonly enduroServerErrors = signal<{ special: Record<number, string>; other: Partial<Record<'specials' | 'points' | 'tiebreak' | 'reason', string>> }>({ special: {}, other: {} });
+  private readonly enduroRejected = signal<string | null>(null);
+  private readonly enduroUnchanged = computed(() => this.enduroRejected() === JSON.stringify(this.enduroModel()));
+
+  protected specialError(index: number): string | null {
+    const server = this.enduroUnchanged() ? this.enduroServerErrors().special[index] : undefined;
+    const state = this.enduroForm.specials[index]?.name();
+    if (!state?.touched()) return server ?? null;
+    return state.errors()[0]?.message ?? server ?? null;
+  }
+
+  protected enduroFieldError(name: 'specials' | 'points' | 'tiebreak' | 'reason'): string | null {
+    const server = this.enduroUnchanged() ? this.enduroServerErrors().other[name] : undefined;
+    if (name === 'specials') return server ?? null;
+    const state = this.enduroForm[name]();
+    if (!state.touched()) return server ?? null;
+    return state.errors()[0]?.message ?? server ?? null;
+  }
+
+  protected enduroPointError(index: number): string | null {
+    const state = this.enduroForm.points[index]?.();
+    return state?.touched() ? (state.errors()[0]?.message ?? null) : null;
+  }
+
+  protected addSpecial(): void {
+    this.enduroModel.update((m) => withNewSpecial(m));
+  }
+  protected removeSpecial(index: number): void {
+    this.enduroModel.update((m) => withoutSpecial(m, index));
+  }
+  protected moveSpecial(index: number, delta: -1 | 1): void {
+    this.enduroModel.update((m) => withMovedSpecial(m, index, delta));
+  }
+  protected addEnduroPosition(): void {
+    this.enduroModel.update((m) => {
+      const last = parseCount(m.points.at(-1) ?? '') ?? 1;
+      return { ...m, points: [...m.points, String(Math.max(0, last - 1))] };
+    });
+  }
+  protected removeLastEnduroPosition(): void {
+    this.enduroModel.update((m) => (m.points.length > 1 ? { ...m, points: m.points.slice(0, -1) } : m));
+  }
+  protected restoreEnduroTemplate(): void {
+    this.enduroModel.update((m) => ({ ...toEnduroFormModel(ENDURO_TEMPLATE), reason: m.reason }));
+    this.toasts.show('Valores do modelo pronto aplicados. Salve para usar.', { tone: 'info' });
+  }
+
+  protected onSubmitEnduro(event: Event): void {
+    event.preventDefault();
+    this.error.set(null);
+    void submit(this.enduroForm, async () => {
+      const config = toEnduroConfig(this.enduroModel());
+      if (!config) return undefined;
+      const reason = this.enduroModel().reason.trim();
+      const name = this.category()?.category.name ?? 'categoria';
+      this.busy.set(true);
+      try {
+        const saved = await this.api.saveRules(this.id(), this.eventCategoryId(), reason ? { config, reason } : { config });
+        this.rules.set(saved);
+        this.enduroForm().reset();
+        this.enduroServerErrors.set({ special: {}, other: {} });
+        this.toasts.show(
+          this.frozen() ? `${name}: versão ${saved.current?.version} das regras salva.` : `${name}: regras salvas.`,
+          { tone: 'ok' },
+        );
+      } catch (err) {
+        const problem = toApiProblem(err);
+        const errors: { special: Record<number, string>; other: Partial<Record<'specials' | 'points' | 'tiebreak' | 'reason', string>> } = { special: {}, other: {} };
+        for (const [path, message] of Object.entries(problem.fields)) {
+          const index = specialErrorIndex(path);
+          if (index !== null) errors.special[index] ??= message;
+          else if (path === 'specials' || path.startsWith('specials.')) errors.other.specials ??= message;
+          else if (path.startsWith('points')) errors.other.points ??= message;
+          else if (path === 'tiebreak' || path === 'reason') errors.other[path] ??= message;
+        }
+        this.enduroServerErrors.set(errors);
+        this.enduroRejected.set(JSON.stringify(this.enduroModel()));
+        this.error.set(problem.message);
+      } finally {
+        this.busy.set(false);
+      }
+      return undefined;
+    });
+  }
 
   /** Tabela de pontos em duas colunas (1º–10º | 11º–20º): a lista desce coluna a coluna. */
   protected readonly pointsRows = computed(() => Math.ceil(this.model().points.length / 2));

@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type { EventDto, Role, StaffRegistrationDto } from '@mxpro/shared';
+import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
 import { EVENTS_URL } from '../events/events-api';
 import { eventDto, settle } from '../events/events.testing';
@@ -90,6 +91,26 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
     expect(rows[3]!.slice(4, 6)).toEqual(['Pendente', 'Pendente']);
     expect(el.textContent).toContain('3 inscritos • 2 pagos • 1 vistoria aprovada');
     expect(el.textContent).toContain('1 piloto pagou depois do prazo da reserva');
+  });
+
+  it('inscrição manual aparece como "Manual" e conta como paga no rodapé', async () => {
+    await setup({ rows: [row({ raceNumber: '31', pilot: { id: '9', name: 'Bruno Lima', email: 'b@mxpro.test' }, source: 'MANUAL' })] });
+    expect(bodyRows()[0]![4]).toBe('Manual');
+    expect(el.textContent).toContain('1 inscrito • 1 pago');
+  });
+
+  it('botão "Nova inscrição" abre o diálogo e, ao criar, avisa e recarrega a lista', async () => {
+    const fixture = await setup();
+    button('Nova inscrição')!.click();
+    await settle();
+    expect(el.querySelector<HTMLDialogElement>('dialog[aria-labelledby=manual-registration-title]')!.open).toBe(true);
+    http.expectOne((r) => r.url.endsWith('/categories')).flush({ categories: [] });
+    fixture.debugElement.query((d) => d.name === 'app-manual-registration-dialog').componentInstance.created.emit(ROWS[0]);
+    await settle();
+    http.expectOne(URL).flush({ registrations: ROWS });
+    await settle();
+    await fixture.whenStable();
+    expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Inscrição confirmada.');
   });
 
   it('atalhos, categoria e busca filtram a lista', async () => {

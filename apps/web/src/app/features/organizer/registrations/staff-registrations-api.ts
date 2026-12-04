@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { ChangeRaceNumberRequest, InspectionStatus, StaffRegistrationDto } from '@mxpro/shared';
+import type { ChangeRaceNumberRequest, CreateManualRegistrationRequest, InspectionStatus, StaffRegistrationDto } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 import { EVENTS_URL } from '../events/events-api';
 
+/** Busca de pilotos já cadastrados (só equipe; o e-mail volta mascarado). */
+export const PILOTS_URL = '/api/pilots';
 export const eventRegistrationsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/registrations`;
 
 /** Alterações da lista de inscritos (a leitura fica num `httpResource` na tela). */
@@ -16,5 +18,9 @@ export class StaffRegistrationsApi {
   }
   changeRaceNumber(eventId: string, id: string, body: ChangeRaceNumberRequest): Promise<StaffRegistrationDto> {
     return firstValueFrom(this.http.patch<StaffRegistrationDto>(`${eventRegistrationsUrl(eventId)}/${id}/race-number`, body));
+  }
+  /** Inscrição feita pela equipe, sem Pix: nasce confirmada. */
+  createManual(eventId: string, body: CreateManualRegistrationRequest): Promise<StaffRegistrationDto> {
+    return firstValueFrom(this.http.post<StaffRegistrationDto>(`${eventRegistrationsUrl(eventId)}/manual`, body));
   }
 }
