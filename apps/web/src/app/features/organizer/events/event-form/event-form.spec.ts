@@ -3,9 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import type { EventDto, Role } from '@mxpro/shared';
+import type { EventDeletionSummaryDto, EventDto, Role } from '@mxpro/shared';
 import { routes } from '../../../../app.routes';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
+import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { CHAMPIONSHIPS_URL, EVENTS_URL } from '../events-api';
 import { CHAMPIONSHIPS, DRAFT_STAGE_3, eventDto, settle } from '../events.testing';
 
@@ -202,15 +203,118 @@ describe('EventForm (/painel/eventos/novo e /painel/eventos/:id)', () => {
       expect(root.textContent).toContain('Evento cancelado: os dados ficam guardados');
     });
 
-    it('"Excluir rascunho" só aparece em rascunho vazio', async () => {
-      // Só os botões da barra de ações (o diálogo fechado também tem um "Excluir rascunho").
+    it('"Excluir evento" aparece em qualquer status; "Cancelar evento" some quando congelado', async () => {
+      // Só os botões da barra de ações (o diálogo fechado também tem botões).
       const actions = (root: HTMLElement) =>
         Array.from(root.querySelectorAll('[role="group"] button')).map((b) => b.textContent?.trim());
       const draft = await open(`/painel/eventos/${DRAFT_STAGE_3.id}`, { event: DRAFT_STAGE_3 });
-      expect(actions(draft.root)).toEqual(['Publicar evento', 'Cancelar evento', 'Excluir rascunho']);
+      expect(actions(draft.root)).toEqual(['Publicar evento', 'Cancelar evento', 'Excluir evento']);
       TestBed.resetTestingModule();
       const published = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
-      expect(actions(published.root)).toEqual(['Encerrar inscrições agora', 'Cancelar evento']);
+      expect(actions(published.root)).toEqual(['Encerrar inscrições agora', 'Cancelar evento', 'Excluir evento']);
+      TestBed.resetTestingModule();
+      const finished = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto({ status: 'FINISHED' }) });
+      expect(actions(finished.root)).toEqual(['Excluir evento']);
+    });
+
+    describe('excluir evento', () => {
+      const SUMMARY: EventDeletionSummaryDto = {
+        eventName: eventDto().name,
+        categories: 6,
+        heats: 6,
+        registrations: 128,
+        payments: 112,
+        paidPayments: 109,
+        pendingPayments: 3,
+        timingEvents: 1540,
+        enduroTimes: 0,
+        officialResults: 4,
+        championshipName: 'Copa Verão de Motocross',
+      };
+      const DELETE_URL = `${EVENTS_URL}/${eventDto().id}`;
+
+      /** Abre a tela, clica em "Excluir evento" e entrega a prévia. */
+      async function openDialog(summary = SUMMARY) {
+        const page = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
+        // O botão da barra de ações (o diálogo também tem um "Excluir evento", o de confirmar).
+        page.root.querySelector<HTMLButtonElement>('[role="group"] button:last-child')!.click();
+        await page.stable();
+        http.expectOne({ method: 'GET', url: `${DELETE_URL}/deletion-summary` }).flush(summary);
+        await page.stable();
+        const dialog = page.root.querySelector('app-delete-event-dialog dialog') as HTMLDialogElement;
+        const confirm = () =>
+          Array.from(dialog.querySelectorAll('button')).find((b) => b.getAttribute('type') === 'submit') as HTMLButtonElement;
+        const typeName = async (value: string) => {
+          const input = dialog.querySelector<HTMLInputElement>('input[type="text"]')!;
+          input.value = value;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await page.stable();
+        };
+        return { ...page, dialog, confirm, typeName };
+      }
+
+      it('mostra o resumo, os avisos e só habilita o botão quando o nome bate', async () => {
+        const { dialog, confirm, typeName } = await openDialog();
+        const text = dialog.textContent!.replace(/\s+/g, ' ');
+        expect(text).toContain('Isto apaga o evento Copa Verão de Motocross - Etapa 2 e tudo o que ele tem. Não dá para desfazer.');
+        expect(Array.from(dialog.querySelectorAll('li')).map((li) => li.textContent?.trim())).toEqual([
+          '6 categorias',
+          '6 baterias',
+          '128 inscrições',
+          '112 pagamentos Pix (3 pendentes)',
+          '1.540 tempos de cronometragem',
+          '4 resultados oficiais',
+        ]);
+        expect(text).toContain('Pagamentos já recebidos não são estornados automaticamente');
+        expect(text).toContain('O ranking do campeonato Copa Verão de Motocross vai mudar.');
+        expect(confirm().disabled).toBe(true);
+        await typeName('copa verão de motocross - etapa 2'); // maiúsculas importam
+        expect(confirm().disabled).toBe(true);
+        await typeName('  Copa Verão de Motocross - Etapa 2 '); // espaços nas pontas são ignorados
+        expect(confirm().disabled).toBe(false);
+      });
+
+      it('sem pagamentos nem resultados, não mostra os avisos', async () => {
+        const { dialog } = await openDialog({ ...SUMMARY, payments: 0, paidPayments: 0, pendingPayments: 0, officialResults: 0, championshipName: null });
+        const text = dialog.textContent!;
+        expect(text).not.toContain('estornados');
+        expect(text).not.toContain('ranking');
+      });
+
+      it('confirmar envia o nome no corpo do DELETE, avisa e volta para a lista', async () => {
+        const { dialog, confirm, typeName, stable } = await openDialog();
+        await typeName(SUMMARY.eventName);
+        confirm().click();
+        await stable();
+        const req = http.expectOne({ method: 'DELETE', url: DELETE_URL });
+        expect(req.request.body).toEqual({ confirmName: SUMMARY.eventName });
+        req.flush(null, { status: 204, statusText: 'No Content' });
+        await settle();
+        // A lista de eventos abre e faz a própria busca.
+        await vi.waitFor(() => {
+          TestBed.tick();
+          http.expectOne(EVENTS_URL).flush({ events: [] });
+        });
+        await stable();
+        expect(TestBed.inject(Router).url).toBe('/painel/eventos');
+        expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Evento excluído.');
+        expect(dialog.open).toBe(false);
+      });
+
+      it('erro da API aparece no diálogo, que continua aberto', async () => {
+        const { dialog, confirm, typeName, stable, root } = await openDialog();
+        await typeName(SUMMARY.eventName);
+        confirm().click();
+        await stable();
+        http
+          .expectOne({ method: 'DELETE', url: DELETE_URL })
+          .flush({ code: 'EVENT_NAME_MISMATCH', message: 'Digite o nome do evento exatamente como aparece para confirmar.' }, { status: 400, statusText: 'Bad Request' });
+        await stable();
+        expect(dialog.open).toBe(true);
+        expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Digite o nome do evento exatamente');
+        expect(root.textContent).toContain('Evento'); // continua na tela do evento
+        expect(TestBed.inject(Router).url).not.toBe('/painel/eventos');
+      });
     });
   });
 
@@ -262,6 +366,7 @@ describe('EventForm (/painel/eventos/novo e /painel/eventos/:id)', () => {
       expect(control('UF').disabled).toBe(true); // <select>: readonly não bastaria
       expect(button('Salvar alterações')).toBeUndefined();
       expect(root.querySelector('[role="group"]')).toBeNull();
+      expect(button('Excluir evento')).toBeUndefined(); // secretaria não vê o botão de exclusão
     });
 
     it('evento cancelado fica congelado mesmo para o organizador', async () => {

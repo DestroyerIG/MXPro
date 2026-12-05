@@ -24,6 +24,7 @@ import { Control, FormField } from '../../../../shared/ui/form-field/form-field'
 import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
+import { DeleteEventDialog } from './delete-event-dialog';
 import { EventCategories } from '../event-categories/event-categories';
 import { EventHeats } from '../event-heats/event-heats';
 import { EventSponsors } from '../event-sponsors/event-sponsors';
@@ -49,7 +50,7 @@ type EventTab = (typeof TABS)[number];
  */
 @Component({
   selector: 'app-event-form',
-  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, Tabs, EventCategories, EventHeats, EventSponsors],
+  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, DeleteEventDialog, Tabs, EventCategories, EventHeats, EventSponsors],
   templateUrl: './event-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -186,11 +187,6 @@ export class EventForm {
     const e = this.event.value();
     return e ? formatDateRange(e.startDate, e.endDate) : '';
   });
-  /** Excluir de vez só rascunho vazio; os demais são cancelados (regra da API). */
-  protected readonly deletable = computed(() => {
-    const e = this.event.value();
-    return !!e && e.status === 'DRAFT' && e.categoryCount === 0 && e.heatCount === 0;
-  });
   protected readonly cancelReason = signal('');
 
   /** Erro a mostrar num campo: o da API (se houver) ou o da validação local depois de tocado. */
@@ -260,14 +256,10 @@ export class EventForm {
   protected cancelEvent(): Promise<void> {
     return this.act((id) => this.api.cancel(id, this.cancelReason().trim()), 'Evento cancelado.');
   }
-  protected async deleteEvent(): Promise<void> {
-    const id = this.id();
-    if (!id) return;
-    await this.run('action', async () => {
-      await this.api.remove(id);
-      this.toasts.show('Evento excluído.', { tone: 'ok' });
-      await this.router.navigateByUrl('/painel/eventos');
-    });
+  /** O diálogo já apagou pela API: avisa e volta para a lista (o toast vive no app, sobrevive à navegação). */
+  protected async onDeleted(): Promise<void> {
+    this.toasts.show('Evento excluído.', { tone: 'ok' });
+    await this.router.navigateByUrl('/painel/eventos');
   }
 
   /** Ação do ciclo de vida: chama a API e mostra o evento atualizado. */
