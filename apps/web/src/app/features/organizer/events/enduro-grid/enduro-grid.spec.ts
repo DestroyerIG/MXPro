@@ -176,6 +176,44 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não há inscritos confirmados');
   });
 
+  it('trocar de dia mantém as abas na tela enquanto carrega e se o GET falhar', async () => {
+    const DAY2 = '2027-03-14';
+    const fixture = await setup(grid({ days: [DAY, DAY2] }));
+    const tabs = () => el.querySelectorAll('[role="tab"]').length;
+    expect(tabs()).toBe(2);
+    fixture.componentRef.setInput('day', DAY2);
+    fixture.detectChanges();
+    await settle();
+    const pending = http.expectOne(enduroStartGridUrl(EVENT, CATEGORY, DAY2));
+    // Sem whenStable aqui: com a requisição pendente o app nunca fica "estável".
+    fixture.detectChanges();
+    expect(tabs()).toBe(2);
+    pending.flush({ code: 'X', message: 'Falhou' }, { status: 500, statusText: 'Server Error' });
+    await settle();
+    await fixture.whenStable();
+    expect(tabs()).toBe(2);
+    expect(el.textContent).toContain('Não foi possível carregar o grid');
+  });
+
+  it('resposta de gerar de um dia antigo não é aplicada ao dia atual', async () => {
+    const DAY2 = '2027-03-14';
+    const fixture = await setup(grid({ days: [DAY, DAY2] }));
+    button('Gerar grid')!.click();
+    await settle();
+    const post = http.expectOne(URL);
+    fixture.componentRef.setInput('day', DAY2);
+    fixture.detectChanges();
+    await settle();
+    const get2 = http.expectOne(enduroStartGridUrl(EVENT, CATEGORY, DAY2));
+    post.flush(GENERATED);
+    await settle();
+    get2.flush(grid({ day: DAY2, days: [DAY, DAY2] }));
+    await settle();
+    await fixture.whenStable();
+    expect(rows()).toEqual([]);
+    expect(el.textContent).toContain('Grid pendente');
+  });
+
   it('Baixar PDF pede o arquivo da rota .pdf', async () => {
     const fixture = await setup(GENERATED);
     button('Baixar PDF')!.click();

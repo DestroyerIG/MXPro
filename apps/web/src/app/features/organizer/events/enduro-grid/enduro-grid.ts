@@ -100,8 +100,17 @@ export class EnduroGrid {
   protected readonly methods = ENDURO_GRID_METHODS.map((id) => ({ id, label: ENDURO_GRID_METHOD_LABELS[id] }));
   protected readonly intervalSuggestions = [30, 60, 120];
 
+  /**
+   * Dias do evento. linkedSignal com `previous`: quando o novo dia ainda carrega (sem valor), mantém os
+   * dias já conhecidos. Assim as abas não são desmontadas na troca (o foco do teclado fica nelas) e
+   * continuam na tela se o GET do novo dia falhar, permitindo voltar ao dia anterior.
+   */
+  private readonly knownDays = linkedSignal<string[] | undefined, string[]>({
+    source: () => (this.grid.hasValue() ? this.grid.value().days : undefined),
+    computation: (days, previous) => days ?? previous?.value ?? [],
+  });
   protected readonly dayTabs = computed<TabItem[]>(() => {
-    const days = this.grid.hasValue() ? this.grid.value().days : [];
+    const days = this.knownDays();
     return days.length > 1 ? days.map((d) => ({ id: d, label: formatCalendarDay(d) })) : [];
   });
 
@@ -160,13 +169,16 @@ export class EnduroGrid {
     this.busy.set(true);
     this.error.set(null);
     const m = this.model();
+    const day = this.day();
     try {
-      const grid = await this.api.generateEnduroGrid(this.id(), this.eventCategoryId(), this.day(), {
+      const grid = await this.api.generateEnduroGrid(this.id(), this.eventCategoryId(), day, {
         method: m.method,
         firstStart: m.firstStart,
         intervalSeconds: Number(m.intervalSeconds),
         ridersPerSlot: Number(m.ridersPerSlot),
       });
+      // O usuário pode ter trocado de dia enquanto o POST estava no ar: essa resposta é do dia antigo.
+      if (this.day() !== day) return;
       this.grid.set(grid);
       this.toasts.show(`Grid gerado com ${plural(grid.positions.length, 'piloto', 'pilotos')}.`, { tone: 'ok' });
     } catch (err) {

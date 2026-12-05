@@ -2,6 +2,12 @@
   Voltar para as categorias do evento
 </a>
 
+@if (dayTabs().length) {
+  <div class="mt-4">
+    <ui-tabs label="Dias da prova" [tabs]="dayTabs()" [selected]="day()" (selectedChange)="selectDay($event)" />
+  </div>
+}
+
 @if (view(); as g) {
   <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0">
@@ -16,12 +22,6 @@
       <ui-status-badge tone="ok">Pronto</ui-status-badge>
     }
   </header>
-
-  @if (dayTabs().length) {
-    <div class="mt-4">
-      <ui-tabs label="Dias da prova" [tabs]="dayTabs()" [selected]="day()" (selectedChange)="selectDay($event)" />
-    </div>
-  }
 
   <section class="mt-4 rounded-lg border border-line bg-surface p-4" aria-label="Geração do grid">
     @if (g.canGenerate) {
