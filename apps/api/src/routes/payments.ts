@@ -54,7 +54,13 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
         query: (request.query ?? {}) as Record<string, unknown>,
         body: request.body,
       });
-      request.log.info({ result, requestId: request.headers['x-request-id'] }, 'webhook do Mercado Pago');
+      const requestId = request.headers['x-request-id'];
+      if (result === 'unknown-payment') {
+        // 200 mesmo assim: o Mercado Pago pararia de reenviar só depois de muitas tentativas.
+        request.log.warn({ result, requestId }, 'webhook do Mercado Pago para pagamento inexistente (outra venda ou evento excluído)');
+      } else {
+        request.log.info({ result, requestId }, 'webhook do Mercado Pago');
+      }
       return { ok: true };
     },
   );

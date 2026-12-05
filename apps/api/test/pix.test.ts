@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hmac, manifest } from '../src/payments/mercadopago/webhook-signature.ts';
+import { deleteEventCompletely } from '../src/events/event-deletion.service.ts';
 import { applyOrder, createPixCharge, refreshPaymentIfStale, syncPayment } from '../src/payments/pix.service.ts';
 import { pixDeps } from '../src/routes/payments.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
@@ -150,6 +151,35 @@ describe('webhook', () => {
     expect((await webhook('ORD-DE-OUTRA-VENDA')).statusCode).toBe(200);
     expect((await webhook('123', { type: 'payment' })).statusCode).toBe(200);
     expect(mp.api.getOrder).not.toHaveBeenCalled();
+  });
+
+  it('aviso de um pagamento de evento excluído: 200, ignorado (ADR 0011)', async () => {
+    const { event, registration } = await setup();
+    await createPixCharge(deps(), registration.id);
+    const orderId = [...mp.orders.keys()][0]!;
+    const as = await actingAs(app, db, 'ORGANIZER');
+    expect((await as('DELETE', `/api/events/${event.id}`, { confirmName: event.name })).statusCode).toBe(204);
+    mp.set(orderId, 'processed', 'accredited');
+    expect((await webhook(orderId)).statusCode).toBe(200);
+    expect(mp.api.getOrder).not.toHaveBeenCalled();
+    expect(await db.paymentWebhookEvent.count({ where: { processedAt: { not: null } } })).toBe(1);
+  });
+
+  it('evento excluído ENQUANTO o aviso era processado: 200, nada aplicado', async () => {
+    const { event, registration } = await setup();
+    await createPixCharge(deps(), registration.id);
+    const orderId = [...mp.orders.keys()][0]!;
+    mp.set(orderId, 'processed', 'accredited');
+    const organizer = await db.user.findFirstOrThrow({ where: { role: 'ORGANIZER' } });
+    // O Mercado Pago responde depois que o organizador já excluiu o evento.
+    const original = mp.api.getOrder.getMockImplementation()!;
+    mp.api.getOrder.mockImplementationOnce(async (token, id) => {
+      await deleteEventCompletely(db, event.id, { confirmName: event.name }, organizer.id);
+      return original(token, id);
+    });
+    expect((await webhook(orderId)).statusCode).toBe(200);
+    expect(await db.payment.count()).toBe(0);
+    expect(await db.paymentWebhookEvent.count({ where: { processedAt: { not: null } } })).toBe(1);
   });
 
   it('valor pago menor que o da inscrição: não confirma', async () => {
