@@ -146,8 +146,8 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
   });
 
   it('bloqueado: mostra o motivo no lugar do formulário', async () => {
-    await setup({ ...GENERATED, canGenerate: false, lockedReason: 'Já há tempos digitados neste dia; o grid não pode mais ser gerado de novo.' });
-    expect(el.textContent).toContain('Já há tempos digitados neste dia');
+    await setup({ ...GENERATED, canGenerate: false, lockedReason: 'Já há passagens de CH lançadas neste dia; o grid não pode mais ser gerado de novo.' });
+    expect(el.textContent).toContain('Já há passagens de CH lançadas neste dia');
     // O "Gerar de novo" do diálogo de confirmação existe sempre; o do formulário não.
     expect(el.querySelector('form[novalidate]')).toBeNull();
     expect(button('Baixar PDF')).toBeDefined();

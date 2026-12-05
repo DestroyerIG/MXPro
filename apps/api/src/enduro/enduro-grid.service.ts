@@ -5,6 +5,7 @@ import {
   type EnduroGridMethod,
   type EnduroStartGridDto,
   type EnduroStartMissingDto,
+  CONTROL_KEY_PREFIX,
   type SessionUser,
   generateEnduroGridSchema,
 } from '@mxpro/shared';
@@ -24,7 +25,7 @@ import { utcMsToZonedHHmm, zonedToUtcMs } from './zoned-time.ts';
 type Db = PrismaClient | Prisma.TransactionClient;
 type EventRow = Awaited<ReturnType<typeof existingEvent>>;
 
-const LOCKED_TIMES = 'Já há tempos digitados neste dia; o grid não pode mais ser gerado de novo.';
+const LOCKED_CONTROLS = 'Já há passagens de CH lançadas neste dia; o grid não pode mais ser gerado de novo.';
 const LOCKED_OFFICIAL = 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.';
 const LOCKED_EVENT = 'Evento encerrado ou cancelado não pode ser alterado.';
 
@@ -56,10 +57,26 @@ async function gridContext(db: Db, eventId: string, eventCategoryId: string, day
   return { event, ec, days };
 }
 
+/**
+ * Há passagem de CH vigente no dia: o último registro de alguma célula (inscrição × CH) tem horário. Só isso trava
+ * o grid (o CH é medido a partir da largada); tempo de especial não depende da largada e não trava. Apagar todas as
+ * passagens destrava.
+ */
+async function hasCurrentControlPassage(db: Db, eventCategoryId: string, day: string): Promise<boolean> {
+  const rows = await db.enduroStageTime.findMany({
+    where: { eventCategoryId, day, specialKey: { startsWith: CONTROL_KEY_PREFIX } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { registrationId: true, specialKey: true, timeMs: true },
+  });
+  const current = new Map<string, number | null>();
+  for (const r of rows) current.set(`${r.registrationId}|${r.specialKey}`, r.timeMs);
+  return [...current.values()].some((v) => v !== null);
+}
+
 /** Motivo de não poder gerar agora (null = pode). */
 async function lockedReason(db: Db, event: EventRow, eventCategoryId: string, day: string): Promise<{ code: string; message: string } | null> {
   if (event.status === 'CANCELED' || event.status === 'FINISHED') return { code: 'EVENT_LOCKED', message: LOCKED_EVENT };
-  if ((await db.enduroStageTime.count({ where: { eventCategoryId, day } })) > 0) return { code: 'ENDURO_GRID_LOCKED', message: LOCKED_TIMES };
+  if (await hasCurrentControlPassage(db, eventCategoryId, day)) return { code: 'ENDURO_GRID_LOCKED', message: LOCKED_CONTROLS };
   if (await isCategoryDayOfficial(db as PrismaClient, eventCategoryId, day)) return { code: 'ENDURO_GRID_LOCKED', message: LOCKED_OFFICIAL };
   return null;
 }

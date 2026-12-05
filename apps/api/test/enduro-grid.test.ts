@@ -149,18 +149,42 @@ describe('erros e permissões', () => {
 });
 
 describe('bloqueio', () => {
-  it('tempo digitado no dia bloqueia; tempo de outro dia não', async () => {
-    const { event, ec, reg, generate, url } = await setup();
+  const LOCKED = 'Já há passagens de CH lançadas neste dia; o grid não pode mais ser gerado de novo.';
+  const CH1 = 'ch_aaaaaaa1';
+  async function withCh() {
+    const s = await setup();
+    const config = { ...ENDURO_TEMPLATE, controls: [{ key: CH1, name: 'CH1', idealOffsetMinutes: 60 }] };
+    expect((await org('PUT', `/api/events/${s.event.id}/categories/${s.ec.id}/rules`, { config })).statusCode).toBe(200);
+    const times = (body: object, day = DAY) => sec('POST', `/api/events/${s.event.id}/enduro/${s.ec.id}/${day}/times`, body);
+    return { ...s, times };
+  }
+
+  it('tempo de especial não bloqueia (nem sem grid gerado)', async () => {
+    const { reg, generate, url, times } = await withCh();
+    const a = await reg('Ana', '1');
+    expect((await times({ times: [{ registrationId: a, specialKey: ES1, timeMs: 60_000 }] })).statusCode).toBe(200);
+    expect(((await sec('GET', url())).json() as EnduroStartGridDto)).toMatchObject({ canGenerate: true, lockedReason: null });
+    expect((await generate()).statusCode).toBe(200);
+    expect((await generate()).statusCode).toBe(200);
+  });
+
+  it('passagem de CH no dia bloqueia; passagem de outro dia não; apagar a passagem destrava', async () => {
+    const { reg, generate, url, times } = await withCh();
     const a = await reg('Ana', '1');
     await generate();
-    await sec('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY2}/times`, { times: [{ registrationId: a, specialKey: ES1, timeMs: 60_000 }] });
+    await generate(BODY, DAY2);
+    expect((await times({ times: [{ registrationId: a, specialKey: CH1, timeMs: 9 * 3_600_000 }] }, DAY2)).statusCode).toBe(200);
     expect((await generate()).statusCode).toBe(200);
-    await sec('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY}/times`, { times: [{ registrationId: a, specialKey: ES1, timeMs: 60_000 }] });
+
+    expect((await times({ times: [{ registrationId: a, specialKey: CH1, timeMs: 9 * 3_600_000 }] })).statusCode).toBe(200);
     const res = await generate();
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'ENDURO_GRID_LOCKED', message: 'Já há tempos digitados neste dia; o grid não pode mais ser gerado de novo.' });
-    const g = (await sec('GET', url())).json() as EnduroStartGridDto;
-    expect(g).toMatchObject({ canGenerate: false, lockedReason: 'Já há tempos digitados neste dia; o grid não pode mais ser gerado de novo.' });
+    expect(res.json()).toMatchObject({ code: 'ENDURO_GRID_LOCKED', message: LOCKED });
+    expect((await sec('GET', url())).json() as EnduroStartGridDto).toMatchObject({ canGenerate: false, lockedReason: LOCKED });
+
+    expect((await times({ times: [{ registrationId: a, specialKey: CH1, timeMs: null, reason: 'Lançado no piloto errado' }] })).statusCode).toBe(200);
+    expect((await sec('GET', url())).json() as EnduroStartGridDto).toMatchObject({ canGenerate: true, lockedReason: null });
+    expect((await generate()).statusCode).toBe(200);
   });
 
   it('dia oficializado bloqueia', async () => {
