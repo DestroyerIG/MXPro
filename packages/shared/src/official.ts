@@ -78,7 +78,7 @@ export interface EnduroOfficialRow {
   specials: (number | null)[];
   totalMs: number | null;
   gapMs: number | null;
-  status: 'FINISHED' | 'INCOMPLETE';
+  status: 'FINISHED' | 'INCOMPLETE' | 'OUT_OF_TIME';
   points: number;
 }
 

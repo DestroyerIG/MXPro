@@ -62,11 +62,39 @@ export interface EnduroSpecial {
   name: string;
 }
 
+/** Controle de horário (CH). `idealOffsetMinutes` é o tempo ideal acumulado desde a largada do piloto. */
+export interface EnduroControl {
+  key: string;
+  name: string;
+  idealOffsetMinutes: number;
+}
+
+/** Penalidade por atraso/adiantamento nos CH. Valores em ms por minuto inteiro de desvio. */
+export interface EnduroChPenalty {
+  latePerMinuteMs: number;
+  earlyPerMinuteMs: number;
+  /** Desvio (em minutos) até o qual não há penalidade. */
+  toleranceMinutes: number;
+  /** Atraso acima disto (em minutos) deixa o piloto fora do tempo máximo; null = sem limite. */
+  maxLateMinutes: number | null;
+}
+
+/** Padrão aprovado: 30 s por minuto de atraso ou de adiantamento, sem tolerância e sem limite. */
+export const DEFAULT_CH_PENALTY: EnduroChPenalty = {
+  latePerMinuteMs: 30_000,
+  earlyPerMinuteMs: 30_000,
+  toleranceMinutes: 0,
+  maxLateMinutes: null,
+};
+
 /** Configuração de uma prova de Enduro (tempo digitado por especial), versão 1. */
 export interface EnduroConfigV1 {
   schemaVersion: 1;
   modality: 'ENDURO';
   specials: EnduroSpecial[];
+  /** Controles de horário, na ordem do percurso. Vazio = sem CH. */
+  controls: EnduroControl[];
+  chPenalty: EnduroChPenalty;
   /** Pontos por posição: [0] = 1º lugar. Fora da tabela: 0 ponto. */
   points: number[];
   tiebreak: EnduroTiebreak;
@@ -100,6 +128,14 @@ export function newSpecialKey(random: () => number = Math.random): string {
   return key;
 }
 
+/** Gera a chave estável de um CH: `ch_` + 8 caracteres [a-z0-9]. */
+export function newControlKey(random: () => number = Math.random): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let key = 'ch_';
+  for (let i = 0; i < 8; i++) key += alphabet[Math.floor(random() * alphabet.length)] ?? 'a';
+  return key;
+}
+
 /** Modelo pronto "Enduro": 3 especiais; o organizador renomeia, adiciona ou remove. */
 export const ENDURO_TEMPLATE: EnduroConfigV1 = {
   schemaVersion: 1,
@@ -109,6 +145,8 @@ export const ENDURO_TEMPLATE: EnduroConfigV1 = {
     { key: 'es_tmpl0002', name: 'ES2' },
     { key: 'es_tmpl0003', name: 'ES3' },
   ],
+  controls: [],
+  chPenalty: { ...DEFAULT_CH_PENALTY },
   points: [...DEFAULT_POINTS],
   tiebreak: 'BEST_SPECIAL',
 };

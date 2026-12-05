@@ -1,4 +1,4 @@
-import { type EnduroConfigV1, type EnduroTiebreak, newSpecialKey } from '@mxpro/rules-engine';
+import { DEFAULT_CH_PENALTY, type EnduroConfigV1, type EnduroTiebreak, newSpecialKey } from '@mxpro/rules-engine';
 import { parseCount } from './rules-form-model';
 
 /**
@@ -32,6 +32,9 @@ export function toEnduroConfig(m: EnduroFormModel): EnduroConfigV1 | null {
     schemaVersion: 1,
     modality: 'ENDURO',
     specials: m.specials.map((s) => ({ key: s.key, name: s.name.trim() })),
+    // CH ainda não são editados na tela (tarefa de front): grava sem CH e com a penalidade padrão.
+    controls: [],
+    chPenalty: { ...DEFAULT_CH_PENALTY },
     points: points as number[],
     tiebreak: m.tiebreak,
   };

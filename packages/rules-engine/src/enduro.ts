@@ -11,6 +11,25 @@ export interface EnduroEntry {
   raceNumber: string;
   /** Tempo de cada especial em ms, indexado por `specialKey`. Chave fora da config é ignorada. */
   times: Record<string, number>;
+  /**
+   * Minuto do dia (0–1439, fuso do evento) da largada do piloto no grid; null = sem grid/fora do grid.
+   * Opcional (padrão null) para quem ainda não usa CH.
+   */
+  startMinute?: number | null;
+  /**
+   * Horário de passagem em cada CH como minuto do dia (0–1439), indexado por `controlKey`.
+   * Chave fora da config é ignorada. Passagem após a meia-noite não é tratada (prova no mesmo dia).
+   */
+  controls?: Record<string, number>;
+}
+
+/** Detalhe de um CH para um piloto. */
+export interface EnduroControlResult {
+  /** Minuto do dia da passagem digitada. */
+  passage: number;
+  /** Minutos inteiros: positivo = atraso, negativo = adiantamento (antes da tolerância). */
+  deviation: number;
+  penaltyMs: number;
 }
 
 export interface EnduroDayRow {
@@ -22,16 +41,26 @@ export interface EnduroDayRow {
   totalMs: number | null;
   /** Diferença para o líder; null para o líder e para os incompletos. */
   gapMs: number | null;
-  status: 'FINISHED' | 'INCOMPLETE';
+  /** OUT_OF_TIME: estourou o atraso máximo em algum CH (sem posição nem pontos). */
+  status: 'FINISHED' | 'INCOMPLETE' | 'OUT_OF_TIME';
   points: number;
+  /** Na ordem de `config.controls`; null = sem passagem ou sem largada. */
+  controls: (EnduroControlResult | null)[];
+  /** Soma das penalidades dos CH (0 sem CH). */
+  chPenaltyMs: number;
 }
 
 interface Work {
   entry: EnduroEntry;
   specials: (number | null)[];
   done: number;
+  /** Soma das especiais + penalidade dos CH. */
   partialMs: number;
+  specialsMs: number;
   complete: boolean;
+  controls: (EnduroControlResult | null)[];
+  chPenaltyMs: number;
+  outOfTime: boolean;
 }
 
 /** Comparação lexicográfica de dois vetores de tempos (menor vence). */
@@ -57,12 +86,34 @@ export function computeEnduroDay(config: EnduroConfigV1, entries: EnduroEntry[])
   const work: Work[] = entries.map((entry) => {
     const specials = config.specials.map((s) => (Object.hasOwn(entry.times, s.key) ? entry.times[s.key]! : null));
     const done = specials.filter((t) => t !== null);
+    const startMinute = entry.startMinute ?? null;
+    const passages = entry.controls ?? {};
+    const { latePerMinuteMs, earlyPerMinuteMs, toleranceMinutes, maxLateMinutes } = config.chPenalty;
+    let outOfTime = false;
+    const controls = config.controls.map((c): EnduroControlResult | null => {
+      if (startMinute === null || !Object.hasOwn(passages, c.key)) return null;
+      const passage = passages[c.key]!;
+      const deviation = passage - (startMinute + c.idealOffsetMinutes);
+      const late = Math.max(0, deviation - toleranceMinutes);
+      const early = Math.max(0, -deviation - toleranceMinutes);
+      if (maxLateMinutes !== null && deviation > maxLateMinutes) outOfTime = true;
+      return { passage, deviation, penaltyMs: late * latePerMinuteMs + early * earlyPerMinuteMs };
+    });
+    const chPenaltyMs = controls.reduce((sum, c) => sum + (c?.penaltyMs ?? 0), 0);
+    const specialsDone = done.length === config.specials.length;
+    // Sem CH na config nada muda: vale só ter todas as especiais.
+    const controlsDone = config.controls.length === 0 || (startMinute !== null && controls.every((c) => c !== null));
     return {
       entry,
       specials,
       done: done.length,
-      partialMs: done.reduce<number>((sum, t) => sum + t!, 0),
-      complete: done.length === config.specials.length,
+      partialMs: done.reduce<number>((sum, t) => sum + t!, 0) + chPenaltyMs,
+      // O desempate compara só as especiais, então guardamos o tempo delas à parte.
+      specialsMs: done.reduce<number>((sum, t) => sum + t!, 0),
+      complete: specialsDone && controlsDone && !outOfTime,
+      controls,
+      chPenaltyMs,
+      outOfTime,
     };
   });
 
@@ -73,9 +124,9 @@ export function computeEnduroDay(config: EnduroConfigV1, entries: EnduroEntry[])
   };
 
   const finished = work.filter((w) => w.complete).sort((a, b) => a.partialMs - b.partialMs || compareVectors(tiebreakVector(a), tiebreakVector(b)) || byRaceNumber(a, b));
-  const incomplete = work
-    .filter((w) => !w.complete)
-    .sort((a, b) => b.done - a.done || a.partialMs - b.partialMs || byRaceNumber(a, b));
+  const unranked = (list: Work[]) => list.sort((a, b) => b.done - a.done || a.specialsMs - b.specialsMs || byRaceNumber(a, b));
+  const incomplete = unranked(work.filter((w) => !w.complete && !w.outOfTime));
+  const outOfTime = unranked(work.filter((w) => !w.complete && w.outOfTime));
 
   const rows: EnduroDayRow[] = [];
   const leaderMs = finished[0]?.partialMs ?? 0;
@@ -92,10 +143,22 @@ export function computeEnduroDay(config: EnduroConfigV1, entries: EnduroEntry[])
       gapMs: i === 0 ? null : w.partialMs - leaderMs,
       status: 'FINISHED',
       points: config.points[position - 1] ?? 0,
+      controls: w.controls,
+      chPenaltyMs: w.chPenaltyMs,
     });
   });
-  for (const w of incomplete) {
-    rows.push({ registrationId: w.entry.registrationId, position: null, specials: w.specials, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0 });
-  }
+  const unrankedRow = (w: Work, status: 'INCOMPLETE' | 'OUT_OF_TIME'): EnduroDayRow => ({
+    registrationId: w.entry.registrationId,
+    position: null,
+    specials: w.specials,
+    totalMs: null,
+    gapMs: null,
+    status,
+    points: 0,
+    controls: w.controls,
+    chPenaltyMs: w.chPenaltyMs,
+  });
+  for (const w of incomplete) rows.push(unrankedRow(w, 'INCOMPLETE'));
+  for (const w of outOfTime) rows.push(unrankedRow(w, 'OUT_OF_TIME'));
   return rows;
 }
