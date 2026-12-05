@@ -80,8 +80,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   // Exclui o evento com tudo o que ele tem (ADR 0011); exige o nome do evento no corpo.
   app.delete('/events/:id', { preHandler: organizer }, async (request, reply) => {
     const id = eventId(request.params);
-    const { summary, heatIds } = await deleteEventCompletely(app.db, id, request.body ?? {}, request.user!.id);
-    app.live.forgetEvent(id, heatIds);
+    const { summary, heatIds, eventId: deletedId } = await deleteEventCompletely(app.db, id, request.body ?? {}, request.user!.id);
+    app.live.forgetEvent(deletedId, heatIds);
     request.log.warn({ userId: request.user?.id, eventId: id, summary }, 'evento excluído com tudo o que tinha');
     return reply.status(204).send();
   });

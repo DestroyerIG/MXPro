@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@mxpro/db';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Exclusão do evento com tudo o que ele tem (ADR 0011). */
@@ -199,6 +199,15 @@ describe('DELETE /api/events/:id', () => {
     expect(res.statusCode).toBe(204);
     expect(await db.event.count()).toBe(0);
     expect(await db.timingEvent.count()).toBe(0);
+  });
+
+  it('o cache do ao vivo é limpo com o id em minúsculas, mesmo com a URL em maiúsculas', async () => {
+    const { event } = await fullEvent();
+    const forget = vi.spyOn(app.live, 'forgetEvent');
+    const res = await org('DELETE', `/api/events/${event.id.toUpperCase()}`, { confirmName: NAME });
+    expect(res.statusCode).toBe(204);
+    expect(forget).toHaveBeenCalledTimes(1);
+    expect(forget.mock.calls[0][0]).toBe(event.id.toLowerCase());
   });
 
   it('nome errado ou com maiúsculas diferentes: 400 e nada apagado; sem nome: 400 de validação', async () => {

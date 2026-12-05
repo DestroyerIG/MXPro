@@ -59,6 +59,8 @@ export async function getDeletionSummary(db: PrismaClient, eventId: string): Pro
 /** O que a exclusão apagou (a rota usa para limpar o cache do ao vivo). */
 export interface DeletedEvent {
   summary: EventDeletionSummaryDto;
+  /** Id normalizado (minúsculas): é a chave dos caches do ao vivo. */
+  eventId: string;
   heatIds: string[];
 }
 
@@ -138,6 +140,6 @@ export async function deleteEventCompletely(db: PrismaClient, rawEventId: string
     await tx.heat.deleteMany({ where: { eventId } }); // categorias da bateria em cascata
     await tx.event.delete({ where: { id: eventId } });
 
-    return { summary, heatIds };
+    return { summary, heatIds, eventId };
   }, TRANSACTION_OPTIONS);
 }
