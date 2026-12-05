@@ -63,18 +63,18 @@ export async function enduroStamps(db: Db, eventCategoryId: string, day: string)
 /** Snapshot do dia a partir dos tempos vigentes. Não grava nada. */
 export async function buildEnduroSnapshot(db: Db, eventId: string, eventCategoryId: string, day: string): Promise<EnduroOfficialSnapshot> {
   const { config } = await enduroContext(db, eventId, eventCategoryId, day);
-  const [ec, regs, times, starts] = await Promise.all([
-    db.eventCategory.findFirstOrThrow({
-      where: { id: eventCategoryId, eventId },
-      select: { category: { select: { id: true, name: true } }, event: { select: { id: true, name: true, timeZone: true } } },
-    }),
-    db.registration.findMany({
-      where: { eventCategoryId, status: 'CONFIRMED' },
-      select: { id: true, raceNumber: true, team: true, bike: true, pilot: { select: { name: true } } },
-    }),
-    currentEnduroTimes(db, eventCategoryId, day),
-    enduroStarts(db, eventCategoryId, day),
-  ]);
+  // Consultas em sequência: dentro da transação de oficializar o cliente é um só, e consultas paralelas no mesmo
+  // cliente `pg` são enfileiradas com aviso de depreciação (viram erro no pg@9).
+  const ec = await db.eventCategory.findFirstOrThrow({
+    where: { id: eventCategoryId, eventId },
+    select: { category: { select: { id: true, name: true } }, event: { select: { id: true, name: true, timeZone: true } } },
+  });
+  const regs = await db.registration.findMany({
+    where: { eventCategoryId, status: 'CONFIRMED' },
+    select: { id: true, raceNumber: true, team: true, bike: true, pilot: { select: { name: true } } },
+  });
+  const times = await currentEnduroTimes(db, eventCategoryId, day);
+  const starts = await enduroStarts(db, eventCategoryId, day);
   // Todo inscrito confirmado entra, como na grade: quem não tem tempo (em alguma ou em todas as especiais) fica
   // como "Não completou", abaixo de quem completou, sem posição e com 0 ponto (spec G4).
   const people = new Map(regs.map((r) => [r.id, r]));

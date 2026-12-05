@@ -163,6 +163,8 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
     rows = sorted.map((r) => {
       const c = computed.get(r.id)!;
       const cells = splitEnduroCells(times.get(r.id));
+      // Só os CH da config vigente (passagem de CH removido das regras fica guardada, mas não aparece).
+      const controlCells = Object.fromEntries(config.controls.flatMap((k) => (k.key in cells.controls ? [[k.key, cells.controls[k.key]!]] : [])));
       return {
         registrationId: r.id,
         raceNumber: r.raceNumber,
@@ -171,7 +173,7 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
         bike: r.bike,
         times: cells.times,
         startAt: starts?.get(r.id)?.toISOString() ?? null,
-        controls: cells.controls,
+        controls: controlCells,
         result: { position: c.position, totalMs: c.totalMs, gapMs: c.gapMs, status: c.status, points: c.points, chPenaltyMs: c.chPenaltyMs, controls: c.controls },
       };
     });
@@ -225,6 +227,19 @@ export async function saveEnduroTimes(
         throw fieldError(`times.${i}.specialKey`, control ? 'CH não existe nas regras atuais da categoria.' : 'Especial não existe nas regras atuais da categoria.');
       }
     });
+
+    // CH só com grid de largada: a passagem bloqueia o grid do dia (como qualquer tempo), e sem largada o CH não
+    // conta. Apagar (null) continua permitido, para limpar dado lançado errado.
+    const controlEntries = times.map((t, i) => ({ t, i })).filter(({ t }) => t.specialKey.startsWith(CONTROL_KEY_PREFIX) && t.timeMs !== null);
+    if (controlEntries.length > 0) {
+      const starts = await enduroStarts(tx, eventCategoryId, day);
+      if (!starts) throw new AppError(409, 'ENDURO_GRID_REQUIRED', 'Gere o grid de largada antes de lançar os CH.');
+      const outside = controlEntries.find(({ t }) => !starts.has(t.registrationId));
+      if (outside) {
+        const message = 'Este piloto não está no grid de largada do dia.';
+        throw new AppError(409, 'ENDURO_NOT_IN_GRID', message, [{ field: `times.${outside.i}.registrationId`, message }]);
+      }
+    }
 
     // Na mesma célula repetida no lote, vale a última.
     const cells = new Map<string, { index: number; item: (typeof times)[number] }>();

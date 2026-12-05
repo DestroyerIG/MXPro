@@ -139,8 +139,9 @@ atraso máximo), opcionais com padrão: config salva antes continua válida e ca
   exige minuto inteiro ("Horário inválido."); `es_` (e qualquer outra chave) segue de 1 s a 24 h. Chave de CH fora da
   config é recusada ("CH não existe nas regras atuais da categoria.").
 - **Largada:** vem de `enduro_start_positions.startAt`, convertida para minuto do dia no fuso do evento e **truncada**
-  (o grid usa intervalos de 30 s; quem larga 08:00:30 conta como 08:00). Sem grid, ou piloto fora do grid, a largada é
-  nula e o piloto com CH na config fica "Não completou". A API aceita a passagem mesmo assim (quem bloqueia é a tela).
+  (o grid usa intervalos de 30 s; quem larga 08:00:30 conta como 08:00). A API só aceita passagem de CH com grid
+  gerado (`409 ENDURO_GRID_REQUIRED`) e de piloto que está nele (`409 ENDURO_NOT_IN_GRID`): como qualquer tempo, a
+  passagem trava o grid do dia, e sem largada o CH não conta. Apagar uma passagem (null) continua permitido.
 - **Snapshot oficial:** ganha `controls`, `chPenalty` e por linha `startAt`, `passages`, `controls` (detalhe do motor) e
   `chPenaltyMs`, todos opcionais na leitura; snapshot antigo é lido como "sem CH". Correção de passagem entra na seção de
   correções com `kind: 'CONTROL'` e o valor em `HH:mm`.
