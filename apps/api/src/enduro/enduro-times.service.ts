@@ -187,6 +187,7 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
     controls,
     chPenalty,
     startGridGenerated: starts !== null,
+    timeZone: event.timeZone,
     state: official ? 'OFFICIAL' : times.size > 0 ? 'READY' : 'PENDING',
     frozen: frozenCount > 0,
     rows,

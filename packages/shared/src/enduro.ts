@@ -47,6 +47,8 @@ export interface EnduroGridDto {
   chPenalty: EnduroChPenalty;
   /** Há grid de largada gerado para esta categoria e dia (sem ele os CH não podem ser lançados). */
   startGridGenerated: boolean;
+  /** Fuso do evento (IANA): a tela mostra a largada (`startAt`, UTC) nele, o mesmo em que os CH são digitados. */
+  timeZone: string;
   state: CategoryDayState;
   /** Regras congeladas (já existe tempo digitado na categoria). */
   frozen: boolean;

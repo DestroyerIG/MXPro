@@ -47,6 +47,7 @@ function grid(patch: Partial<EnduroGridDto> = {}): EnduroGridDto {
     controls: [],
     chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 0, maxLateMinutes: null },
     startGridGenerated: false,
+    timeZone: 'America/Sao_Paulo',
     state: 'PENDING',
     frozen: false,
     officialResultId: null,
@@ -739,6 +740,22 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       expect(cells(0)[5]).toContain('+2 min');
       expect(cells(0)[7]).toBe('+1:00');
       expect(clock(0, 1).map((b) => b.getAttribute('aria-label'))).toEqual(['CH1 do nº 27, hora', 'CH1 do nº 27, minuto']);
+    });
+
+    it('Largada aparece no fuso do evento (Manaus, UTC-4)', async () => {
+      await setup(chGrid({ timeZone: 'America/Manaus' }));
+      expect(cells(0)[2]).toBe('08:00'); // 12:00 UTC
+    });
+
+    it('Enter na hora vai para o minuto do mesmo CH; no minuto, para a próxima célula', async () => {
+      await setup(chGrid());
+      const enter = (box: HTMLInputElement) => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const [hh, mm] = clock(0, 1);
+      hh.focus();
+      enter(hh);
+      expect(document.activeElement).toBe(mm);
+      enter(mm);
+      expect(document.activeElement).toBe(clock(0, 2)[0]);
     });
 
     it('desvio: adiantamento e no horário; Penal. CH vazia quando zero', async () => {

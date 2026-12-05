@@ -306,7 +306,7 @@ describe('controles de horário (CH)', () => {
     const { reg, grid } = await setup();
     await reg('Ana', '1');
     const g = await grid();
-    expect(g).toMatchObject({ controls: [], chPenalty: DEFAULT_CH_PENALTY, startGridGenerated: false });
+    expect(g).toMatchObject({ controls: [], chPenalty: DEFAULT_CH_PENALTY, startGridGenerated: false, timeZone: 'America/Sao_Paulo' });
     expect(g.rows[0]).toMatchObject({ startAt: null, controls: {}, result: { chPenaltyMs: 0, controls: [] } });
   });
 

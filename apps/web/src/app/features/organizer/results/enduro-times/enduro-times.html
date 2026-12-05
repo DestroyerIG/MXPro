@@ -87,7 +87,7 @@
               <td class="font-bold">{{ r.raceNumber }}</td>
               <td class="min-w-40 font-bold">{{ r.fullName }}</td>
               @if (hasControls()) {
-                <td class="tabular-nums">{{ startText(r) }}</td>
+                <td class="tabular-nums">{{ startText(r, g.timeZone) }}</td>
               }
               @for (s of g.specials; track s.key) {
                 <td class="min-w-44 align-top">
@@ -151,7 +151,7 @@
                         [readOnly]="readonly()"
                         [disabled]="controlLocked(r)"
                         (input)="onClockInput(r, c.key, p.part, $event)"
-                        (keydown.enter)="next($event)"
+                        (keydown.enter)="nextFromClock($event, p.part)"
                         (paste)="onClockPaste($event, r, c.key)"
                       />
                       @if (!last) {

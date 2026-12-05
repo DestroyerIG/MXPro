@@ -1,7 +1,7 @@
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, InjectionToken, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { CONTROL_KEY_PREFIX, DEFAULT_TIME_ZONE, type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
+import { CONTROL_KEY_PREFIX, type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
 import { apiErrorCode, isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatEventTime } from '../../../../shared/format/date-time';
@@ -304,12 +304,6 @@ export class EnduroTimes {
   ];
   protected readonly clockMaxLength = CLOCK_PART_MAX_LENGTH;
 
-  /**
-   * Fuso para a coluna Largada. A grade (EnduroGridDto) ainda não traz o fuso do evento, diferente da tela do grid;
-   * até trazer, vale o padrão dos eventos (America/Sao_Paulo).
-   */
-  private readonly timeZone = DEFAULT_TIME_ZONE;
-
   protected readonly hasControls = computed(() => (this.grid()?.controls.length ?? 0) > 0);
   /** Há CH nas regras, mas o grid de largada do dia não foi gerado: sem largada não há horário ideal. */
   protected readonly needsStartGrid = computed(() => this.hasControls() && this.grid()?.startGridGenerated === false);
@@ -319,8 +313,9 @@ export class EnduroTimes {
   protected controlLocked(row: EnduroGridRowDto): boolean {
     return this.needsStartGrid() || row.startAt === null;
   }
-  protected startText(row: EnduroGridRowDto): string {
-    return row.startAt === null ? '-' : formatEventTime(row.startAt, this.timeZone);
+  /** Largada no fuso do evento (o mesmo em que a equipe digita as passagens nos CH). */
+  protected startText(row: EnduroGridRowDto, timeZone: string): string {
+    return row.startAt === null ? '-' : formatEventTime(row.startAt, timeZone);
   }
   protected idealText(control: EnduroControl): string {
     return controlIdealText(control.idealOffsetMinutes);
@@ -406,6 +401,17 @@ export class EnduroTimes {
   protected next(event: Event): void {
     event.preventDefault();
     this.focusNextCell(event.target as HTMLInputElement);
+  }
+
+  /** Enter na hora do CH vai para o minuto da mesma célula; no minuto, para a próxima célula. */
+  protected nextFromClock(event: Event, part: ClockPart): void {
+    if (part === 'mm') {
+      this.next(event);
+      return;
+    }
+    event.preventDefault();
+    const box = event.target as HTMLInputElement;
+    this.focusBox(box.parentElement?.querySelector<HTMLInputElement>('input[data-part="mm"]'));
   }
 
   /**
