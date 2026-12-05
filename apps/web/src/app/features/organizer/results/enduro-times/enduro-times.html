@@ -5,6 +5,9 @@
     <div>
       <h1 class="text-2xl font-bold">{{ g.categoryName }} • {{ dayLabel() }}</h1>
       <p class="mt-1 text-sm text-ink-2">Digite minutos, segundos e milésimos de cada especial (ex.: 4 : 12 . 310) ou cole o tempo inteiro (4:12.310). Salva sozinho.</p>
+      @if (hasControls()) {
+        <p class="mt-1 text-sm text-ink-2">Nos CH, digite hora e minuto da passagem (ex.: 09 : 47) ou cole 09:47.</p>
+      }
     </div>
     <div class="flex items-center gap-2">
       @if (g.state === 'OFFICIAL') {
@@ -42,6 +45,13 @@
     </div>
   }
 
+  @if (needsStartGrid() && !readonly()) {
+    <div role="status" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-4 py-3 text-sm">
+      <p class="font-bold">Gere o grid de largada para lançar os CH.</p>
+      <a [routerLink]="startGridLink()" class="font-bold text-brand-text underline-offset-2 hover:underline">Ir para o grid de largada</a>
+    </div>
+  }
+
   @if (g.rows.length) {
     <div class="mt-4 overflow-x-auto rounded-md">
       <table uiTable>
@@ -50,8 +60,20 @@
           <tr>
             <th scope="col" class="w-12">Nº</th>
             <th scope="col">Piloto</th>
+            @if (hasControls()) {
+              <th scope="col">Largada</th>
+            }
             @for (s of g.specials; track s.key) {
               <th scope="col">{{ s.name }}</th>
+            }
+            @for (c of g.controls; track c.key) {
+              <th scope="col">
+                {{ c.name }}
+                <span class="block text-xs font-normal text-ink-2">{{ idealText(c) }}</span>
+              </th>
+            }
+            @if (hasControls()) {
+              <th scope="col" class="num">Penal. CH</th>
             }
             <th scope="col" class="num">Total</th>
             <th scope="col" class="num">Dif.</th>
@@ -64,6 +86,9 @@
             <tr>
               <td class="font-bold">{{ r.raceNumber }}</td>
               <td class="min-w-40 font-bold">{{ r.fullName }}</td>
+              @if (hasControls()) {
+                <td class="tabular-nums">{{ startText(r) }}</td>
+              }
               @for (s of g.specials; track s.key) {
                 <td class="min-w-44 align-top">
                   <!-- Três caixas (minutos : segundos . milésimos) que formam uma célula. O grupo grava ao perder o foco. -->
@@ -101,9 +126,55 @@
                   </span>
                 </td>
               }
+              @for (c of g.controls; track c.key; let i = $index) {
+                <td class="min-w-32 align-top">
+                  <!-- Duas caixas (hora : minuto) da passagem no CH. Mesmo esquema das especiais: o grupo grava ao perder o foco. -->
+                  <div
+                    data-cell
+                    role="group"
+                    class="flex items-center gap-0.5 tabular-nums"
+                    [attr.aria-label]="c.name + ' do nº ' + r.raceNumber"
+                    (focusout)="onClockFocusOut($event, r, c)"
+                  >
+                    @for (p of clockParts; track p.part; let last = $last) {
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        [attr.data-part]="p.part"
+                        [attr.maxlength]="clockMaxLength"
+                        [attr.placeholder]="p.placeholder"
+                        [class]="'w-10 h-9 rounded-md border bg-surface px-1 text-center text-sm text-ink disabled:opacity-50 ' + (cellEdit(r, c.key)?.status === 'error' ? 'border-danger' : 'border-control')"
+                        [attr.aria-label]="c.name + ' do nº ' + r.raceNumber + ', ' + p.label"
+                        [attr.aria-invalid]="cellEdit(r, c.key)?.status === 'error' ? 'true' : null"
+                        [value]="controlParts(r, c.key)[p.part]"
+                        [readOnly]="readonly()"
+                        [disabled]="controlLocked(r)"
+                        (input)="onClockInput(r, c.key, p.part, $event)"
+                        (keydown.enter)="next($event)"
+                        (paste)="onClockPaste($event, r, c.key)"
+                      />
+                      @if (!last) {
+                        <span aria-hidden="true" class="font-bold text-ink-2">:</span>
+                      }
+                    }
+                  </div>
+                  @if (!needsStartGrid() && r.startAt === null) {
+                    <span class="mt-0.5 block text-xs text-ink-2">Fora do grid</span>
+                  } @else if (deviationText(r, c, i); as deviation) {
+                    <span class="mt-0.5 block text-xs text-ink-2">{{ deviation }}</span>
+                  }
+                  <span aria-live="polite" class="mt-0.5 block text-xs" [class.text-danger-text]="cellEdit(r, c.key)?.status === 'error'" [class.text-ink-2]="cellEdit(r, c.key)?.status !== 'error'">
+                    {{ statusText(cellEdit(r, c.key)) }}
+                  </span>
+                </td>
+              }
+              @if (hasControls()) {
+                <td class="num">{{ chPenalty(r) }}</td>
+              }
               <td class="num">{{ totalText(r) }}</td>
               <td class="num">{{ gapText(r) }}</td>
-              <td class="num font-bold">{{ r.result.position ?? '-' }}</td>
+              <td class="num font-bold">{{ positionText(r) }}</td>
               <td class="num">{{ r.result.points }}</td>
             </tr>
           }
