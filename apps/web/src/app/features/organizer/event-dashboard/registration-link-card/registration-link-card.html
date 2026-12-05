@@ -1,0 +1,40 @@
+@if (event().status === 'PUBLISHED') {
+  <ui-card heading="Link de inscrição">
+    <div class="flex flex-wrap items-start gap-4">
+      <svg
+        role="img"
+        aria-label="QR Code do link de inscrição"
+        [attr.viewBox]="qr().viewBox"
+        shape-rendering="crispEdges"
+        class="block h-24 w-24 shrink-0 rounded-md border border-line bg-white"
+      >
+        <path [attr.d]="qr().d" fill="#000" />
+      </svg>
+      <div class="min-w-0 flex-1 basis-64">
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="registration-link" class="text-xs font-bold text-ink-2">Endereço público</label>
+          @if (badge(); as b) {
+            <ui-status-badge [tone]="b.tone">{{ b.label }}</ui-status-badge>
+          }
+        </div>
+        <input
+          #linkField
+          id="registration-link"
+          type="text"
+          readonly
+          [value]="url()"
+          class="mt-1 h-10 w-full rounded-md border border-control bg-surface px-2 text-sm text-ink"
+        />
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button uiButton variant="secondary" size="sm" type="button" (click)="copy()">Copiar</button>
+          <a uiButton variant="secondary" size="sm" [href]="url()" target="_blank" rel="noopener">Abrir</a>
+          <button uiButton variant="secondary" size="sm" type="button" (click)="downloadQr()">Baixar QR Code</button>
+        </div>
+      </div>
+    </div>
+  </ui-card>
+} @else if (event().status === 'DRAFT') {
+  <ui-card heading="Link de inscrição">
+    <p class="text-ink-2">Publique o evento para abrir as inscrições.</p>
+  </ui-card>
+}

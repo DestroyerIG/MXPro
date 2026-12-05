@@ -25,6 +25,9 @@
                   <ui-status-badge [tone]="reg.tone">{{ reg.label }}</ui-status-badge>
                 }
               </div>
+              @if (row.event.status === 'PUBLISHED') {
+                <button uiButton variant="secondary" size="sm" type="button" class="mt-2" [attr.aria-label]="'Copiar link de inscrição de ' + row.event.name" (click)="copyLink(row.event)">Copiar link</button>
+              }
             </li>
           }
         </ul>
@@ -62,6 +65,9 @@
                       <ui-status-badge [tone]="row.status.tone">{{ row.status.label }}</ui-status-badge>
                       @if (row.registration; as reg) {
                         <ui-status-badge [tone]="reg.tone">{{ reg.label }}</ui-status-badge>
+                      }
+                      @if (row.event.status === 'PUBLISHED') {
+                        <button uiButton variant="secondary" size="sm" type="button" [attr.aria-label]="'Copiar link de inscrição de ' + row.event.name" (click)="copyLink(row.event)">Copiar link</button>
                       }
                     </span>
                   </td>

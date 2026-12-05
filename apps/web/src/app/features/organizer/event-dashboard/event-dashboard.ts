@@ -12,6 +12,7 @@ import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/st
 import { EVENTS_URL } from '../events/events-api';
 import { EVENT_STATUS, registrationBadge } from '../events/event-status';
 import { type CategoryBarItem, CategoryBars } from './category-bars/category-bars';
+import { RegistrationLinkCard } from './registration-link-card/registration-link-card';
 import type { DashboardHeatDto, EventDashboard as EventDashboardData } from './event-dashboard.model';
 import { dashboardUrl, pickDefaultEvent, toEventDashboard, todayInDefaultZone } from './event-dashboard.service';
 
@@ -28,7 +29,7 @@ const HEAT_STATUS: Record<DashboardHeatDto['status'], { label: string; tone: Sta
  */
 @Component({
   selector: 'app-event-dashboard',
-  imports: [RouterLink, Button, Card, StatTile, StatusBadge, CategoryBars],
+  imports: [RouterLink, Button, Card, StatTile, StatusBadge, CategoryBars, RegistrationLinkCard],
   templateUrl: './event-dashboard.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
