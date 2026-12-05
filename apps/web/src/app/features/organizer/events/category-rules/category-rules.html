@@ -163,6 +163,64 @@
             </button>
           }
 
+          <h3 class="mt-6 text-sm font-bold">Controles de horário (CH)</h3>
+          <p class="text-xs text-ink-2">Em ordem de percurso. O tempo ideal é contado desde a largada de cada piloto, em horas:minutos (ex.: 1:30).</p>
+          @if (enduroModel().controls.length === 0) {
+            <p class="mt-2 text-xs text-ink-2">Nenhum CH nesta categoria.</p>
+          }
+          <ol class="mt-2 grid gap-2">
+            @for (c of enduroForm.controls; track $index) {
+              <li>
+                <div class="flex items-start gap-2">
+                  <span class="mt-2 w-6 shrink-0 text-right text-sm text-ink-2">{{ $index + 1 }}</span>
+                  <ui-form-field class="min-w-0 flex-1" [label]="'Nome do CH ' + ($index + 1)" [error]="controlError($index, 'name')">
+                    <input uiControl type="text" [formField]="c.name" />
+                  </ui-form-field>
+                  <ui-form-field class="w-36 shrink-0" [label]="'Tempo ideal do CH ' + ($index + 1)" [error]="controlError($index, 'ideal')">
+                    <input uiControl type="text" inputmode="numeric" placeholder="h:mm" [formField]="c.ideal" />
+                  </ui-form-field>
+                  @if (!readOnly()) {
+                    <span class="mt-6 flex shrink-0 gap-1">
+                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === 0" [attr.aria-label]="'Subir ' + c.name().value()" (click)="moveControl($index, -1)">Subir</button>
+                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === enduroModel().controls.length - 1" [attr.aria-label]="'Descer ' + c.name().value()" (click)="moveControl($index, 1)">Descer</button>
+                      <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + c.name().value()" (click)="removeControl($index)">Remover</button>
+                    </span>
+                  }
+                </div>
+              </li>
+            }
+          </ol>
+          @if (enduroFieldError('controls'); as message) {
+            <p class="mt-2 text-xs font-bold text-danger-text">{{ message }}</p>
+          }
+          @if (!readOnly()) {
+            <button uiButton class="mt-2" type="button" size="sm" variant="secondary" [disabled]="enduroModel().controls.length >= maxControls" (click)="addControl()">
+              Adicionar CH
+            </button>
+          }
+
+          <h3 class="mt-6 text-sm font-bold">Penalidade nos CH</h3>
+          <div class="mt-2 grid gap-4 sm:grid-cols-2">
+            <ui-form-field label="Por minuto de atraso" hint="Minutos:segundos. Ex.: 0:30." [error]="enduroFieldError('chLate')">
+              <input uiControl type="text" inputmode="numeric" [formField]="enduroForm.chLate" />
+            </ui-form-field>
+            <ui-form-field label="Por minuto de adiantamento" hint="Minutos:segundos. Ex.: 0:30." [error]="enduroFieldError('chEarly')">
+              <input uiControl type="text" inputmode="numeric" [formField]="enduroForm.chEarly" />
+            </ui-form-field>
+            <ui-form-field label="Tolerância (min)" hint="Sem penalidade até este desvio." [error]="enduroFieldError('chTolerance')">
+              <input uiControl type="text" inputmode="numeric" [formField]="enduroForm.chTolerance" />
+            </ui-form-field>
+            <div>
+              <ui-form-field label="Atraso máximo (min)" hint="Passou disso, fica fora do tempo máximo." [error]="enduroFieldError('chMaxLate')">
+                <input uiControl type="text" inputmode="numeric" [formField]="enduroForm.chMaxLate" />
+              </ui-form-field>
+              <label class="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" class="size-4 accent-brand" [formField]="enduroForm.chNoMaxLate" />
+                Sem limite
+              </label>
+            </div>
+          </div>
+
           <ng-container *ngTemplateOutlet="formActions; context: { $implicit: enduroView() }" />
         </ui-card>
 

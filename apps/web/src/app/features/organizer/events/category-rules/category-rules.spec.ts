@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ENDURO_TEMPLATE, MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
+import { ENDURO_TEMPLATE, type EnduroConfigV1, MOTOCROSS_TEMPLATE } from '@mxpro/rules-engine';
 import type { EventCategoryDto, EventCategoryRulesDto, Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
 import { EVENTS_URL, eventCategoriesUrl, rulesUrl } from '../events-api';
@@ -247,6 +247,125 @@ describe('CategoryRules (regras da prova da categoria)', () => {
       button('Salvar regras')!.click();
       await settle();
       expect(http.expectOne(rulesUrl(EVENT_ID, EN.id)).request.body.reason).toBe('Especial renomeada');
+    });
+
+    describe('CH e penalidade', () => {
+      const WITH_CH: EnduroConfigV1 = {
+        ...structuredClone(ENDURO_TEMPLATE),
+        controls: [
+          { key: 'ch_aaaaaaa1', name: 'CH1', idealOffsetMinutes: 75 },
+          { key: 'ch_aaaaaaa2', name: 'CH2', idealOffsetMinutes: 180 },
+        ],
+        chPenalty: { latePerMinuteMs: 45_000, earlyPerMinuteMs: 90_000, toleranceMinutes: 2, maxLateMinutes: 30 },
+      };
+      const byLabel = (label: string) => input(label);
+      const save = async () => {
+        button('Salvar regras')!.click();
+        await settle();
+      };
+
+      it('mostra os CH em h:mm e a penalidade em m:ss; salvar devolve exatamente o mesmo', async () => {
+        await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        expect(byLabel('Nome do CH 1').value).toBe('CH1');
+        expect(byLabel('Tempo ideal do CH 1').value).toBe('1:15');
+        expect(byLabel('Tempo ideal do CH 2').value).toBe('3:00');
+        expect(byLabel('Por minuto de atraso').value).toBe('0:45');
+        expect(byLabel('Por minuto de adiantamento').value).toBe('1:30');
+        expect(byLabel('Tolerância').value).toBe('2');
+        expect(byLabel('Atraso máximo').value).toBe('30');
+        await save();
+        const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+        expect(req.request.body.config.controls).toEqual(WITH_CH.controls);
+        expect(req.request.body.config.chPenalty).toEqual(WITH_CH.chPenalty);
+        req.flush(enduroDto());
+      });
+
+      it('adicionar CH gera key ch_ e nome CH<n>; remover tira da config', async () => {
+        const fixture = await setup(enduroDto(), { category: EN });
+        button('Adicionar CH')!.click();
+        fixture.detectChanges();
+        expect(byLabel('Nome do CH 1').value).toBe('CH1');
+        expect(byLabel('Tempo ideal do CH 1').value).toBe('1:00');
+        button('Adicionar CH')!.click();
+        fixture.detectChanges();
+        [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Remover CH1')!.click();
+        fixture.detectChanges();
+        await save();
+        const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+        const controls = req.request.body.config.controls as { key: string; name: string; idealOffsetMinutes: number }[];
+        expect(controls).toHaveLength(1);
+        expect(controls[0]!.name).toBe('CH2');
+        expect(controls[0]!.key).toMatch(/^ch_[a-z0-9]{8}$/);
+        req.flush(enduroDto());
+      });
+
+      it('"Sem limite" desabilita o atraso máximo e grava null', async () => {
+        const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        const check = [...el.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].find((c) => c.parentElement?.textContent?.includes('Sem limite'))!;
+        expect(check.checked).toBe(false);
+        check.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(byLabel('Atraso máximo').disabled).toBe(true);
+        await save();
+        const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+        expect(req.request.body.config.chPenalty.maxLateMinutes).toBeNull();
+        req.flush(enduroDto());
+      });
+
+      it('tempo ideal mal digitado mostra erro e não chama a API', async () => {
+        const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        type(byLabel('Tempo ideal do CH 1'), '1h30');
+        type(byLabel('Por minuto de atraso'), '30');
+        fixture.detectChanges();
+        await save();
+        await fixture.whenStable();
+        http.expectNone(rulesUrl(EVENT_ID, EN.id));
+        expect(el.textContent).toContain('Use horas:minutos, ex.: 1:30.');
+        expect(el.textContent).toContain('Use minutos:segundos, ex.: 0:30.');
+      });
+
+      it('mostra as mensagens do schema: ordem crescente, nome repetido com especial e limite', async () => {
+        const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        type(byLabel('Tempo ideal do CH 1'), '5:00');
+        type(byLabel('Tolerância'), '70');
+        fixture.detectChanges();
+        await save();
+        await fixture.whenStable();
+        http.expectNone(rulesUrl(EVENT_ID, EN.id));
+        expect(el.textContent).toContain('Os tempos ideais dos CH precisam estar em ordem crescente.');
+        expect(el.textContent).toContain('Use no máximo 60 minutos de tolerância.');
+        type(byLabel('Tempo ideal do CH 1'), '1:15');
+        type(byLabel('Tolerância'), '2');
+        type(byLabel('Nome do CH 2'), 'es1');
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(el.textContent).toContain('Os nomes das especiais e dos CH devem ser diferentes.');
+      });
+
+      it('categoria congelada com CH: pede motivo e envia CH junto', async () => {
+        const fixture = await setup(enduroDto({ saved: true, frozen: true, config: structuredClone(WITH_CH), current: V1, history: [V1] }), { category: EN });
+        type(byLabel('Tolerância'), '3');
+        type(input('Motivo'), 'Tolerância ampliada');
+        fixture.detectChanges();
+        await save();
+        const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+        expect(req.request.body.reason).toBe('Tolerância ampliada');
+        expect(req.request.body.config.controls).toHaveLength(2);
+        expect(req.request.body.config.chPenalty.toleranceMinutes).toBe(3);
+        req.flush(enduroDto());
+      });
+
+      it('erro da API em CH aparece no campo', async () => {
+        const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        await save();
+        http
+          .expectOne(rulesUrl(EVENT_ID, EN.id))
+          .flush({ code: 'VALIDATION', message: 'Confira os campos.', details: [{ field: 'controls.1.idealOffsetMinutes', message: 'Tempo recusado.' }] }, { status: 400, statusText: 'Bad Request' });
+        await settle();
+        await fixture.whenStable();
+        expect(el.textContent).toContain('Tempo recusado.');
+      });
     });
   });
 });
