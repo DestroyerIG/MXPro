@@ -181,9 +181,9 @@
                   </ui-form-field>
                   @if (!readOnly()) {
                     <span class="mt-6 flex shrink-0 gap-1">
-                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === 0" [attr.aria-label]="'Subir ' + c.name().value()" (click)="moveControl($index, -1)">Subir</button>
-                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === enduroModel().controls.length - 1" [attr.aria-label]="'Descer ' + c.name().value()" (click)="moveControl($index, 1)">Descer</button>
-                      <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + c.name().value()" (click)="removeControl($index)">Remover</button>
+                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === 0" [attr.aria-label]="'Subir ' + (c.name().value() || 'CH sem nome nº ' + ($index + 1))" (click)="moveControl($index, -1)">Subir</button>
+                      <button uiButton type="button" size="sm" variant="secondary" [disabled]="$index === enduroModel().controls.length - 1" [attr.aria-label]="'Descer ' + (c.name().value() || 'CH sem nome nº ' + ($index + 1))" (click)="moveControl($index, 1)">Descer</button>
+                      <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + (c.name().value() || 'CH sem nome nº ' + ($index + 1))" (click)="removeControl($index)">Remover</button>
                     </span>
                   }
                 </div>

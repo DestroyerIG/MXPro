@@ -127,3 +127,22 @@ describe('restoredEnduroModel', () => {
     expect(restored.specials.map((s) => s.name)).toEqual(['ES1', 'ES2', 'ES3']);
   });
 });
+
+describe('restoredEnduroModel com CH', () => {
+  it('mantém controls e chPenalty exatamente como estão, mas restaura especiais e pontos', () => {
+    const current = { ...toEnduroFormModel(WITH_CH), points: ['1'], reason: 'ajuste' };
+    const restored = restoredEnduroModel(current, ENDURO_TEMPLATE);
+    expect(restored.controls).toEqual(current.controls);
+    expect(restored.points).toEqual(ENDURO_TEMPLATE.points.map(String));
+    expect(restored.reason).toBe('ajuste');
+    const config = toEnduroConfig(restored)!;
+    expect(config.controls).toEqual(WITH_CH.controls);
+    expect(config.chPenalty).toEqual(WITH_CH.chPenalty);
+  });
+
+  it('mantém também o "Sem limite"', () => {
+    const noLimit = { ...WITH_CH, chPenalty: { ...WITH_CH.chPenalty, maxLateMinutes: null } };
+    const restored = restoredEnduroModel(toEnduroFormModel(noLimit), ENDURO_TEMPLATE);
+    expect(toEnduroConfig(restored)!.chPenalty).toEqual(noLimit.chPenalty);
+  });
+});

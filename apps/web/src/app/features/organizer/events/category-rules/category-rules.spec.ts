@@ -356,6 +356,34 @@ describe('CategoryRules (regras da prova da categoria)', () => {
         req.flush(enduroDto());
       });
 
+      it.each([
+        ['não congelada', false],
+        ['congelada', true],
+      ])('restaurar o modelo pronto (%s) mantém os CH e a penalidade', async (_name, frozen) => {
+        const fixture = await setup(
+          enduroDto({ saved: true, frozen, config: structuredClone(WITH_CH), ...(frozen ? { current: V1, history: [V1] } : {}) }),
+          { category: EN },
+        );
+        button('Restaurar modelo pronto')!.click();
+        fixture.detectChanges();
+        if (frozen) type(input('Motivo'), 'Voltando os pontos ao padrão');
+        fixture.detectChanges();
+        await save();
+        const req = http.expectOne(rulesUrl(EVENT_ID, EN.id));
+        expect(req.request.body.config.controls).toEqual(WITH_CH.controls);
+        expect(req.request.body.config.chPenalty).toEqual(WITH_CH.chPenalty);
+        req.flush(enduroDto());
+      });
+
+      it('CH com nome apagado ainda tem rótulo nos botões', async () => {
+        const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
+        type(byLabel('Nome do CH 1'), '');
+        fixture.detectChanges();
+        const labels = [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+        expect(labels).toContain('Remover CH sem nome nº 1');
+        expect(labels).not.toContain('Remover ');
+      });
+
       it('erro da API em CH aparece no campo', async () => {
         const fixture = await setup(enduroDto({ config: structuredClone(WITH_CH) }), { category: EN });
         await save();

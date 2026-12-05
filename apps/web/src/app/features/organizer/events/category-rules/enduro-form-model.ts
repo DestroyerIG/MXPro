@@ -224,5 +224,18 @@ export function restoredEnduroModel(current: EnduroFormModel, template: EnduroCo
     used.add(key);
     return { key, name: s.name };
   });
-  return { ...base, specials, reason: current.reason };
+  // Os CH e a penalidade pertencem ao percurso, não ao modelo pronto (que só cobre especiais, pontos
+  // e desempate): ficam como estão, com keys, nomes e tempos. Zerar os CH soltaria as passagens já
+  // lançadas (elas apontam para a key do CH) e mudaria o resultado em silêncio.
+  return {
+    ...base,
+    specials,
+    controls: current.controls.map((c) => ({ ...c })),
+    chLate: current.chLate,
+    chEarly: current.chEarly,
+    chTolerance: current.chTolerance,
+    chMaxLate: current.chMaxLate,
+    chNoMaxLate: current.chNoMaxLate,
+    reason: current.reason,
+  };
 }
