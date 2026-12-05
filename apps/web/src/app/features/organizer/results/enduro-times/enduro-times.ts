@@ -1,10 +1,10 @@
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, InjectionToken, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
+import { CONTROL_KEY_PREFIX, type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
-import { isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
-import { formatCalendarDay } from '../../../../shared/format/date-time';
+import { apiErrorCode, isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
+import { formatCalendarDay, formatEventTime } from '../../../../shared/format/date-time';
 import { Button } from '../../../../shared/ui/button/button';
 import { ConfirmDialog } from '../../../../shared/ui/confirm-dialog/confirm-dialog';
 import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
@@ -14,6 +14,18 @@ import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { ReasonDialog } from '../reason-dialog/reason-dialog';
 import { ReopenDialog } from '../reopen-dialog/reopen-dialog';
 import { type OfficialFormat, ResultsApi, enduroGridUrl } from '../results-api';
+import {
+  CLOCK_PART_MAX_LENGTH,
+  type ClockPart,
+  type ClockParts,
+  chPenaltyText,
+  clockPartsToMinute,
+  controlDeviationText,
+  controlIdealText,
+  minuteToClockParts,
+  minuteToClockText,
+  parseClockText,
+} from './enduro-ch';
 
 /**
  * Espera, em ms, depois da última edição antes de mandar o lote. Vem de um InjectionToken: o componente
@@ -46,9 +58,15 @@ type TimePart = keyof TimeParts;
 /** Máximo de dígitos de cada caixa: minutos até 1440 (24 h), segundos 2, milésimos 3. */
 const PART_MAX_LENGTH: Record<TimePart, number> = { min: 4, sec: 2, ms: 3 };
 
-/** Estado de uma célula editada. `parts` nulo = sem rascunho (mostra o valor salvo). */
+/** Um CH (controle de horário) da grade. */
+type EnduroControl = EnduroGridDto['controls'][number];
+
+/**
+ * Estado de uma célula editada. `parts` nulo = sem rascunho (mostra o valor salvo). Especial usa as três caixas
+ * de tempo; CH usa as duas de horário (hh:mm). A chave da célula diz qual é (`ch_` = CH).
+ */
 interface CellEdit {
-  parts: TimeParts | null;
+  parts: TimeParts | ClockParts | null;
   status: CellStatus;
   message?: string;
 }
@@ -152,7 +170,7 @@ export class EnduroTimes {
   /** O que as caixas mostram: o rascunho, se houver, ou o valor salvo distribuído em minutos, segundos e milésimos. */
   protected cellParts(row: EnduroGridRowDto, specialKey: string): TimeParts {
     const draft = this.edits()[cellKey(row.registrationId, specialKey)]?.parts;
-    if (draft) return draft;
+    if (draft && 'min' in draft) return draft;
     const saved = row.times[specialKey];
     return saved === undefined ? { min: '', sec: '', ms: '' } : toParts(saved);
   }
@@ -238,7 +256,7 @@ export class EnduroTimes {
   protected commit(row: EnduroGridRowDto, special: { key: string; name: string }): void {
     const key = cellKey(row.registrationId, special.key);
     const edit = this.edits()[key];
-    if (!edit || edit.status !== 'dirty' || edit.parts === null) return;
+    if (!edit || edit.status !== 'dirty' || edit.parts === null || !('min' in edit.parts)) return;
     // Esta edição substitui qualquer envio ainda na fila para a célula (voltar ao valor salvo ou errar não pode mandar o valor antigo).
     this.queue.delete(key);
     // Ao sair, segundos aparecem com 2 dígitos (5 vira 05) e milésimos com 3 (3 vira 300).
@@ -260,15 +278,123 @@ export class EnduroTimes {
       this.patchEdit(key, null); // voltou ao valor salvo: nada a enviar
       return;
     }
-    const item: QueuedTime = { registrationId: row.registrationId, specialKey: special.key, timeMs };
-    if (saved === null) {
+    this.submit(key, { registrationId: row.registrationId, specialKey: special.key, timeMs }, saved, `Nº ${row.raceNumber} ${row.fullName} · ${special.name}`, formatTimeMs);
+  }
+
+  /**
+   * Célula nova entra no lote; célula que já tinha valor é correção e exige motivo (a API também confere).
+   * `format` mostra o antes/depois no diálogo (tempo m:ss.mmm na especial, hh:mm no CH).
+   */
+  private submit(key: string, item: QueuedTime, savedMs: number | null, label: string, format: (ms: number) => string): void {
+    if (savedMs === null) {
       this.enqueue(key, item);
       return;
     }
-    // Já havia tempo salvo: é correção, exige motivo (a API também confere).
-    const to = timeMs === null ? 'apagado' : formatTimeMs(timeMs);
-    this.correction.set({ key, item, label: `Nº ${row.raceNumber} ${row.fullName} · ${special.name}: ${formatTimeMs(saved)} → ${to}` });
+    const to = item.timeMs === null ? 'apagado' : format(item.timeMs);
+    this.correction.set({ key, item, label: `${label}: ${format(savedMs)} → ${to}` });
     this.reasonDialog()?.open();
+  }
+
+  // ─── CH (controle de horário): duas caixas hh:mm, mesma fila e mesmo diálogo das especiais ───
+
+  /** Descrição das duas caixas do CH, como `parts` faz para as especiais. */
+  protected readonly clockParts: { part: ClockPart; label: string; placeholder: string }[] = [
+    { part: 'hh', label: 'hora', placeholder: 'hh' },
+    { part: 'mm', label: 'minuto', placeholder: 'mm' },
+  ];
+  protected readonly clockMaxLength = CLOCK_PART_MAX_LENGTH;
+
+  protected readonly hasControls = computed(() => (this.grid()?.controls.length ?? 0) > 0);
+  /** Há CH nas regras, mas o grid de largada do dia não foi gerado: sem largada não há horário ideal. */
+  protected readonly needsStartGrid = computed(() => this.hasControls() && this.grid()?.startGridGenerated === false);
+  protected readonly startGridLink = computed(() => ['/painel/eventos', this.eventId(), 'enduro', this.eventCategoryId(), this.day(), 'grid']);
+
+  /** CH travado para o piloto: sem grid do dia ou piloto fora dele (a API recusaria com 409). */
+  protected controlLocked(row: EnduroGridRowDto): boolean {
+    return this.needsStartGrid() || row.startAt === null;
+  }
+  /** Largada no fuso do evento (o mesmo em que a equipe digita as passagens nos CH). */
+  protected startText(row: EnduroGridRowDto, timeZone: string): string {
+    return row.startAt === null ? '-' : formatEventTime(row.startAt, timeZone);
+  }
+  protected idealText(control: EnduroControl): string {
+    return controlIdealText(control.idealOffsetMinutes);
+  }
+  protected chPenalty(row: EnduroGridRowDto): string {
+    return chPenaltyText(row.result.chPenaltyMs);
+  }
+  /** Desvio do CH vindo da API (sem recalcular). Some enquanto a célula tem rascunho ainda não salvo. */
+  protected deviationText(row: EnduroGridRowDto, control: EnduroControl, index: number): string {
+    if (this.edits()[cellKey(row.registrationId, control.key)]?.parts) return '';
+    const detail = row.result.controls[index];
+    return detail ? controlDeviationText(detail.deviation) : '';
+  }
+
+  /** O que as duas caixas do CH mostram: o rascunho ou a passagem salva (minuto do dia). */
+  protected controlParts(row: EnduroGridRowDto, controlKey: string): ClockParts {
+    const draft = this.edits()[cellKey(row.registrationId, controlKey)]?.parts;
+    if (draft && 'hh' in draft) return draft;
+    const saved = row.controls[controlKey];
+    return saved === undefined ? { hh: '', mm: '' } : minuteToClockParts(saved);
+  }
+
+  /** Digitou numa caixa do CH: só dígitos, 2 por caixa; completar a hora pula para o minuto, e o minuto para a próxima célula. */
+  protected onClockInput(row: EnduroGridRowDto, controlKey: string, part: ClockPart, event: Event): void {
+    const box = event.target as HTMLInputElement;
+    const digits = box.value.replace(/\D/g, '').slice(0, CLOCK_PART_MAX_LENGTH);
+    if (box.value !== digits) box.value = digits;
+    this.patchEdit(cellKey(row.registrationId, controlKey), { parts: { ...this.controlParts(row, controlKey), [part]: digits }, status: 'dirty' });
+    if (digits.length < CLOCK_PART_MAX_LENGTH) return;
+    if (part === 'hh') this.focusBox(box.parentElement?.querySelector<HTMLInputElement>('input[data-part="mm"]'));
+    else this.focusNextCell(box);
+  }
+
+  /** Colar "09:47" (ou "0947") numa caixa do CH distribui nas duas; texto inválido marca erro e não muda as caixas. */
+  protected onClockPaste(event: ClipboardEvent, row: EnduroGridRowDto, controlKey: string): void {
+    if (this.readonly() || this.controlLocked(row)) {
+      event.preventDefault();
+      return;
+    }
+    const pasted = (event.clipboardData?.getData('text') ?? '').trim();
+    if (/^\d{0,2}$/.test(pasted)) return; // até 2 dígitos: segue o filtro normal da caixa
+    event.preventDefault();
+    const key = cellKey(row.registrationId, controlKey);
+    const parsed = parseClockText(pasted);
+    if (parsed.ok) this.patchEdit(key, { parts: parsed.parts, status: 'dirty' });
+    else this.patchEdit(key, { parts: this.controlParts(row, controlKey), status: 'error', message: parsed.message });
+  }
+
+  /** Mesmo `focusout` do grupo das especiais: só grava quando o foco sai das duas caixas. */
+  protected onClockFocusOut(event: FocusEvent, row: EnduroGridRowDto, control: EnduroControl): void {
+    const group = event.currentTarget as HTMLElement;
+    if (event.relatedTarget instanceof Node && group.contains(event.relatedTarget)) return;
+    this.commitControl(row, control);
+  }
+
+  /** Ao sair do CH: valida hh:mm e grava `timeMs = minuto do dia × 60 000` (formato que a API espera para `ch_`). */
+  protected commitControl(row: EnduroGridRowDto, control: EnduroControl): void {
+    const key = cellKey(row.registrationId, control.key);
+    const edit = this.edits()[key];
+    if (!edit || edit.status !== 'dirty' || edit.parts === null || !('hh' in edit.parts)) return;
+    this.queue.delete(key);
+    // Ao sair, cada caixa preenchida aparece com 2 dígitos (9 vira 09).
+    const parts = { hh: edit.parts.hh === '' ? '' : edit.parts.hh.padStart(2, '0'), mm: edit.parts.mm === '' ? '' : edit.parts.mm.padStart(2, '0') };
+    const parsed = clockPartsToMinute(parts);
+    if (!parsed.ok) {
+      this.patchEdit(key, { parts, status: 'error', message: parsed.message });
+      return;
+    }
+    if (parsed.minute !== null && parts.mm === '') parts.mm = '00';
+    this.patchEdit(key, { ...edit, parts });
+    const saved = row.controls[control.key];
+    const savedMs = saved === undefined ? null : saved * 60_000;
+    const timeMs = parsed.minute === null ? null : parsed.minute * 60_000;
+    if (timeMs === savedMs) {
+      this.patchEdit(key, null);
+      return;
+    }
+    const format = (ms: number) => minuteToClockText(ms / 60_000);
+    this.submit(key, { registrationId: row.registrationId, specialKey: control.key, timeMs }, savedMs, `Nº ${row.raceNumber} ${row.fullName} · ${control.name}`, format);
   }
 
   /** Enter vai para a próxima célula (Tab anda caixa a caixa, na ordem do DOM). */
@@ -277,10 +403,25 @@ export class EnduroTimes {
     this.focusNextCell(event.target as HTMLInputElement);
   }
 
-  /** Foca os minutos da célula seguinte (a próxima especial do piloto; na última, a primeira do piloto de baixo). Na última célula, tira o foco. */
+  /** Enter na hora do CH vai para o minuto da mesma célula; no minuto, para a próxima célula. */
+  protected nextFromClock(event: Event, part: ClockPart): void {
+    if (part === 'mm') {
+      this.next(event);
+      return;
+    }
+    event.preventDefault();
+    const box = event.target as HTMLInputElement;
+    this.focusBox(box.parentElement?.querySelector<HTMLInputElement>('input[data-part="mm"]'));
+  }
+
+  /**
+   * Foca a primeira caixa da célula seguinte: especiais do piloto, depois os CH dele, depois o piloto de baixo.
+   * Pula células desabilitadas (CH sem grid ou piloto fora dele). Na última célula, tira o foco.
+   */
   private focusNextCell(from: HTMLInputElement): void {
     const groups = [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-cell]')];
-    const target = groups[groups.indexOf(from.closest<HTMLElement>('[data-cell]')!) + 1]?.querySelector<HTMLInputElement>('input');
+    const after = groups.slice(groups.indexOf(from.closest<HTMLElement>('[data-cell]')!) + 1);
+    const target = after.map((g) => g.querySelector<HTMLInputElement>('input:not(:disabled)')).find((input) => input !== null);
     if (target) this.focusBox(target);
     else from.blur();
   }
@@ -364,6 +505,12 @@ export class EnduroTimes {
       const index = /^times\.(\d+)\./.exec(field)?.[1];
       if (index !== undefined) failed.add(Number(index));
     }
+    // Sem grid de largada a API recusa o lote sem apontar a célula: o erro é dos CH preenchidos; o resto volta à fila.
+    if (failed.size === 0 && apiErrorCode(err) === 'ENDURO_GRID_REQUIRED') {
+      batch.forEach(([, item], index) => {
+        if (item.specialKey.startsWith(CONTROL_KEY_PREFIX) && item.timeMs !== null) failed.add(index);
+      });
+    }
     batch.forEach(([key, item], index) => {
       const edit = this.edits()[key];
       const stillSaving = edit?.status === 'saving';
@@ -385,6 +532,7 @@ export class EnduroTimes {
       }
       return;
     }
+    // 4xx (inclusive 409 ENDURO_GRID_REQUIRED / ENDURO_NOT_IN_GRID) é definitivo: fica o erro na célula, sem repetir.
     this.retryAttempt = 0;
     // Estado mudou por fora (dia oficializado, valor corrigido por outra pessoa): recarrega a grade.
     this.loaded.reload();
@@ -445,10 +593,14 @@ export class EnduroTimes {
   }
 
   protected totalText(r: EnduroGridRowDto): string {
+    if (r.result.status === 'OUT_OF_TIME') return '-';
     return r.result.status === 'INCOMPLETE' || r.result.totalMs === null ? 'Não completou' : formatTimeMs(r.result.totalMs);
+  }
+  protected positionText(r: EnduroGridRowDto): string {
+    return r.result.status === 'OUT_OF_TIME' ? 'Fora do tempo máximo' : String(r.result.position ?? '-');
   }
   protected gapText(r: EnduroGridRowDto): string {
     const gap = r.result.gapMs;
-    return r.result.status === 'INCOMPLETE' || gap === null ? '-' : gap === 0 ? '-' : `+${formatTimeMs(gap)}`;
+    return r.result.status !== 'FINISHED' || gap === null ? '-' : gap === 0 ? '-' : `+${formatTimeMs(gap)}`;
   }
 }

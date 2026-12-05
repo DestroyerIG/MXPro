@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { DEFAULT_POINTS, MOTOCROSS_TEMPLATE, minLapsToClassify } from './config.js';
+import { DEFAULT_CH_PENALTY, DEFAULT_POINTS, ENDURO_TEMPLATE, MOTOCROSS_TEMPLATE, minLapsToClassify, newControlKey } from './config.js';
 import { raceConfigSchema } from './config.schema.js';
 
 function errorsOf(schema: z.ZodType, input: unknown): Record<string, string> {
@@ -68,5 +68,73 @@ describe('minLapsToClassify (mínimo de voltas para ser classificado)', () => {
     [0, 50, 1],
   ])('vencedor com %d voltas e %d%% → %d', (winner, pct, expected) => {
     expect(minLapsToClassify(winner, pct)).toBe(expected);
+  });
+});
+
+describe('config do Enduro com CH', () => {
+  const base = { schemaVersion: 1, modality: 'ENDURO', specials: [{ key: 'es_aaaaaaa1', name: 'ES1' }], points: [25], tiebreak: 'BEST_SPECIAL' };
+  const ch = (key: string, name: string, idealOffsetMinutes: number) => ({ key, name, idealOffsetMinutes });
+
+  it('config antiga, sem controls/chPenalty, é válida e ganha os padrões', () => {
+    const r = raceConfigSchema.safeParse(base);
+    expect(r.success).toBe(true);
+    expect(r.success && (r.data as typeof ENDURO_TEMPLATE).controls).toEqual([]);
+    expect(r.success && (r.data as typeof ENDURO_TEMPLATE).chPenalty).toEqual(DEFAULT_CH_PENALTY);
+  });
+
+  it('o modelo pronto continua válido, sem CH e com a penalidade padrão', () => {
+    expect(raceConfigSchema.safeParse(ENDURO_TEMPLATE).success).toBe(true);
+    expect(ENDURO_TEMPLATE.controls).toEqual([]);
+    expect(ENDURO_TEMPLATE.chPenalty).toEqual({ latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 0, maxLateMinutes: null });
+  });
+
+  it('newControlKey gera ch_ + 8 caracteres [a-z0-9]', () => {
+    expect(newControlKey()).toMatch(/^ch_[a-z0-9]{8}$/);
+  });
+
+  it('aceita CH em ordem não decrescente (inclusive iguais)', () => {
+    const controls = [ch('ch_aaaaaaa1', 'CH1', 30), ch('ch_aaaaaaa2', 'CH2', 30), ch('ch_aaaaaaa3', 'CH3', 90)];
+    expect(raceConfigSchema.safeParse({ ...base, controls }).success).toBe(true);
+  });
+
+  it('recusa offsets decrescentes', () => {
+    const controls = [ch('ch_aaaaaaa1', 'CH1', 90), ch('ch_aaaaaaa2', 'CH2', 30)];
+    expect(Object.values(errorsOf(raceConfigSchema, { ...base, controls }))).toContain('Os tempos ideais dos CH precisam estar em ordem crescente.');
+  });
+
+  it('recusa nome repetido entre especial e CH, sem diferenciar maiúsculas', () => {
+    expect(raceConfigSchema.safeParse({ ...base, controls: [ch('ch_aaaaaaa1', 'es1', 30)] }).success).toBe(false);
+  });
+
+  it('recusa nomes de CH repetidos e chaves repetidas', () => {
+    expect(raceConfigSchema.safeParse({ ...base, controls: [ch('ch_aaaaaaa1', 'CH1', 30), ch('ch_aaaaaaa2', 'ch1', 40)] }).success).toBe(false);
+    expect(raceConfigSchema.safeParse({ ...base, controls: [ch('ch_aaaaaaa1', 'CH1', 30), ch('ch_aaaaaaa1', 'CH2', 40)] }).success).toBe(false);
+  });
+
+  it('limites dos CH: chave, nome, offset, quantidade', () => {
+    const bad = (c: unknown) => raceConfigSchema.safeParse({ ...base, controls: [c] }).success;
+    expect(bad(ch('es_aaaaaaa9', 'CH1', 30))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', '', 30))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', 'x'.repeat(21), 30))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', 'CH1', -1))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', 'CH1', 1441))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', 'CH1', 1.5))).toBe(false);
+    expect(bad(ch('ch_aaaaaaa1', 'CH1', 1440))).toBe(true);
+    const many = Array.from({ length: 31 }, (_, i) => ch(`ch_${String(i).padStart(8, '0')}`, `C${i}`, i));
+    expect(raceConfigSchema.safeParse({ ...base, controls: many }).success).toBe(false);
+    expect(raceConfigSchema.safeParse({ ...base, controls: many.slice(0, 30) }).success).toBe(true);
+  });
+
+  it('limites da penalidade dos CH', () => {
+    const ok = (p: object) => raceConfigSchema.safeParse({ ...base, chPenalty: { ...DEFAULT_CH_PENALTY, ...p } }).success;
+    expect(ok({ latePerMinuteMs: 600_000, earlyPerMinuteMs: 0, toleranceMinutes: 60, maxLateMinutes: 1440 })).toBe(true);
+    expect(ok({ maxLateMinutes: 1 })).toBe(true);
+    expect(ok({ latePerMinuteMs: 600_001 })).toBe(false);
+    expect(ok({ earlyPerMinuteMs: -1 })).toBe(false);
+    expect(ok({ latePerMinuteMs: 1.5 })).toBe(false);
+    expect(ok({ toleranceMinutes: 61 })).toBe(false);
+    expect(ok({ toleranceMinutes: -1 })).toBe(false);
+    expect(ok({ maxLateMinutes: 0 })).toBe(false);
+    expect(ok({ maxLateMinutes: 1441 })).toBe(false);
   });
 });

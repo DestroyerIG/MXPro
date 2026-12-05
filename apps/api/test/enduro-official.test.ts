@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@mxpro/db';
 import { ENDURO_TEMPLATE, computeEnduroDay } from '@mxpro/rules-engine';
-import type { CategoryDaySummaryDto, ChampionshipStandingsDto, EnduroOfficialSnapshot, LiveDayDto, OfficialSnapshot, PilotHistoryItemDto, PilotSummaryDto } from '@mxpro/shared';
+import type { CategoryDaySummaryDto, ChampionshipStandingsDto, EnduroGridDto, EnduroOfficialSnapshot, LiveDayDto, OfficialSnapshot, PilotHistoryItemDto, PilotSummaryDto } from '@mxpro/shared';
 import ExcelJS from 'exceljs';
 import { buildEnduroPdfDoc } from '../src/results/official-pdf.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -16,6 +16,19 @@ const now = new Date('2027-05-10T18:00:00Z');
 const DAY = '2027-03-13';
 const [ES1, ES2, ES3] = ENDURO_TEMPLATE.specials.map((s) => s.key) as [string, string, string];
 const MOTIVO = 'Cronometrista digitou errado';
+const CH1 = 'ch_aaaaaaa1';
+const CH2 = 'ch_bbbbbbb2';
+const CONFIG_CH = {
+  ...ENDURO_TEMPLATE,
+  controls: [
+    { key: CH1, name: 'CH1', idealOffsetMinutes: 60 },
+    { key: CH2, name: 'CH2', idealOffsetMinutes: 120 },
+  ],
+  chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 60_000, toleranceMinutes: 1, maxLateMinutes: 30 },
+};
+const hm = (h: number, m: number) => (h * 60 + m) * 60_000;
+const PDF_REVISION = { revision: 1, officializedAt: now.getTime(), reopened: false, supersededBy: null };
+const PDF_BRANDING = { brandName: 'MXPro', primaryColor: '#111111', logo: null, nameMode: 'FULL_NAME' } as const;
 
 beforeAll(() => {
   db = testDb();
@@ -44,7 +57,7 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-async function stage(w: World, stageNumber: number, regs: { pilot: { id: string }; raceNumber: string; team?: string }[], opts: { championship?: boolean } = {}) {
+async function stage(w: World, stageNumber: number, regs: { pilot: { id: string }; raceNumber: string; team?: string }[], opts: { championship?: boolean; config?: object } = {}) {
   const event = await db.event.create({
     data: {
       championshipId: opts.championship === false ? null : w.championship.id,
@@ -59,7 +72,7 @@ async function stage(w: World, stageNumber: number, regs: { pilot: { id: string 
     },
   });
   const ec = await db.eventCategory.create({ data: { eventId: event.id, categoryId: w.category.id, modality: 'ENDURO', entryFeeCents: 15000 } });
-  const put = await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config: ENDURO_TEMPLATE });
+  const put = await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config: opts.config ?? ENDURO_TEMPLATE });
   expect(put.statusCode).toBeLessThan(300);
   const registrations = await Promise.all(
     regs.map((r) =>
@@ -77,8 +90,11 @@ async function stage(w: World, stageNumber: number, regs: { pilot: { id: string 
     return org('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY}/times`, body);
   };
   const officialize = () => org('POST', url('/officialize'));
+  const post = (body: object) => org('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY}/times`, body);
+  const startGrid = async () =>
+    expect((await org('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY}/grid`, { method: 'RACE_NUMBER', firstStart: '08:00', intervalSeconds: 30, ridersPerSlot: 1 })).statusCode).toBe(200);
   const snapshotOf = async (revision = 1) => (await db.officialResult.findFirstOrThrow({ where: { eventCategoryId: ec.id, day: DAY, revision } })).snapshot as unknown as EnduroOfficialSnapshot;
-  return { event, ec, registrations, times, officialize, snapshotOf };
+  return { event, ec, registrations, times, officialize, snapshotOf, post, startGrid };
 }
 
 const standings = async (championshipId: string): Promise<ChampionshipStandingsDto> => (await org('GET', `/api/championships/${championshipId}/standings`)).json();
@@ -111,7 +127,11 @@ describe('oficializar o dia de Enduro', () => {
       { registrationId: rc.id, raceNumber: '3', times: { [ES1]: 70_000 } },
       { registrationId: rd.id, raceNumber: '4', times: {} },
     ]);
-    expect(snap.enduroRows.map(({ registrationId, position, specials, totalMs, gapMs, status, points }) => ({ registrationId, position, specials, totalMs, gapMs, status, points }))).toEqual(expected);
+    expect(
+      snap.enduroRows.map(({ registrationId, position, specials, totalMs, gapMs, status, points, controls, chPenaltyMs }) => ({ registrationId, position, specials, totalMs, gapMs, status, points, controls, chPenaltyMs })),
+    ).toEqual(expected);
+    expect(snap).toMatchObject({ controls: [], chPenalty: ENDURO_TEMPLATE.chPenalty });
+    expect(snap.enduroRows[0]).toMatchObject({ startAt: null, passages: [], controls: [], chPenaltyMs: 0 });
     expect(snap.enduroRows.map((r) => r.fullName)).toEqual(['Bruno Lima', 'Ana Souza', 'Caio Mendes', 'Dani Reis']);
     expect(snap.enduroRows[3]).toMatchObject({ position: null, status: 'INCOMPLETE', totalMs: null, specials: [null, null, null], points: 0 });
 
@@ -229,6 +249,123 @@ describe('PDF e planilha', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(xlsx.rawPayload as unknown as ExcelJS.Buffer);
     expect(wb.getWorksheet('Geral do dia')).toBeDefined();
+  });
+});
+
+describe('oficializar com controles de horário (CH)', () => {
+  async function officialWithCh() {
+    const w = await world();
+    const s = await stage(w, 1, [{ pilot: await newPilot('Ana Souza'), raceNumber: '1' }, { pilot: await newPilot('Bruno Lima'), raceNumber: '2' }, { pilot: await newPilot('Caio Mendes'), raceNumber: '3' }], {
+      config: CONFIG_CH,
+    });
+    const [a, b, c] = s.registrations as [(typeof s.registrations)[number], (typeof s.registrations)[number], (typeof s.registrations)[number]];
+    await s.startGrid(); // Ana 08:00:00, Bruno 08:00:30 (minuto 08:00), Caio 08:01:00
+    await s.times([b.id, a.id, c.id]); // especiais: Bruno 3×61 s, Ana 3×62 s, Caio 3×63 s
+    const passagens = await s.post({
+      times: [
+        { registrationId: a.id, specialKey: CH1, timeMs: hm(9, 2) },
+        { registrationId: a.id, specialKey: CH2, timeMs: hm(9, 57) }, // −3 min: 2 min de adiantamento = 2:00
+        { registrationId: b.id, specialKey: CH1, timeMs: hm(9, 0) },
+        { registrationId: b.id, specialKey: CH2, timeMs: hm(10, 0) },
+        { registrationId: c.id, specialKey: CH1, timeMs: hm(9, 41) }, // +40 min: fora do tempo máximo
+        { registrationId: c.id, specialKey: CH2, timeMs: hm(10, 1) },
+      ],
+    });
+    expect(passagens.statusCode).toBe(200);
+    // Correção da passagem da Ana no CH1: 09:02 → 09:03 (+3 min: 2 min de atraso = 1:00).
+    expect((await s.post({ times: [{ registrationId: a.id, specialKey: CH1, timeMs: hm(9, 3), reason: MOTIVO }] })).statusCode).toBe(200);
+    const id = (await s.officialize()).json().id as string;
+    return { s, id, a, b, c };
+  }
+
+  it('snapshot leva os CH, a penalidade, a largada, as passagens e o detalhe; a grade oficial mostra o mesmo', async () => {
+    const { s, a, c } = await officialWithCh();
+    const snap = await s.snapshotOf();
+    expect(snap).toMatchObject({ controls: CONFIG_CH.controls, chPenalty: CONFIG_CH.chPenalty });
+    expect(snap.enduroRows.map((r) => r.raceNumber)).toEqual(['2', '1', '3']);
+    expect(snap.enduroRows[1]).toMatchObject({
+      registrationId: a.id,
+      position: 2,
+      startAt: '2027-03-13T11:00:00.000Z',
+      passages: [543, 597],
+      controls: [
+        { passage: 543, deviation: 3, penaltyMs: 60_000 },
+        { passage: 597, deviation: -3, penaltyMs: 120_000 },
+      ],
+      chPenaltyMs: 180_000,
+      totalMs: 186_000 + 180_000,
+    });
+    expect(snap.enduroRows[2]).toMatchObject({ registrationId: c.id, position: null, status: 'OUT_OF_TIME', points: 0, startAt: '2027-03-13T11:01:00.000Z' });
+    expect(snap.corrections).toEqual([expect.objectContaining({ raceNumber: '1', specialName: 'CH1', kind: 'CONTROL', beforeMs: hm(9, 2), afterMs: hm(9, 3), reason: MOTIVO })]);
+
+    const grid = (await org('GET', `/api/events/${s.event.id}/enduro/${s.ec.id}/${DAY}`)).json() as EnduroGridDto;
+    expect(grid).toMatchObject({ state: 'OFFICIAL', controls: CONFIG_CH.controls, chPenalty: CONFIG_CH.chPenalty, startGridGenerated: true });
+    expect(grid.rows.find((r) => r.registrationId === a.id)).toMatchObject({
+      startAt: '2027-03-13T11:00:00.000Z',
+      controls: { [CH1]: 543, [CH2]: 597 },
+      result: { position: 2, chPenaltyMs: 180_000, controls: [{ deviation: 3 }, { deviation: -3 }] },
+    });
+    expect(grid.rows.find((r) => r.registrationId === c.id)!.result.status).toBe('OUT_OF_TIME');
+  });
+
+  it('PDF: coluna Penal. CH antes de Total e "Fora do tempo máximo" no lugar da posição', async () => {
+    const { s, id } = await officialWithCh();
+    const doc = JSON.stringify(buildEnduroPdfDoc(await s.snapshotOf(), PDF_REVISION, PDF_BRANDING));
+    expect(doc).toMatch(/"PENAL\. CH".*"TOTAL"/);
+    expect(doc).toContain('+3:00');
+    expect(doc.match(/Fora do tempo máximo/g)).toHaveLength(1);
+    expect(doc).toContain('ESPECIAL / CH');
+    expect(doc).toMatch(/"09:02".*"09:03"/);
+    const pdf = await org('GET', `/api/events/${s.event.id}/official-results/${id}.pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+  });
+
+  it('planilha: uma coluna HH:mm por CH, Penal. CH antes de Total, situação e correção de CH em horário', async () => {
+    const { s, id } = await officialWithCh();
+    const res = await org('GET', `/api/events/${s.event.id}/official-results/${id}.xlsx`);
+    expect(res.statusCode).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.rawPayload as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet('Resultado')!;
+    expect((ws.getRow(1).values as unknown[]).slice(1)).toEqual([
+      'POS', 'Nº', 'Piloto', 'Equipe', 'Moto', 'ES1 (ms)', 'ES1', 'ES2 (ms)', 'ES2', 'ES3 (ms)', 'ES3',
+      'CH1', 'CH2', 'Penal. CH (ms)', 'Penal. CH', 'Total (ms)', 'Total', 'Dif. (ms)', 'Dif.', 'Situação', 'Pts',
+    ]);
+    const cells = (n: number) => (ws.getRow(n).values as unknown[]).slice(1);
+    expect(cells(2).slice(11, 15)).toEqual(['09:00', '10:00', 0, '-']);
+    expect(cells(3).slice(11, 17)).toEqual(['09:03', '09:57', 180_000, '+3:00', 366_000, '6:06.000']);
+    expect(cells(4)[0]).toBe('Fora do tempo máximo');
+    expect(cells(4)[19]).toBe('Fora do tempo máximo');
+    const corr = wb.getWorksheet('Correções de tempo')!;
+    expect((corr.getRow(1).values as unknown[])[3]).toBe('Especial / CH');
+    expect((corr.getRow(2).values as unknown[]).slice(1, 8)).toEqual(['1', 'Ana Souza', 'CH1', hm(9, 2), '09:02', hm(9, 3), '09:03']);
+  });
+
+  it('snapshot de Enduro antigo, sem os campos de CH: grade, PDF e planilha continuam saindo como antes', async () => {
+    const w = await world();
+    const s = await stage(w, 1, [{ pilot: await newPilot('Ana'), raceNumber: '1' }]);
+    await s.times([s.registrations[0]!.id]);
+    const id = (await s.officialize()).json().id as string;
+    // Tira do snapshot gravado os campos que só existem depois dos CH.
+    const snap = await s.snapshotOf();
+    const { controls: _c, chPenalty: _p, ...rest } = snap;
+    const legacy = { ...rest, enduroRows: snap.enduroRows.map(({ startAt: _s, passages: _ps, controls: _ct, chPenaltyMs: _m, ...r }) => r) };
+    await db.officialResult.update({ where: { id }, data: { snapshot: legacy as object } });
+
+    const grid = (await org('GET', `/api/events/${s.event.id}/enduro/${s.ec.id}/${DAY}`)).json() as EnduroGridDto;
+    expect(grid).toMatchObject({ state: 'OFFICIAL', controls: [], chPenalty: ENDURO_TEMPLATE.chPenalty });
+    expect(grid.rows[0]).toMatchObject({ startAt: null, controls: {}, result: { position: 1, chPenaltyMs: 0, controls: [] } });
+
+    const pdf = await org('GET', `/api/events/${s.event.id}/official-results/${id}.pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(JSON.stringify(buildEnduroPdfDoc(legacy as EnduroOfficialSnapshot, PDF_REVISION, PDF_BRANDING))).not.toContain('PENAL. CH');
+    const xlsx = await org('GET', `/api/events/${s.event.id}/official-results/${id}.xlsx`);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xlsx.rawPayload as unknown as ExcelJS.Buffer);
+    expect((wb.getWorksheet('Resultado')!.getRow(1).values as unknown[]).slice(1)).toEqual([
+      'POS', 'Nº', 'Piloto', 'Equipe', 'Moto', 'ES1 (ms)', 'ES1', 'ES2 (ms)', 'ES2', 'ES3 (ms)', 'ES3', 'Total (ms)', 'Total', 'Dif. (ms)', 'Dif.', 'Situação', 'Pts',
+    ]);
   });
 });
 

@@ -10,7 +10,19 @@ import {
 } from '@mxpro/shared';
 import pdfmake from 'pdfmake';
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces.js';
-import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay, positionText } from './official-format.ts';
+import {
+  CORRECTION_LABEL,
+  ENDURO_STATUS_LABEL,
+  chPenaltyText,
+  dateTimeText,
+  dayCellValue,
+  dayText,
+  formatPenalty,
+  gapText,
+  minuteToHHmm,
+  msToDisplay,
+  positionText,
+} from './official-format.ts';
 
 /**
  * PDF do resultado oficial (spec §5.6). `buildOfficialPdfDoc` é pura: só monta a definição do documento a
@@ -215,16 +227,23 @@ const timeCell = (ms: number | null) => num(ms === null ? '-' : msToDisplay(ms))
 /** Dif. do Enduro: "-" para o líder e para quem não completou; senão "+m:ss.mmm". */
 const enduroGap = (ms: number | null) => (ms === null ? '-' : `+${msToDisplay(ms)}`);
 
-/** Paisagem quando o Enduro tem mais de 4 especiais (as colunas ES1…ESn não cabem em retrato). */
+/** Paisagem quando o Enduro tem mais de 4 colunas de tempo (ES1…ESn e Penal. CH não cabem em retrato). */
 const ENDURO_LANDSCAPE_AFTER_SPECIALS = 4;
 
+/** Valor de uma correção: duração da especial, ou horário "HH:mm" da passagem no CH. */
+const correctionCell = (kind: 'SPECIAL' | 'CONTROL' | undefined, ms: number | null) =>
+  kind === 'CONTROL' && ms !== null ? num(minuteToHHmm(Math.floor(ms / 60_000))) : timeCell(ms);
+
 /**
- * PDF do Enduro (spec §6.5): Pos, Nº, Piloto, Equipe, ES1…ESn, Total, Dif. e Pts, e a seção "Correções de
- * tempo". Puro, como o do motocross. "Não completou" aparece no lugar da posição.
+ * PDF do Enduro (spec §6.5): Pos, Nº, Piloto, Equipe, ES1…ESn, Penal. CH (só com CH na config), Total, Dif. e
+ * Pts, e a seção "Correções de tempo". Puro, como o do motocross. "Não completou" ou "Fora do tempo máximo"
+ * aparecem no lugar da posição. Snapshot antigo, sem CH, sai como antes.
  */
 export function buildEnduroPdfDoc(snapshot: EnduroOfficialSnapshot, revision: PdfRevision, branding: PdfBranding): TDocumentDefinitions {
   const name = (fullName: string) => publicDisplayName(fullName, branding.nameMode);
   const { event, category, specials, enduroRows, corrections } = snapshot;
+  const hasControls = (snapshot.controls ?? []).length > 0;
+  const timeColumns = specials.length + (hasControls ? 1 : 0);
 
   const results: Content = {
     stack: [
@@ -233,15 +252,26 @@ export function buildEnduroPdfDoc(snapshot: EnduroOfficialSnapshot, revision: Pd
         table: {
           headerRows: 1,
           dontBreakRows: true,
-          widths: ['auto', 'auto', '*', '*', ...specials.map(() => 'auto'), 'auto', 'auto', 'auto'],
+          widths: ['auto', 'auto', '*', '*', ...Array.from({ length: timeColumns }, () => 'auto'), 'auto', 'auto', 'auto'],
           body: [
-            [th('POS'), th('Nº'), th('PILOTO'), th('EQUIPE'), ...specials.map((s) => th(s.name, 'right')), th('TOTAL', 'right'), th('DIF.', 'right'), th('PTS', 'right')],
+            [
+              th('POS'),
+              th('Nº'),
+              th('PILOTO'),
+              th('EQUIPE'),
+              ...specials.map((s) => th(s.name, 'right')),
+              ...(hasControls ? [th('PENAL. CH', 'right')] : []),
+              th('TOTAL', 'right'),
+              th('DIF.', 'right'),
+              th('PTS', 'right'),
+            ],
             ...enduroRows.map((r): TableCell[] => [
-              { text: r.position === null ? 'Não completou' : String(r.position), bold: true },
+              { text: r.position === null ? ENDURO_STATUS_LABEL[r.status] : String(r.position), bold: true },
               { text: r.raceNumber, bold: true },
               name(r.fullName),
               r.team ?? '',
               ...r.specials.map(timeCell),
+              ...(hasControls ? [num(chPenaltyText(r.chPenaltyMs ?? 0))] : []),
               timeCell(r.totalMs),
               num(enduroGap(r.gapMs)),
               num(String(r.points)),
@@ -264,13 +294,13 @@ export function buildEnduroPdfDoc(snapshot: EnduroOfficialSnapshot, revision: Pd
               dontBreakRows: true,
               widths: ['auto', 'auto', 'auto', 'auto', 'auto', '*'],
               body: [
-                [th('Nº'), th('PILOTO'), th('ESPECIAL'), th('ANTES', 'right'), th('DEPOIS', 'right'), th('MOTIVO')],
+                [th('Nº'), th('PILOTO'), th(hasControls ? 'ESPECIAL / CH' : 'ESPECIAL'), th('ANTES', 'right'), th('DEPOIS', 'right'), th('MOTIVO')],
                 ...corrections.map((c): TableCell[] => [
                   { text: c.raceNumber, bold: true },
                   name(c.fullName),
                   c.specialName,
-                  timeCell(c.beforeMs),
-                  c.afterMs === null ? num('apagado') : timeCell(c.afterMs),
+                  correctionCell(c.kind, c.beforeMs),
+                  c.afterMs === null ? num('apagado') : correctionCell(c.kind, c.afterMs),
                   c.reason,
                 ]),
               ],
@@ -284,7 +314,7 @@ export function buildEnduroPdfDoc(snapshot: EnduroOfficialSnapshot, revision: Pd
   return {
     info: { title: `Resultado oficial – ${event.name} – ${category.name} – ${dayText(snapshot.day)} – Revisão ${revision.revision}`, author: branding.brandName },
     pageSize: 'A4',
-    pageOrientation: specials.length > ENDURO_LANDSCAPE_AFTER_SPECIALS ? 'landscape' : 'portrait',
+    pageOrientation: timeColumns > ENDURO_LANDSCAPE_AFTER_SPECIALS ? 'landscape' : 'portrait',
     pageMargins: [32, 32, 32, 48],
     ...(watermark ? { watermark: { text: watermark, color: '#B91C1C', opacity: 0.15, bold: true } } : {}),
     content: [pdfHeader(event.name, branding), pdfInfo(snapshot.day, category.name, event, revision), results, correctionsSection],

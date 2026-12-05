@@ -133,3 +133,107 @@ describe('schema do Enduro', () => {
     expect(raceConfigSchema.safeParse(null).success).toBe(false);
   });
 });
+
+describe('computeEnduroDay com CH', () => {
+  const chCfg = (over: Partial<EnduroConfigV1> = {}) =>
+    cfg({
+      controls: [
+        { key: 'ch_aaaaaaa1', name: 'CH1', idealOffsetMinutes: 30 },
+        { key: 'ch_aaaaaaa2', name: 'CH2', idealOffsetMinutes: 90 },
+      ],
+      ...over,
+    });
+  const withCh = (id: string, raceNumber: string, startMinute: number | null, ch1?: number, ch2?: number, es = 100_000): EnduroEntry => ({
+    ...entry(id, raceNumber, es, es),
+    startMinute,
+    controls: { ...(ch1 === undefined ? {} : { ch_aaaaaaa1: ch1 }), ...(ch2 === undefined ? {} : { ch_aaaaaaa2: ch2 }) },
+  });
+
+  it('sem CH na config: igual a hoje, com controls vazio e chPenaltyMs 0', () => {
+    const rows = computeEnduroDay(cfg(), [entry('a', '1', 100_000, 100_000)]);
+    expect(rows[0]).toMatchObject({ status: 'FINISHED', totalMs: 200_000, controls: [], chPenaltyMs: 0 });
+  });
+
+  it('no horário: sem penalidade e desvio 0', () => {
+    const [r] = computeEnduroDay(chCfg(), [withCh('a', '1', 600, 630, 690)]);
+    expect(r!.controls).toEqual([
+      { passage: 630, deviation: 0, penaltyMs: 0 },
+      { passage: 690, deviation: 0, penaltyMs: 0 },
+    ]);
+    expect(r!.totalMs).toBe(200_000);
+  });
+
+  it('atraso e adiantamento: penaliza por minuto e soma ao total', () => {
+    const [r] = computeEnduroDay(chCfg(), [withCh('a', '1', 600, 632, 689)]);
+    expect(r!.controls[0]).toEqual({ passage: 632, deviation: 2, penaltyMs: 60_000 });
+    expect(r!.controls[1]).toEqual({ passage: 689, deviation: -1, penaltyMs: 30_000 });
+    expect(r!.chPenaltyMs).toBe(90_000);
+    expect(r!.totalMs).toBe(290_000);
+  });
+
+  it('valores por minuto diferentes para atraso e adiantamento', () => {
+    const c = chCfg({ chPenalty: { latePerMinuteMs: 60_000, earlyPerMinuteMs: 10_000, toleranceMinutes: 0, maxLateMinutes: null } });
+    const [r] = computeEnduroDay(c, [withCh('a', '1', 600, 631, 688)]);
+    expect(r!.controls.map((x) => x!.penaltyMs)).toEqual([60_000, 20_000]);
+  });
+
+  it('tolerância: desvio dentro dela não penaliza; acima penaliza só o excedente', () => {
+    const c = chCfg({ chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 1, maxLateMinutes: null } });
+    const [r] = computeEnduroDay(c, [withCh('a', '1', 600, 631, 686)]);
+    expect(r!.controls[0]).toEqual({ passage: 631, deviation: 1, penaltyMs: 0 });
+    expect(r!.controls[1]).toEqual({ passage: 686, deviation: -4, penaltyMs: 90_000 });
+  });
+
+  it('o piloto que larga mais tarde tem o ideal deslocado pela sua largada', () => {
+    const rows = computeEnduroDay(chCfg(), [withCh('a', '1', 600, 630, 690), withCh('b', '2', 601, 631, 691)]);
+    expect(rows.map((r) => r.chPenaltyMs)).toEqual([0, 0]);
+  });
+
+  it('atraso máximo estourado: OUT_OF_TIME, sem posição nem pontos, depois dos INCOMPLETE', () => {
+    const c = chCfg({ chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 0, maxLateMinutes: 10 } });
+    const rows = computeEnduroDay(c, [withCh('a', '1', 600, 641, 690), withCh('b', '2', 600, 630), withCh('c', '3', 600, 630, 690), withCh('d', '4', 600, 640, 690)]);
+    expect(rows.map((r) => [r.registrationId, r.position, r.status, r.points])).toEqual([
+      ['c', 1, 'FINISHED', 25],
+      ['d', 2, 'FINISHED', 22],
+      ['b', null, 'INCOMPLETE', 0],
+      ['a', null, 'OUT_OF_TIME', 0],
+    ]);
+    expect(rows[3]!.totalMs).toBeNull();
+    expect(rows[3]!.controls[0]).toEqual({ passage: 641, deviation: 11, penaltyMs: 330_000 });
+  });
+
+  it('CH faltando: INCOMPLETE, mantendo o detalhe dos CH digitados', () => {
+    const [r] = computeEnduroDay(chCfg(), [withCh('a', '1', 600, 630)]);
+    expect(r!.status).toBe('INCOMPLETE');
+    expect(r!.controls).toEqual([{ passage: 630, deviation: 0, penaltyMs: 0 }, null]);
+  });
+
+  it('sem largada (startMinute null): INCOMPLETE e CH sem detalhe', () => {
+    const [r] = computeEnduroDay(chCfg(), [withCh('a', '1', null, 630, 690)]);
+    expect(r!.status).toBe('INCOMPLETE');
+    expect(r!.controls).toEqual([null, null]);
+    expect(r!.chPenaltyMs).toBe(0);
+  });
+
+  it('startMinute omitido equivale a null', () => {
+    const e = { ...withCh('a', '1', 600, 630, 690) };
+    delete e.startMinute;
+    expect(computeEnduroDay(chCfg(), [e])[0]!.status).toBe('INCOMPLETE');
+  });
+
+  it('CH digitado fora da config é ignorado', () => {
+    const e = withCh('a', '1', 600, 630, 690);
+    e.controls = { ...e.controls, ch_zzzzzzzz: 5 };
+    expect(computeEnduroDay(chCfg(), [e])[0]!.status).toBe('FINISHED');
+  });
+
+  it('a penalidade conta no ranking e o desempate compara só as especiais', () => {
+    // totais iguais (230 s): a = 200 s de especiais + 30 s de CH; b = 230 s de especiais.
+    // O desempate olha só as especiais (melhor especial de a: 100 s < 115 s), então a vence.
+    const rows = computeEnduroDay(chCfg(), [withCh('a', '1', 600, 631, 690), { ...entry('b', '2', 115_000, 115_000), startMinute: 600, controls: { ch_aaaaaaa1: 630, ch_aaaaaaa2: 690 } }]);
+    expect(rows.map((r) => [r.registrationId, r.totalMs, r.position])).toEqual([
+      ['a', 230_000, 1],
+      ['b', 230_000, 2],
+    ]);
+  });
+});

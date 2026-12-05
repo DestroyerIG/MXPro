@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ENDURO_TIEBREAKS, type EnduroConfigV1, type MotocrossConfigV1, type RaceConfig, START_TYPES, TIEBREAKS } from './config.js';
+import { DEFAULT_CH_PENALTY, ENDURO_TIEBREAKS, type EnduroConfigV1, type MotocrossConfigV1, type RaceConfig, START_TYPES, TIEBREAKS } from './config.js';
 
 /**
  * Validação da configuração da prova (entrada da API e leitura do banco).
@@ -56,7 +56,42 @@ const specialSchema = z.object({
   name: z.string('Informe o nome da especial.').trim().min(1, 'Informe o nome da especial.').max(20, 'Use no máximo 20 caracteres no nome.'),
 });
 
-const enduroObject = z.object({
+const controlSchema = z.object({
+  key: z.string('CH sem chave.').regex(/^ch_[a-z0-9]{8}$/, 'Chave de CH inválida.'),
+  name: z.string('Informe o nome do CH.').trim().min(1, 'Informe o nome do CH.').max(20, 'Use no máximo 20 caracteres no nome.'),
+  idealOffsetMinutes: z
+    .number('Informe o tempo ideal do CH.')
+    .int('Use minutos inteiros no tempo ideal do CH.')
+    .min(0, 'O tempo ideal do CH não pode ser negativo.')
+    .max(1440, 'Use no máximo 24 horas no tempo ideal do CH.'),
+});
+
+const chPenaltySchema = z.object({
+  latePerMinuteMs: z
+    .number('Informe a penalidade por minuto de atraso.')
+    .int('Use um número inteiro de milissegundos na penalidade de atraso.')
+    .min(0, 'A penalidade de atraso não pode ser negativa.')
+    .max(600_000, 'Use no máximo 10 minutos por minuto de atraso.'),
+  earlyPerMinuteMs: z
+    .number('Informe a penalidade por minuto de adiantamento.')
+    .int('Use um número inteiro de milissegundos na penalidade de adiantamento.')
+    .min(0, 'A penalidade de adiantamento não pode ser negativa.')
+    .max(600_000, 'Use no máximo 10 minutos por minuto de adiantamento.'),
+  toleranceMinutes: z
+    .number('Informe a tolerância.')
+    .int('Use minutos inteiros na tolerância.')
+    .min(0, 'A tolerância não pode ser negativa.')
+    .max(60, 'Use no máximo 60 minutos de tolerância.'),
+  maxLateMinutes: z
+    .number('Informe o atraso máximo.')
+    .int('Use minutos inteiros no atraso máximo.')
+    .min(1, 'O atraso máximo precisa ser de pelo menos 1 minuto.')
+    .max(1440, 'Use no máximo 24 horas de atraso máximo.')
+    .nullable(),
+});
+
+const enduroObject = z
+  .object({
   schemaVersion: z.literal(1, 'Versão de configuração não suportada.'),
   modality: z.literal('ENDURO', 'Modalidade não suportada nesta versão.'),
   specials: z
@@ -71,9 +106,34 @@ const enduroObject = z.object({
         ctx.addIssue({ code: 'custom', message: 'Os nomes das especiais devem ser diferentes.' });
       }
     }),
+  controls: z
+    .array(controlSchema, 'Informe os CH.')
+    .max(30, 'Use no máximo 30 CH.')
+    .superRefine((list, ctx) => {
+      if (new Set(list.map((c) => c.key)).size !== list.length) {
+        ctx.addIssue({ code: 'custom', message: 'As chaves dos CH devem ser diferentes.' });
+      }
+      for (let i = 1; i < list.length; i++) {
+        if (list[i]!.idealOffsetMinutes < list[i - 1]!.idealOffsetMinutes) {
+          ctx.addIssue({ code: 'custom', message: 'Os tempos ideais dos CH precisam estar em ordem crescente.' });
+          break;
+        }
+      }
+    })
+    .default([]),
+  chPenalty: chPenaltySchema.default({ ...DEFAULT_CH_PENALTY }),
   points: pointsSchema,
   tiebreak: z.enum(ENDURO_TIEBREAKS, 'Escolha o critério de desempate.'),
-});
+})
+  .superRefine((cfg, ctx) => {
+    // Especiais e CH dividem o mesmo conjunto de nomes (sem diferenciar maiúsculas).
+    const names = [...cfg.specials.map((s) => s.name), ...cfg.controls.map((c) => c.name)].map((n) => n.toLowerCase());
+    if (new Set(names).size !== names.length) {
+      ctx.addIssue({ code: 'custom', path: ['controls'], message: 'Os nomes das especiais e dos CH devem ser diferentes.' });
+    }
+  });
+
+
 
 export const motocrossConfigSchema: z.ZodType<MotocrossConfigV1> = motocrossObject;
 export const enduroConfigSchema: z.ZodType<EnduroConfigV1> = enduroObject;

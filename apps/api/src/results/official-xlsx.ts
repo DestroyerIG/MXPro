@@ -1,6 +1,17 @@
 import { type AnyOfficialSnapshot, type EnduroOfficialSnapshot, type LiveRowStatus, type OfficialSnapshot, isEnduroSnapshot } from '@mxpro/shared';
 import ExcelJS from 'exceljs';
-import { CORRECTION_LABEL, dateTimeText, dayCellValue, dayText, formatPenalty, gapText, msToDisplay } from './official-format.ts';
+import {
+  CORRECTION_LABEL,
+  ENDURO_STATUS_LABEL,
+  chPenaltyText,
+  dateTimeText,
+  dayCellValue,
+  dayText,
+  formatPenalty,
+  gapText,
+  minuteToHHmm,
+  msToDisplay,
+} from './official-format.ts';
 import type { PdfRevision } from './official-pdf.ts';
 
 /**
@@ -117,14 +128,20 @@ export async function buildOfficialXlsx(snapshot: OfficialSnapshot, revision: Pd
 }
 
 /**
- * Planilha do Enduro: aba "Resultado" (Pos, Nº, Piloto, Equipe, Moto, ES… , Total, Dif., Situação, Pts) e aba
- * "Correções de tempo". Cada tempo tem a coluna em ms (oculta, para contas) e a formatada.
+ * Planilha do Enduro: aba "Resultado" (Pos, Nº, Piloto, Equipe, Moto, ES…, e com CH na config uma coluna
+ * `HH:mm` por CH e Penal. CH, depois Total, Dif., Situação, Pts) e aba "Correções de tempo". Cada tempo tem a
+ * coluna em ms (oculta, para contas) e a formatada. Snapshot antigo, sem CH, sai como antes.
  */
 export async function buildEnduroXlsx(snapshot: EnduroOfficialSnapshot, revision: PdfRevision): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.title = `Resultado oficial – ${snapshot.event.name} – ${snapshot.category.name} – ${dayText(snapshot.day)} – Revisão ${revision.revision}`;
   wb.created = new Date(revision.officializedAt);
   const time = (ms: number | null) => (ms === null ? null : msToDisplay(ms));
+  const controls = snapshot.controls ?? [];
+  const hasControls = controls.length > 0;
+  /** Valor formatado de uma correção: duração da especial ou horário "HH:mm" do CH. */
+  const correctionText = (kind: 'SPECIAL' | 'CONTROL' | undefined, ms: number | null) =>
+    kind === 'CONTROL' && ms !== null ? minuteToHHmm(Math.floor(ms / 60_000)) : time(ms);
 
   const ws = addSheet(wb, 'Resultado', [
     { header: 'POS', width: 14 },
@@ -136,26 +153,39 @@ export async function buildEnduroXlsx(snapshot: EnduroOfficialSnapshot, revision
       { header: `${s.name} (ms)`, width: 12, hidden: true },
       { header: s.name, width: 12 },
     ]),
+    ...controls.map((c) => ({ header: c.name, width: 8 })),
+    ...(hasControls
+      ? [
+          { header: 'Penal. CH (ms)', width: 12, hidden: true },
+          { header: 'Penal. CH', width: 10 },
+        ]
+      : []),
     { header: 'Total (ms)', width: 12, hidden: true },
     { header: 'Total', width: 12 },
     { header: 'Dif. (ms)', width: 12, hidden: true },
     { header: 'Dif.', width: 12 },
-    { header: 'Situação', width: 14 },
+    { header: 'Situação', width: 20 },
     { header: 'Pts', width: 6 },
   ]);
   for (const r of snapshot.enduroRows) {
+    const chPenaltyMs = r.chPenaltyMs ?? 0;
     ws.addRow([
-      r.position ?? 'Não completou',
+      r.position ?? ENDURO_STATUS_LABEL[r.status],
       r.raceNumber,
       r.fullName,
       r.team,
       r.bike,
       ...r.specials.flatMap((ms) => [ms, time(ms)]),
+      ...controls.map((_, i) => {
+        const passage = r.passages?.[i];
+        return passage === null || passage === undefined ? null : minuteToHHmm(passage);
+      }),
+      ...(hasControls ? [chPenaltyMs, chPenaltyText(chPenaltyMs)] : []),
       r.totalMs,
       time(r.totalMs),
       r.gapMs,
       r.gapMs === null ? null : `+${msToDisplay(r.gapMs)}`,
-      r.status === 'FINISHED' ? 'Classificado' : 'Não completou',
+      ENDURO_STATUS_LABEL[r.status],
       r.points,
     ]);
   }
@@ -163,7 +193,7 @@ export async function buildEnduroXlsx(snapshot: EnduroOfficialSnapshot, revision
   const corrections = addSheet(wb, 'Correções de tempo', [
     { header: 'Nº', width: 6 },
     { header: 'Piloto', width: 28 },
-    { header: 'Especial', width: 14 },
+    { header: hasControls ? 'Especial / CH' : 'Especial', width: 14 },
     { header: 'Antes (ms)', width: 12, hidden: true },
     { header: 'Antes', width: 12 },
     { header: 'Depois (ms)', width: 12, hidden: true },
@@ -172,7 +202,7 @@ export async function buildEnduroXlsx(snapshot: EnduroOfficialSnapshot, revision
     { header: 'Registrado em', width: 17 },
   ]);
   for (const c of snapshot.corrections) {
-    corrections.addRow([c.raceNumber, c.fullName, c.specialName, c.beforeMs, time(c.beforeMs), c.afterMs, c.afterMs === null ? 'apagado' : time(c.afterMs), c.reason, dateTimeText(c.at, snapshot.event.timeZone)]);
+    corrections.addRow([c.raceNumber, c.fullName, c.specialName, c.beforeMs, correctionText(c.kind, c.beforeMs), c.afterMs, c.afterMs === null ? 'apagado' : correctionText(c.kind, c.afterMs), c.reason, dateTimeText(c.at, snapshot.event.timeZone)]);
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

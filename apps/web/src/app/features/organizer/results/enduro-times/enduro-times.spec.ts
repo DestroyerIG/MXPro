@@ -27,7 +27,9 @@ function row(registrationId: string, raceNumber: string, patch: Partial<EnduroGr
     team: null,
     bike: 'KTM 300',
     times: {},
-    result: { position: null, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0 },
+    startAt: null,
+    controls: {},
+    result: { position: null, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0, chPenaltyMs: 0, controls: [] },
     ...patch,
   };
 }
@@ -42,13 +44,17 @@ function grid(patch: Partial<EnduroGridDto> = {}): EnduroGridDto {
       { key: 'es_aaaaaaaa', name: 'ES1' },
       { key: 'es_bbbbbbbb', name: 'ES2' },
     ],
+    controls: [],
+    chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 0, maxLateMinutes: null },
+    startGridGenerated: false,
+    timeZone: 'America/Sao_Paulo',
     state: 'PENDING',
     frozen: false,
     officialResultId: null,
     rows: [
       row(REG_1, '27', {
         times: { es_aaaaaaaa: 250_000, es_bbbbbbbb: 260_000 },
-        result: { position: 1, totalMs: 510_000, gapMs: 0, status: 'FINISHED', points: 25 },
+        result: { position: 1, totalMs: 510_000, gapMs: 0, status: 'FINISHED', points: 25, chPenaltyMs: 0, controls: [] },
       }),
       row(REG_2, '14', { times: { es_aaaaaaaa: 255_000 } }),
     ],
@@ -681,5 +687,226 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     await settle();
     await fixture.whenStable();
     expect(text(el)).toContain('Reabra o resultado para corrigir.');
+  });
+
+  describe('CH (controle de horário)', () => {
+    const CH1 = 'ch_aaaaaaaa';
+    const CH2 = 'ch_bbbbbbbb';
+    const START = '2099-03-13T12:00:00.000Z'; // 09:00 em America/Sao_Paulo
+
+    /** Grade com dois CH: o nº 27 largou às 09:00 e passou no CH1 às 09:32 (+2 min, +1:00); o nº 14 está fora do grid. */
+    function chGrid(patch: Partial<EnduroGridDto> = {}): EnduroGridDto {
+      return grid({
+        controls: [
+          { key: CH1, name: 'CH1', idealOffsetMinutes: 30 },
+          { key: CH2, name: 'CH2', idealOffsetMinutes: 90 },
+        ],
+        startGridGenerated: true,
+        rows: [
+          row(REG_1, '27', {
+            times: { es_aaaaaaaa: 250_000, es_bbbbbbbb: 260_000 },
+            startAt: START,
+            controls: { [CH1]: 572 },
+            result: { position: 1, totalMs: 570_000, gapMs: 0, status: 'FINISHED', points: 25, chPenaltyMs: 60_000, controls: [{ passage: 572, deviation: 2, penaltyMs: 60_000 }, null] },
+          }),
+          row(REG_2, '14', { times: { es_aaaaaaaa: 255_000 } }),
+        ],
+        ...patch,
+      });
+    }
+
+    const rows = () => el.querySelectorAll('tbody tr');
+    /** As duas caixas (hora, minuto) do CH `n` na linha `r` (as células de CH vêm depois das duas especiais). */
+    const clock = (r: number, n: 1 | 2) => [...rows()[r].querySelectorAll<HTMLElement>('[role="group"]')[1 + n].querySelectorAll<HTMLInputElement>('input')];
+    const cells = (r: number) => [...rows()[r].querySelectorAll('td')].map((td) => text(td));
+    const input = (box: HTMLInputElement, value: string) => {
+      box.focus();
+      box.value = value;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const paste = (box: HTMLInputElement, value: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => value } });
+      box.dispatchEvent(event);
+      return event;
+    };
+
+    it('mostra Largada, uma coluna por CH com o ideal, Penal. CH antes do Total e o desvio vindo da API', async () => {
+      await setup(chGrid());
+      const heads = [...el.querySelectorAll('thead th')].map((th) => text(th));
+      expect(heads).toEqual(['Nº', 'Piloto', 'Largada', 'ES1', 'ES2', 'CH1 ideal +0:30', 'CH2 ideal +1:30', 'Penal. CH', 'Total', 'Dif.', 'Pos.', 'Pts']);
+      expect(cells(0)[2]).toBe('09:00'); // fuso do evento
+      expect(clock(0, 1).map((b) => b.value)).toEqual(['09', '32']);
+      expect(cells(0)[5]).toContain('+2 min');
+      expect(cells(0)[7]).toBe('+1:00');
+      expect(clock(0, 1).map((b) => b.getAttribute('aria-label'))).toEqual(['CH1 do nº 27, hora', 'CH1 do nº 27, minuto']);
+    });
+
+    it('Largada aparece no fuso do evento (Manaus, UTC-4)', async () => {
+      await setup(chGrid({ timeZone: 'America/Manaus' }));
+      expect(cells(0)[2]).toBe('08:00'); // 12:00 UTC
+    });
+
+    it('Enter na hora vai para o minuto do mesmo CH; no minuto, para a próxima célula', async () => {
+      await setup(chGrid());
+      const enter = (box: HTMLInputElement) => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const [hh, mm] = clock(0, 1);
+      hh.focus();
+      enter(hh);
+      expect(document.activeElement).toBe(mm);
+      enter(mm);
+      expect(document.activeElement).toBe(clock(0, 2)[0]);
+    });
+
+    it('desvio: adiantamento e no horário; Penal. CH vazia quando zero', async () => {
+      const base = chGrid().rows[0];
+      await setup(
+        chGrid({
+          rows: [
+            { ...base, controls: { [CH1]: 569, [CH2]: 630 }, result: { ...base.result, chPenaltyMs: 0, controls: [{ passage: 569, deviation: -1, penaltyMs: 0 }, { passage: 630, deviation: 0, penaltyMs: 0 }] } },
+          ],
+        }),
+      );
+      expect(cells(0)[5]).toContain('−1 min');
+      expect(cells(0)[6]).toContain('no horário');
+      expect(cells(0)[7]).toBe('');
+    });
+
+    it('digitar hora e minuto grava timeMs = minuto do dia × 60000, pulando hora → minuto → próxima célula', async () => {
+      const fixture = await setup(chGrid());
+      const [hh, mm] = clock(0, 2);
+      input(hh, '1a0');
+      expect(hh.value).toBe('10');
+      expect(document.activeElement).toBe(mm);
+      input(mm, '05');
+      // A próxima célula seria o CH do nº 14, mas ele está fora do grid: o foco pula para a ES1 dele.
+      expect(document.activeElement).toBe(cell('second', 1));
+      leave(mm);
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: CH2, timeMs: 605 * 60_000 }] });
+      req.flush(chGrid());
+    });
+
+    it('colar 09:47 preenche as duas caixas e grava o horário', async () => {
+      const fixture = await setup(chGrid());
+      const [hh] = clock(0, 2);
+      hh.focus();
+      expect(paste(hh, '09:47').defaultPrevented).toBe(true);
+      await fixture.whenStable();
+      expect(clock(0, 2).map((b) => b.value)).toEqual(['09', '47']);
+      leave(hh);
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_1, specialKey: CH2, timeMs: 587 * 60_000 }] });
+      req.flush(chGrid());
+    });
+
+    it('hora inválida mostra erro na célula e não envia', async () => {
+      const fixture = await setup(chGrid());
+      const [hh, mm] = clock(0, 2);
+      input(hh, '25');
+      input(mm, '00');
+      leave(mm);
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      http.expectNone(`${URL}/times`);
+      expect(cells(0)[6]).toContain('Hora inválida: use de 00 a 23.');
+      expect(hh.getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('corrigir um CH já lançado pede motivo com o antes e o depois em hh:mm', async () => {
+      const fixture = await setup(chGrid());
+      const [hh, mm] = clock(0, 1);
+      input(hh, '09');
+      input(mm, '35');
+      leave(mm);
+      await fixture.whenStable();
+      const dialog = el.querySelector('dialog')!;
+      expect(dialog.open).toBe(true);
+      expect(text(dialog)).toContain('CH1: 09:32 → 09:35');
+    });
+
+    it('sem grid de largada: CH desabilitados e aviso com link para o grid do dia', async () => {
+      await setup(chGrid({ startGridGenerated: false, rows: [row(REG_1, '27'), row(REG_2, '14')] }));
+      expect(text(el)).toContain('Gere o grid de largada para lançar os CH.');
+      const link = [...el.querySelectorAll('a')].find((a) => text(a) === 'Ir para o grid de largada')!;
+      expect(link.getAttribute('href')).toBe(`/painel/eventos/${EVENT_ID}/enduro/${CATEGORY_ID}/${DAY}/grid`);
+      expect([...clock(0, 1), ...clock(1, 2)].every((b) => b.disabled)).toBe(true);
+      expect(cell('first', 1).disabled).toBe(false); // especiais continuam liberadas
+    });
+
+    it('piloto fora do grid: CH dele desabilitados com "Fora do grid"', async () => {
+      await setup(chGrid());
+      expect(clock(1, 1).every((b) => b.disabled)).toBe(true);
+      expect(cells(1)[5]).toContain('Fora do grid');
+      expect(cells(1)[2]).toBe('-');
+      expect(clock(0, 1).some((b) => b.disabled)).toBe(false);
+      expect(text(el)).not.toContain('Gere o grid de largada');
+    });
+
+    it('OUT_OF_TIME mostra "Fora do tempo máximo" na posição', async () => {
+      const base = chGrid().rows[0];
+      await setup(chGrid({ rows: [{ ...base, result: { ...base.result, position: null, totalMs: null, gapMs: null, status: 'OUT_OF_TIME', points: 0 } }] }));
+      expect(cells(0)[10]).toBe('Fora do tempo máximo');
+      expect(cells(0)[8]).toBe('-');
+    });
+
+    it('409 ENDURO_NOT_IN_GRID fica como erro na célula e não é repetido', async () => {
+      const fixture = await setup(chGrid());
+      const [hh, mm] = clock(0, 2);
+      input(hh, '10');
+      input(mm, '05');
+      leave(mm);
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const message = 'Este piloto não está no grid de largada do dia.';
+      http
+        .expectOne(`${URL}/times`)
+        .flush({ code: 'ENDURO_NOT_IN_GRID', message, details: [{ field: 'times.0.registrationId', message }] }, { status: 409, statusText: 'Conflict' });
+      await settle();
+      TestBed.tick();
+      http.match(URL).forEach((r) => r.flush(chGrid()));
+      await settle();
+      await fixture.whenStable();
+      expect(cells(0)[6]).toContain(message);
+      await wait(RETRY_MS * 4);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('409 ENDURO_GRID_REQUIRED marca só os CH do lote; a especial do mesmo lote é reenviada', async () => {
+      const fixture = await setup(chGrid());
+      await type(cell('second', 2), '4:12.300', fixture);
+      const [hh, mm] = clock(0, 2);
+      input(hh, '10');
+      input(mm, '05');
+      leave(mm);
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const first = http.expectOne(`${URL}/times`);
+      expect(first.request.body.times).toHaveLength(2);
+      first.flush({ code: 'ENDURO_GRID_REQUIRED', message: 'Gere o grid de largada antes de lançar os CH.' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+      TestBed.tick();
+      http.match(URL).forEach((r) => r.flush(chGrid()));
+      await settle();
+      await fixture.whenStable();
+      expect(cells(0)[6]).toContain('Gere o grid de largada antes de lançar os CH.');
+      await wait(BATCH_MS * 3);
+      const second = http.expectOne(`${URL}/times`);
+      expect(second.request.body).toEqual({ times: [{ registrationId: REG_2, specialKey: 'es_bbbbbbbb', timeMs: 252_300 }] });
+      second.flush(chGrid());
+      await wait(RETRY_MS * 4);
+      http.expectNone(`${URL}/times`);
+    });
+
+    it('sem CH nas regras: sem Largada, sem Penal. CH e sem aviso de grid', async () => {
+      await setup(grid({ startGridGenerated: false }));
+      expect(text(el.querySelector('thead')!)).not.toContain('Largada');
+      expect(text(el.querySelector('thead')!)).not.toContain('Penal. CH');
+      expect(text(el)).not.toContain('Gere o grid de largada');
+      expect(text(el)).not.toContain('Nos CH');
+    });
   });
 });

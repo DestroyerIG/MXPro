@@ -2,6 +2,7 @@
  * Contratos do resultado oficial (spec §5.4). Os tipos são importados pelo front com `import type`
  * (o bundle `live` não leva o Zod); os schemas de corpo de requisição só são usados pela API.
  */
+import type { EnduroChPenalty, EnduroControl, EnduroControlResult } from '@mxpro/rules-engine';
 import { z } from 'zod';
 import type { LiveDayDto, LiveGap, LiveHeatDto, LiveRowStatus } from './live.js';
 import type { TimingEventDto } from './timing.js';
@@ -78,8 +79,19 @@ export interface EnduroOfficialRow {
   specials: (number | null)[];
   totalMs: number | null;
   gapMs: number | null;
-  status: 'FINISHED' | 'INCOMPLETE';
+  status: 'FINISHED' | 'INCOMPLETE' | 'OUT_OF_TIME';
   points: number;
+  /*
+   * Campos do CH: opcionais porque snapshots gravados antes dos CH não os têm (leitura trata ausente como
+   * "sem CH": largada null, sem passagens, penalidade 0).
+   */
+  /** Largada do piloto no grid do dia (ISO); null = sem grid ou fora do grid. */
+  startAt?: string | null;
+  /** Passagem digitada por CH (minuto do dia), na ordem de `controls` do snapshot; null = sem passagem. */
+  passages?: (number | null)[];
+  /** Detalhe do motor por CH, na ordem de `controls`; null = sem passagem ou sem largada. */
+  controls?: (EnduroControlResult | null)[];
+  chPenaltyMs?: number;
 }
 
 /** Correção de tempo (substituição ou apagamento) feita no dia, para o PDF/planilha. */
@@ -87,6 +99,11 @@ export interface EnduroTimeCorrection {
   raceNumber: string;
   fullName: string;
   specialName: string;
+  /**
+   * `CONTROL` = passagem de CH: `beforeMs`/`afterMs` são minuto do dia × 60 000 (horário), não duração.
+   * Ausente em snapshots antigos = especial.
+   */
+  kind?: 'SPECIAL' | 'CONTROL';
   beforeMs: number | null;
   afterMs: number | null;
   reason: string;
@@ -101,6 +118,10 @@ export interface EnduroOfficialSnapshot {
   category: { eventCategoryId: string; categoryId: string; name: string };
   day: string;
   specials: { key: string; name: string }[];
+  /** CH da config congelada; ausente em snapshots antigos (= sem CH). */
+  controls?: EnduroControl[];
+  /** Penalidade dos CH da config congelada; ausente em snapshots antigos. */
+  chPenalty?: EnduroChPenalty;
   enduroRows: EnduroOfficialRow[];
   dayStandings: OfficialDayRow[];
   corrections: EnduroTimeCorrection[];

@@ -37,12 +37,17 @@ import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { EVENTS_URL, EventsApi, eventCategoriesUrl, rulesUrl } from '../events-api';
 import {
   type EnduroFormModel,
+  MAX_CONTROLS,
   MAX_SPECIALS,
+  chIssues,
   specialErrorIndex,
   toEnduroConfig,
   toEnduroFormModel,
+  withMovedControl,
   withMovedSpecial,
+  withNewControl,
   withNewSpecial,
+  withoutControl,
   restoredEnduroModel,
   withoutSpecial,
 } from './enduro-form-model';
@@ -80,6 +85,8 @@ const FINISH_OPTIONS = [
 ] as const;
 
 /** Erro de validação no formato do Signal Forms (o `kind` identifica a regra). */
+type EnduroOtherField = 'specials' | 'controls' | 'points' | 'tiebreak' | 'reason' | 'chLate' | 'chEarly' | 'chTolerance' | 'chMaxLate';
+
 const fail = (message: string) => ({ kind: 'rules', message });
 
 /** Inteiro entre min e max, ou a mensagem de erro. */
@@ -135,6 +142,7 @@ export class CategoryRules {
   /** Enduro ou Motocross: decide qual formulário a tela mostra. */
   protected readonly isEnduro = computed(() => this.category()?.modality === 'ENDURO');
   protected readonly maxSpecials = MAX_SPECIALS;
+  protected readonly maxControls = MAX_CONTROLS;
 
   protected readonly modelCards = MODEL_CARDS.map((c) => ({ ...c, ready: SUPPORTED.has(c.modality) }));
   protected readonly startOptions = START_TYPES.map((id) => ({ id, label: START_LABELS[id] }));
@@ -208,6 +216,9 @@ export class CategoryRules {
   /** Mesmo padrão do motocross: um `linkedSignal` que se refaz quando a categoria ou a versão salva muda. */
   protected readonly enduroModel = linkedSignal<EnduroFormModel>(() => toEnduroFormModel(enduroOrTemplate(this.rules.value()?.config)));
 
+  /** `computed` guarda o resultado e só recalcula quando o modelo muda; vários validadores o reaproveitam. */
+  private readonly ch = computed(() => chIssues(this.enduroModel()));
+
   protected readonly enduroForm = form(this.enduroModel, (p) => {
     disabled(p, { when: () => this.readOnly() });
     // applyEach: a mesma regra para cada especial da lista (e, mais abaixo, para cada posição de pontos).
@@ -220,6 +231,26 @@ export class CategoryRules {
         return same > 1 ? fail('Já existe uma especial com este nome.') : undefined;
       });
     });
+    // CH e penalidade: os textos e o schema do motor são checados juntos em `chIssues` (um `computed`
+    // que se refaz a cada tecla); cada validador só devolve a parte que cabe ao seu campo.
+    applyEach(p.controls, (control) => {
+      // `valueOf(control.key)`: a key estável do CH acha a posição dele na lista de erros.
+      validate(control.name, ({ valueOf }) => {
+        const message = this.ch().controls[this.controlIndex(valueOf(control.key))]?.name;
+        return message ? fail(message) : undefined;
+      });
+      validate(control.ideal, ({ valueOf }) => {
+        const message = this.ch().controls[this.controlIndex(valueOf(control.key))]?.ideal;
+        return message ? fail(message) : undefined;
+      });
+    });
+    validate(p.controls, () => (this.ch().list ? fail(this.ch().list!) : undefined));
+    validate(p.chLate, () => (this.ch().late ? fail(this.ch().late!) : undefined));
+    validate(p.chEarly, () => (this.ch().early ? fail(this.ch().early!) : undefined));
+    validate(p.chTolerance, () => (this.ch().tolerance ? fail(this.ch().tolerance!) : undefined));
+    // Com "Sem limite" marcado o campo fica desabilitado (e fora da validação).
+    disabled(p.chMaxLate, { when: () => this.enduroModel().chNoMaxLate });
+    validate(p.chMaxLate, () => (this.enduroModel().chNoMaxLate || !this.ch().maxLate ? undefined : fail(this.ch().maxLate!)));
     applyEach(p.points, (position) => {
       validate(position, ({ value }) => {
         const message = pointValueError(value());
@@ -237,7 +268,7 @@ export class CategoryRules {
   });
   protected readonly enduroPointsRows = computed(() => Math.ceil(this.enduroModel().points.length / 2));
   /** Erros da API por especial (índice) e geral (lista, pontos, desempate, motivo). */
-  private readonly enduroServerErrors = signal<{ special: Record<number, string>; other: Partial<Record<'specials' | 'points' | 'tiebreak' | 'reason', string>> }>({ special: {}, other: {} });
+  private readonly enduroServerErrors = signal<{ special: Record<number, string>; control: Record<string, string>; other: Partial<Record<EnduroOtherField, string>> }>({ special: {}, control: {}, other: {} });
   private readonly enduroRejected = signal<string | null>(null);
   private readonly enduroUnchanged = computed(() => this.enduroRejected() === JSON.stringify(this.enduroModel()));
 
@@ -248,8 +279,18 @@ export class CategoryRules {
     return state.errors()[0]?.message ?? server ?? null;
   }
 
-  protected enduroFieldError(name: 'specials' | 'points' | 'tiebreak' | 'reason'): string | null {
+  /** Erro do nome ou do tempo ideal do CH (`field` = nome do campo no modelo/API). */
+  protected controlError(index: number, field: 'name' | 'ideal'): string | null {
+    const server = this.enduroUnchanged() ? this.enduroServerErrors().control[`${index}.${field}`] : undefined;
+    const state = this.enduroForm.controls[index]?.[field]();
+    if (!state?.touched()) return server ?? null;
+    return state.errors()[0]?.message ?? server ?? null;
+  }
+
+  protected enduroFieldError(name: EnduroOtherField): string | null {
     const server = this.enduroUnchanged() ? this.enduroServerErrors().other[name] : undefined;
+    // A lista de CH mostra o erro sempre (o campo da lista inteira nunca recebe foco/toque).
+    if (name === 'controls') return this.ch().list ?? server ?? null;
     if (name === 'specials') return server ?? null;
     const state = this.enduroForm[name]();
     if (!state.touched()) return server ?? null;
@@ -264,6 +305,19 @@ export class CategoryRules {
   }
   protected moveSpecial(index: number, delta: -1 | 1): void {
     this.enduroModel.update((m) => withMovedSpecial(m, index, delta));
+  }
+  private controlIndex(key: string): number {
+    return this.enduroModel().controls.findIndex((c) => c.key === key);
+  }
+
+  protected addControl(): void {
+    this.enduroModel.update((m) => withNewControl(m));
+  }
+  protected removeControl(index: number): void {
+    this.enduroModel.update((m) => withoutControl(m, index));
+  }
+  protected moveControl(index: number, delta: -1 | 1): void {
+    this.enduroModel.update((m) => withMovedControl(m, index, delta));
   }
   protected restoreEnduroTemplate(): void {
     // Mantém as keys atuais: as especiais que ficam não podem perder os tempos já digitados.
@@ -284,18 +338,25 @@ export class CategoryRules {
         const saved = await this.api.saveRules(this.id(), this.eventCategoryId(), reason ? { config, reason } : { config });
         this.rules.set(saved);
         this.enduroForm().reset();
-        this.enduroServerErrors.set({ special: {}, other: {} });
+        this.enduroServerErrors.set({ special: {}, control: {}, other: {} });
         this.toasts.show(
           this.frozen() ? `${name}: versão ${saved.current?.version} das regras salva.` : `${name}: regras salvas.`,
           { tone: 'ok' },
         );
       } catch (err) {
         const problem = toApiProblem(err);
-        const errors: { special: Record<number, string>; other: Partial<Record<'specials' | 'points' | 'tiebreak' | 'reason', string>> } = { special: {}, other: {} };
+        const errors: { special: Record<number, string>; control: Record<string, string>; other: Partial<Record<EnduroOtherField, string>> } = { special: {}, control: {}, other: {} };
         for (const [path, message] of Object.entries(problem.fields)) {
           const index = specialErrorIndex(path);
           if (index !== null) errors.special[index] ??= message;
-          else if (path === 'specials' || path.startsWith('specials.')) errors.other.specials ??= message;
+          else if (/^controls\.\d+\.(name|idealOffsetMinutes)$/.test(path)) {
+            const [, i, field] = /^controls\.(\d+)\.(\w+)$/.exec(path)!;
+            errors.control[`${i}.${field === 'name' ? 'name' : 'ideal'}`] ??= message;
+          } else if (path === 'controls' || path.startsWith('controls.')) errors.other.controls ??= message;
+          else if (path.startsWith('chPenalty.')) {
+            const field = { latePerMinuteMs: 'chLate', earlyPerMinuteMs: 'chEarly', toleranceMinutes: 'chTolerance', maxLateMinutes: 'chMaxLate' }[path.slice(10)] as EnduroOtherField | undefined;
+            if (field) errors.other[field] ??= message;
+          } else if (path === 'specials' || path.startsWith('specials.')) errors.other.specials ??= message;
           else if (path.startsWith('points')) errors.other.points ??= message;
           else if (path === 'tiebreak' || path === 'reason') errors.other[path] ??= message;
         }

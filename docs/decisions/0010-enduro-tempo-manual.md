@@ -121,11 +121,41 @@ Primeira entrega do CH: o horário de largada de cada piloto (spec `docs/superpo
   `orderByRaceNumber` (nº de largada); os horários vêm de `enduroStartTimes`. A ordem e os parâmetros são escolhidos a cada
   geração, não ficam na config da prova (horário e intervalo mudam por dia; a config congela no primeiro tempo).
 - Regerar substitui a lista (não é evento de tempo) e grava `AuditLog` com antes e depois. É permitido só enquanto não há
-  tempo digitado naquela categoria e dia, o dia não está oficializado e o evento não está encerrado ou cancelado
-  (`409 ENDURO_GRID_LOCKED`). Gerar e digitar tempos usam o mesmo lock de aviso do banco.
+  passagem de CH vigente naquela categoria e dia (ver a seção dos CH; até os CH, qualquer tempo digitado travava), o dia
+  não está oficializado e o evento não está encerrado ou cancelado (`409 ENDURO_GRID_LOCKED`). Gerar e digitar tempos
+  usam o mesmo lock de aviso do banco.
 - Entram os inscritos confirmados; quem confirma depois aparece em "fora do grid" e o grid fica "desatualizado".
 - Horário gravado em UTC e exibido no fuso do evento (08:00 em America/Sao_Paulo = 11:00Z).
 - Migração aditiva `enduro_grid_largada`. O CH (atraso e adiantamento a partir desse horário) é a próxima entrega.
+
+## Controles de horário (CH) do Enduro
+
+Segunda entrega do CH (spec `docs/superpowers/specs/2026-12-05-enduro-ch-design.md`). A config ganha `controls`
+(nome e tempo ideal desde a largada, em minutos) e `chPenalty` (por minuto de atraso e de adiantamento, tolerância e
+atraso máximo), opcionais com padrão: config salva antes continua válida e calcula como antes.
+
+- **Armazenamento:** a passagem no CH reusa `enduro_stage_times`, com `specialKey` = chave `ch_…` do CH e `timeMs` =
+  minuto do dia (fuso do evento) × 60 000 (00:00 a 23:59). Sem migração: append-only, correção com motivo, auditoria,
+  bloqueio do grid, `409 RESULT_OFFICIAL` e oficialização valem igual. O corpo de gravação valida pelo prefixo: `ch_`
+  exige minuto inteiro ("Horário inválido."); `es_` (e qualquer outra chave) segue de 1 s a 24 h. Chave de CH fora da
+  config é recusada ("CH não existe nas regras atuais da categoria.").
+- **Largada:** vem de `enduro_start_positions.startAt`, convertida para minuto do dia no fuso do evento e **truncada**
+  (o grid usa intervalos de 30 s; quem larga 08:00:30 conta como 08:00). A API só aceita passagem de CH com grid
+  gerado (`409 ENDURO_GRID_REQUIRED`) e de piloto que está nele (`409 ENDURO_NOT_IN_GRID`); sem largada o CH não conta.
+  Apagar uma passagem (null) continua permitido.
+- **Trava do grid:** o grid do dia só trava quando há ao menos uma passagem de CH **vigente** (o último registro de
+  alguma célula inscrição × CH tem horário). Tempo de especial não depende da largada e não trava: assim, digitar as ES
+  antes de gerar o grid (largada no papel) ou acrescentar CH às regras depois não cria um beco sem saída. Apagar todas
+  as passagens destrava; dia oficializado continua travado. Gravar tempos e gerar o grid usam o mesmo lock de aviso.
+- **Piloto que confirma depois do grid** fica "fora do grid": com passagem de CH já lançada o grid não pode ser regerado,
+  e com CH na config ele fica "Não completou". Incluir uma posição num grid existente é trabalho futuro.
+- **Snapshot oficial:** ganha `controls`, `chPenalty` e por linha `startAt`, `passages`, `controls` (detalhe do motor) e
+  `chPenaltyMs`, todos opcionais na leitura; snapshot antigo é lido como "sem CH". Correção de passagem entra na seção de
+  correções com `kind: 'CONTROL'` e o valor em `HH:mm`.
+- **PDF e planilha:** com CH na config, coluna Penal. CH (`+m:ss`, "-" quando zero) antes de Total; a planilha traz
+  ainda uma coluna `HH:mm` por CH. "Fora do tempo máximo" (status `OUT_OF_TIME`) no lugar da posição e na situação.
+- Passagem depois da meia-noite não é tratada (prova no mesmo dia). O ranking do campeonato não muda (usa posição e
+  pontos).
 
 ## Pendências com o contratante
 
@@ -133,7 +163,8 @@ Primeira entrega do CH: o horário de largada de cada piloto (spec `docs/superpo
   soma os dias oficiais da etapa, como no motocross. Se quiser o acumulado, entra como opção da config
   (`aggregate: 'PER_DAY' | 'ACCUMULATED'`) sem mudar a tabela de tempos.
 - **Critério de desempate preferido.** O padrão é `BEST_SPECIAL`.
-- **Controles de horário (CH)** e o equipamento de cronometragem seguem em aberto para a fase 8.
+- **Regras exatas dos CH** (penalidade por minuto, tolerância, atraso máximo): configuráveis, com os padrões acima até
+  a resposta. O equipamento de cronometragem segue em aberto.
 
 ## Consequências
 
