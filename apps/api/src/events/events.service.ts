@@ -14,7 +14,7 @@ import { AppError } from '../errors.ts';
  * O relógio (`now`) entra como parâmetro: o mesmo código é testável em qualquer data.
  *
  * Ciclo de vida: DRAFT → PUBLISHED → FINISHED; DRAFT/PUBLISHED → CANCELED.
- * Evento com dados vinculados é cancelado, nunca apagado (só rascunho vazio pode ser excluído).
+ * Excluir (qualquer status, com tudo o que o evento tem) fica em `event-deletion.service.ts` (ADR 0011).
  */
 
 const include = {
@@ -190,20 +190,4 @@ export async function cancelEvent(db: PrismaClient, id: string, now: Date): Prom
   }
   await db.event.updateMany({ where: { id, status: { in: ['DRAFT', 'PUBLISHED'] } }, data: { status: 'CANCELED' } });
   return getEvent(db, id, now);
-}
-
-/** Exclui de vez: só rascunho sem categorias nem baterias (o resto é cancelado). */
-export async function deleteEvent(db: PrismaClient, id: string): Promise<void> {
-  await findOrFail(db, id); // 404 se não existir
-  // Condição e exclusão num comando só: se alguém adicionar uma categoria no meio, nada é apagado.
-  const { count } = await db.event.deleteMany({
-    where: { id, status: 'DRAFT', categories: { none: {} }, heats: { none: {} } },
-  });
-  if (count === 0) {
-    throw new AppError(
-      409,
-      'EVENT_NOT_DELETABLE',
-      'Só um rascunho sem categorias nem baterias pode ser excluído. Para os demais, use "Cancelar evento".',
-    );
-  }
 }

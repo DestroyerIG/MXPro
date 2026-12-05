@@ -66,7 +66,7 @@ describe('campeonatos', () => {
     const champ = await createChampionship();
     const event = await createEvent({ championshipId: champ.id, stageNumber: 1 });
     expect((await asOrganizer('DELETE', `/api/championships/${champ.id}`)).json().code).toBe('CHAMPIONSHIP_HAS_EVENTS');
-    await asOrganizer('DELETE', `/api/events/${event.id}`);
+    await asOrganizer('DELETE', `/api/events/${event.id}`, { confirmName: event.name });
     expect((await asOrganizer('DELETE', `/api/championships/${champ.id}`)).statusCode).toBe(204);
   });
 
@@ -266,20 +266,12 @@ describe('ciclo de vida: publicar, cancelar e excluir', () => {
     expect((await asOrganizer('POST', `/api/events/${event.id}/cancel`, {})).statusCode).toBe(409);
   });
 
-  it('exclui rascunho vazio', async () => {
+  it('exclui com o nome do evento (casos completos em event-deletion.test.ts)', async () => {
     const event = await createEvent();
-    expect((await asOrganizer('DELETE', `/api/events/${event.id}`)).statusCode).toBe(204);
+    await addCategory(event.id);
+    expect((await asOrganizer('DELETE', `/api/events/${event.id}`, { confirmName: EVENT.name })).statusCode).toBe(204);
     expect(await db.event.count()).toBe(0);
-  });
-
-  it('NÃO exclui rascunho com categoria nem evento publicado (orienta a cancelar)', async () => {
-    const draft = await createEvent();
-    await addCategory(draft.id);
-    const res = await asOrganizer('DELETE', `/api/events/${draft.id}`);
-    expect(res.statusCode).toBe(409);
-    expect(res.json().message).toContain('Cancelar evento');
-    expect(await db.event.count()).toBe(1);
-    expect(await db.eventCategory.count()).toBe(1);
+    expect(await db.eventCategory.count()).toBe(0);
   });
 });
 

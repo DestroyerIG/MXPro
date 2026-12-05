@@ -276,7 +276,8 @@ export interface WebhookInput {
   query: Record<string, unknown>;
   body: unknown;
 }
-export type WebhookResult = 'processed' | 'ignored' | 'duplicate';
+/** `unknown-payment`: pedido sem pagamento no banco (outra venda da conta ou pagamento de evento excluído, ADR 0011). */
+export type WebhookResult = 'processed' | 'ignored' | 'duplicate' | 'unknown-payment';
 
 const header = (h: WebhookInput['headers'], name: string) => {
   const v = h[name];
@@ -322,7 +323,18 @@ export async function handleWebhook(deps: PixDeps, input: WebhookInput): Promise
   const payment = await deps.db.payment.findUnique({
     where: { provider_providerChargeId: { provider: PROVIDER, providerChargeId: dataId } },
   });
-  if (payment) await syncPayment(deps, payment.id);
+  let result: WebhookResult = payment ? 'processed' : 'unknown-payment';
+  if (payment) {
+    try {
+      await syncPayment(deps, payment.id);
+    } catch (err) {
+      // O evento (com o pagamento) foi excluído enquanto o aviso era processado: nada a aplicar.
+      if (!isRecordNotFound(err)) throw err;
+      result = 'unknown-payment';
+    }
+  }
   await deps.db.paymentWebhookEvent.update({ where: { id: event.id }, data: { processedAt: now } });
-  return payment ? 'processed' : 'ignored';
+  return result;
 }
+
+const isRecordNotFound = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025';

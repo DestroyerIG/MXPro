@@ -10,6 +10,7 @@ import type {
   CreateHeatRequest,
   EventCategoryDto,
   EventCategoryRulesDto,
+  EventDeletionSummaryDto,
   EventDto,
   EnduroStartGridDto,
   EventSponsorDto,
@@ -58,8 +59,13 @@ export class EventsApi {
   cancel(id: string, reason: string): Promise<EventDto> {
     return firstValueFrom(this.http.post<EventDto>(`${EVENTS_URL}/${id}/cancel`, reason ? { reason } : {}));
   }
-  remove(id: string): Promise<void> {
-    return firstValueFrom(this.http.delete<void>(`${EVENTS_URL}/${id}`));
+  /** Prévia da exclusão: quanta coisa o evento tem (mostrada antes de confirmar). */
+  deletionSummary(id: string): Promise<EventDeletionSummaryDto> {
+    return firstValueFrom(this.http.get<EventDeletionSummaryDto>(`${EVENTS_URL}/${id}/deletion-summary`));
+  }
+  /** Exclui o evento com tudo o que ele tem. DELETE com corpo: o Angular exige passar em `body`. */
+  remove(id: string, confirmName: string): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${EVENTS_URL}/${id}`, { body: { confirmName } }));
   }
   createChampionship(body: ChampionshipInput): Promise<ChampionshipDto> {
     return firstValueFrom(this.http.post<ChampionshipDto>(CHAMPIONSHIPS_URL, body));

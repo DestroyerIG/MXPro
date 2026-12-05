@@ -110,7 +110,7 @@ enum Modality {
   CUSTOM
 }
 
-/// Ciclo de vida do evento. Evento com dados vinculados é CANCELADO, nunca apagado.
+/// Ciclo de vida do evento. Excluir (qualquer status) apaga o evento com tudo o que ele tem (ADR 0011).
 enum EventStatus {
   /// Em montagem: só a equipe vê.
   DRAFT

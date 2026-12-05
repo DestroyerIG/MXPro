@@ -20,9 +20,10 @@
     </div>
   </header>
 
-  <!-- Ações do ciclo de vida (só organizador, só em evento existente e não congelado). -->
+  <!-- Ações do ciclo de vida (só organizador, só em evento existente; publicar/cancelar somem quando congelado). -->
   @if (event.value(); as e) {
-    @if (canEdit() && !locked()) {
+    @if (canEdit()) {
+      <app-delete-event-dialog #deleteDialog [eventId]="e.id" (deleted)="onDeleted()" />
       <div class="mt-4 flex flex-wrap gap-2" aria-label="Ações do evento" role="group">
         @if (e.status === 'DRAFT') {
           <button uiButton type="button" [disabled]="busy()" (click)="publish()">Publicar evento</button>
@@ -38,10 +39,11 @@
             </button>
           }
         }
-        <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="cancelDialog.open()">Cancelar evento</button>
-        @if (deletable()) {
-          <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="deleteDialog.open()">Excluir rascunho</button>
+        @if (!locked()) {
+          <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="cancelDialog.open()">Cancelar evento</button>
         }
+        <!-- Excluir vale para qualquer status (ADR 0011); só o organizador vê. -->
+        <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="deleteDialog.open()">Excluir evento</button>
       </div>
       @if (actionError(); as message) {
         <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
@@ -204,9 +206,6 @@
     ></textarea>
   </ui-confirm-dialog>
 
-  <ui-confirm-dialog #deleteDialog heading="Excluir este rascunho?" confirmLabel="Excluir rascunho" (confirmed)="deleteEvent()">
-    <p>O rascunho será apagado de vez. Esta ação não pode ser desfeita.</p>
-  </ui-confirm-dialog>
 } @else if (event.error()) {
   <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
     <p class="font-bold">Não foi possível abrir este evento.</p>
