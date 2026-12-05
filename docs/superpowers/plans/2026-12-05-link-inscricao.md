@@ -15,7 +15,7 @@ na lista de eventos.
 ## Global Constraints
 
 - Textos de UI em pt-BR, exatamente: "Link de inscrição", "Copiar", "Abrir", "Baixar QR Code",
-  "Copiar link", "Link copiado", "Não foi possível copiar. Selecione o link e copie.",
+  "Copiar link", "Link copiado", "Não foi possível copiar. Selecione o link e copie." (no cartão do painel; na lista: "Não foi possível copiar. Abra o evento e copie o link no painel."),
   "Publique o evento para abrir as inscrições."
 - URL = `location.origin + '/inscricao/' + eventId` (nada de domínio hardcoded).
 - Componentes standalone + OnPush; nada de lógica de negócio no template; foco visível; botões com rótulo acessível.

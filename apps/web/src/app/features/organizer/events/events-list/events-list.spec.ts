@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import type { Role } from '@mxpro/shared';
 import { routes } from '../../../../app.routes';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
+import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { EVENTS_URL } from '../events-api';
 import { DRAFT_STAGE_3, eventDto, settle } from '../events.testing';
 
@@ -110,17 +111,26 @@ describe('EventsList (/painel/eventos)', () => {
     expect(root.querySelectorAll('table tbody tr')).toHaveLength(1);
   });
 
-  it('"Copiar link" aparece só nos eventos publicados e copia o link de inscrição', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    const { root, respond, tableRows } = await open();
-    await respond({ events: [eventDto(), DRAFT_STAGE_3] });
-    const [published, draft] = tableRows();
-    expect(draft.textContent).not.toContain('Copiar link');
-    const button = Array.from(published.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Copiar link')!;
-    button.click();
-    await settle();
-    expect(writeText).toHaveBeenCalledWith(`${location.origin}/inscricao/${eventDto().id}`);
-    expect(root.querySelectorAll('button').length).toBeGreaterThan(0);
+  describe('Copiar link', () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    afterEach(() => {
+      // Devolve a área de transferência original para não vazar o stub para outros testes.
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as unknown as Record<string, unknown>)['clipboard'];
+    });
+
+    it('aparece só nos eventos publicados e copia o link de inscrição, com aviso', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      const { respond, tableRows } = await open();
+      await respond({ events: [eventDto(), DRAFT_STAGE_3, eventDto({ id: 'f', name: 'F', status: 'FINISHED' }), eventDto({ id: 'c', name: 'C', status: 'CANCELED' })] });
+      const rows = tableRows();
+      const hasButton = (tr: Element) => Array.from(tr.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Copiar link');
+      expect(rows.map(hasButton)).toEqual([true, false, false, false]);
+      Array.from(rows[0].querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Copiar link')!.click();
+      await settle();
+      expect(writeText).toHaveBeenCalledWith(`${location.origin}/inscricao/${eventDto().id}`);
+      expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Link copiado');
+    });
   });
 });

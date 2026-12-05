@@ -18,7 +18,7 @@ A página pública existe (`/inscricao/:eventId`), mas nenhuma tela do painel mo
    - Evento em **rascunho**: no lugar do link, "Publique o evento para abrir as inscrições."
    - Evento **encerrado** ou **cancelado**: o cartão não aparece.
 2. **Lista de eventos** (`events-list`): botão **"Copiar link"** em cada evento publicado, na tabela e nos
-   cartões do celular, com o mesmo aviso.
+   cartões do celular, com o mesmo aviso de "Link copiado". Exceção: se copiar falhar na lista (que não tem campo para selecionar), o aviso é "Não foi possível copiar. Abra o evento e copie o link no painel."
 
 ## Decisões (minhas, sem pergunta ao usuário)
 

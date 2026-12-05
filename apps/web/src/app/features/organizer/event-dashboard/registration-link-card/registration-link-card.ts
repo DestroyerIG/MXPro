@@ -49,8 +49,11 @@ export class RegistrationLinkCard {
       const a = document.createElement('a');
       a.href = href;
       a.download = `inscricao-${slugify(this.event().name) || 'evento'}.png`;
+      // Anexar ao body e revogar só depois: Firefox/Safari podem perder o download se o blob sumir já no clique.
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(href);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch {
       this.toast.show('Não foi possível gerar o QR Code.', { tone: 'danger' });
     }

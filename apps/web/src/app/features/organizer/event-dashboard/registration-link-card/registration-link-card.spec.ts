@@ -14,6 +14,15 @@ describe('RegistrationLinkCard', () => {
     return { fixture, el, button, toast: TestBed.inject(ToastService) };
   }
 
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  afterEach(() => {
+    // Devolve a área de transferência original para não vazar o stub para outros testes.
+    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+    else delete (navigator as unknown as Record<string, unknown>)['clipboard'];
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   function stubClipboard(writeText: (t: string) => Promise<void>) {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   }
@@ -64,5 +73,27 @@ describe('RegistrationLinkCard', () => {
     fixture.componentRef.setInput('event', eventDto({ id: 'outro-id' }));
     await fixture.whenStable();
     expect(el.querySelector<HTMLInputElement>('input')!.value).toBe(`${location.origin}/inscricao/outro-id`);
+  });
+
+  it('Baixar QR Code baixa inscricao-<slug>.png e revoga a URL depois', async () => {
+    const blob = new Blob(['x'], { type: 'image/png' });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: () => undefined } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(blob));
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:fake');
+    URL.revokeObjectURL = vi.fn();
+    let downloaded = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloaded = this.download;
+    });
+    const { button, fixture } = await render(eventDto({ name: 'Copa Verão / Etapa 2' }));
+    vi.useFakeTimers();
+    button('Baixar QR Code').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(downloaded).toBe('inscricao-copa-verao-etapa-2.png');
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake');
+    expect(document.body.querySelector('a[download]')).toBeNull();
+    await fixture.whenStable();
   });
 });
