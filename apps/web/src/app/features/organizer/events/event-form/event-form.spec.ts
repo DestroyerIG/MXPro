@@ -301,6 +301,49 @@ describe('EventForm (/painel/eventos/novo e /painel/eventos/:id)', () => {
         expect(dialog.open).toBe(false);
       });
 
+      it('o carregamento e o resumo ficam numa região live (role="status")', async () => {
+        const { dialog } = await openDialog();
+        const live = dialog.querySelector('[role="status"]')!;
+        expect(live.getAttribute('aria-live')).toBe('polite');
+        expect(live.textContent).toContain('Isto apaga o evento');
+      });
+
+      it('resposta atrasada de uma abertura anterior não sobrescreve a atual', async () => {
+        const page = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
+        const openBtn = () => page.root.querySelector<HTMLButtonElement>('[role="group"] button:last-child')!;
+        const dialog = page.root.querySelector('app-delete-event-dialog dialog') as HTMLDialogElement;
+        openBtn().click();
+        await page.stable();
+        const first = http.expectOne(`${DELETE_URL}/deletion-summary`);
+        dialog.close();
+        openBtn().click();
+        await page.stable();
+        const second = http.expectOne(`${DELETE_URL}/deletion-summary`);
+        second.flush({ ...SUMMARY, registrations: 7 });
+        await page.stable();
+        first.flush({ ...SUMMARY, registrations: 999 });
+        await page.stable();
+        const items = Array.from(dialog.querySelectorAll('li')).map((li) => li.textContent?.trim());
+        expect(items).toContain('7 inscrições');
+        expect(items).not.toContain('999 inscrições');
+      });
+
+      it('com a exclusão em andamento, "Voltar" fica desabilitado e Esc é bloqueado', async () => {
+        const { dialog, confirm, typeName, stable } = await openDialog();
+        await typeName(SUMMARY.eventName);
+        confirm().click();
+        await stable();
+        const voltar = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Voltar')!;
+        expect(voltar.disabled).toBe(true);
+        const esc = new Event('cancel', { cancelable: true });
+        dialog.dispatchEvent(esc);
+        expect(esc.defaultPrevented).toBe(true);
+        http.expectOne({ method: 'DELETE', url: DELETE_URL }).flush({ code: 'X', message: 'Falhou.' }, { status: 400, statusText: 'Bad Request' });
+        await stable();
+        expect(voltar.disabled).toBe(false);
+        expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Falhou.');
+      });
+
       it('erro da API aparece no diálogo, que continua aberto', async () => {
         const { dialog, confirm, typeName, stable, root } = await openDialog();
         await typeName(SUMMARY.eventName);

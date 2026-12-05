@@ -23,10 +23,13 @@ let nextId = 0;
       #dialog
       [attr.aria-labelledby]="headingId"
       class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
+      (cancel)="onCancel($event)"
     >
       <form method="dialog" class="grid gap-4 p-5" (submit)="confirm($event)">
         <h2 [id]="headingId" class="text-lg font-bold">Excluir este evento?</h2>
-        <div class="grid gap-3 text-sm text-ink-2">
+        <!-- role="status" (aria-live polite): o leitor de tela anuncia "Carregando…" e, depois, o resumo que o substitui.
+             O container fica sempre no DOM; região live criada junto com o conteúdo costuma não ser anunciada. -->
+        <div class="grid gap-3 text-sm text-ink-2" role="status" aria-live="polite">
           @if (summary(); as s) {
             <p>
               Isto apaga o evento <strong class="text-ink">{{ s.eventName }}</strong> e tudo o que ele tem. Não dá para desfazer.
@@ -65,7 +68,7 @@ let nextId = 0;
           }
         </div>
         <div class="flex flex-wrap justify-end gap-2">
-          <button uiButton type="button" variant="secondary" autofocus (click)="close()">Voltar</button>
+          <button uiButton type="button" variant="secondary" autofocus [disabled]="busy()" (click)="close()">Voltar</button>
           <button uiButton type="submit" variant="danger" [disabled]="!canConfirm()">
             {{ busy() ? 'Excluindo…' : 'Excluir evento' }}
           </button>
@@ -116,6 +119,14 @@ export class DeleteEventDialog {
     return list;
   });
 
+  /** Número da busca de resumo em andamento: respostas de aberturas anteriores são ignoradas. */
+  private loadToken = 0;
+
+  /** Esc durante a exclusão: bloqueado, senão uma falha da API passaria sem ninguém ver. */
+  protected onCancel(event: Event): void {
+    if (this.busy()) event.preventDefault();
+  }
+
   /** Abre o diálogo e busca a prévia na API (sempre a mais recente: o evento pode ter mudado). */
   async open(): Promise<void> {
     this.summary.set(null);
@@ -123,14 +134,17 @@ export class DeleteEventDialog {
     this.error.set(null);
     this.typed.set('');
     this.dialog().nativeElement.showModal();
+    const token = ++this.loadToken;
     try {
-      this.summary.set(await this.api.deletionSummary(this.eventId()));
+      const result = await this.api.deletionSummary(this.eventId());
+      if (token === this.loadToken) this.summary.set(result);
     } catch (err) {
-      this.loadError.set(toApiProblem(err).message);
+      if (token === this.loadToken) this.loadError.set(toApiProblem(err).message);
     }
   }
 
   close(): void {
+    if (this.busy()) return;
     this.dialog().nativeElement.close();
   }
 
@@ -142,6 +156,7 @@ export class DeleteEventDialog {
     this.error.set(null);
     try {
       await this.api.remove(this.eventId(), this.typed().trim());
+      this.busy.set(false); // close() não fecha enquanto ocupado
       this.close();
       this.deleted.emit();
     } catch (err) {
