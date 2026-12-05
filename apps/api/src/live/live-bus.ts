@@ -45,6 +45,11 @@ export interface LiveHub {
    * são recalculadas: a tabela delas passa a mostrar (ou deixa de mostrar) o congelado. Nunca lança.
    */
   publishOfficial(eventId: string, categoryId: string, day: string, heatIds: readonly string[]): void;
+  /**
+   * O evento foi excluído (ADR 0011): tira do cache o evento, os dias e as baterias dele, esquece as versões e
+   * encerra os streams abertos (a reconexão recebe 404). Nunca lança.
+   */
+  forgetEvent(eventId: string, heatIds: readonly string[]): void;
   /** Assina o evento. `end` é chamado se o hub fechar (desligamento da API). Devolve a função que desinscreve. */
   subscribe(eventId: string, send: LiveSend, end?: () => void): () => void;
   /** true quando já há `maxConnections` streams abertos. */
@@ -198,6 +203,24 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
         for (const heatId of heatIds) notifyHeatChanged(heatId);
       } catch (err) {
         log.error({ err, eventId }, 'ao vivo: falha ao publicar o resultado oficial');
+      }
+    },
+    forgetEvent(eventId, heatIds) {
+      try {
+        eventCache.delete(eventId);
+        dayCache.deleteWhere((key) => key.startsWith(`${eventId}|`));
+        onAir.delete(eventId);
+        for (const heatId of heatIds) {
+          heatCache.delete(heatId);
+          versions.delete(heatId);
+          heatEvent.delete(heatId);
+          dirty.delete(heatId);
+          clearTimeout(timers.get(heatId));
+          timers.delete(heatId);
+        }
+        for (const sub of [...(subscribers.get(eventId) ?? [])]) sub.end?.();
+      } catch (err) {
+        log.error({ err, eventId }, 'ao vivo: falha ao esquecer o evento excluído');
       }
     },
     subscribe(eventId, send, end) {

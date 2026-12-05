@@ -122,6 +122,39 @@ export const cancelEventSchema = z.object({
   reason: z.string().trim().max(500, 'Use no máximo 500 caracteres.').optional(),
 });
 
+// ─── Exclusão do evento com tudo o que ele tem (ADR 0011) ───────────────────────────────────
+
+/**
+ * Corpo de DELETE /api/events/:id. O nome digitado é comparado com o do evento (com `trim()`,
+ * diferenciando maiúsculas) no servidor; diferente → `400 EVENT_NAME_MISMATCH`.
+ */
+export const deleteEventSchema = z.object({
+  confirmName: z
+    .string('Digite o nome do evento para confirmar.')
+    .trim()
+    .min(1, 'Digite o nome do evento para confirmar.')
+    .max(200, 'Use no máximo 200 caracteres.'),
+});
+export type DeleteEventRequest = z.input<typeof deleteEventSchema>;
+
+/** Confere o nome digitado para excluir (mesma regra no front e na API). */
+export const deleteConfirmationMatches = (eventName: string, typed: string): boolean => typed.trim() === eventName.trim();
+
+/** Resposta de GET /api/events/:id/deletion-summary: o que a exclusão vai apagar (contagens inteiras). */
+export interface EventDeletionSummaryDto {
+  eventName: string;
+  categories: number;
+  heats: number;
+  registrations: number;
+  payments: number;
+  paidPayments: number;
+  pendingPayments: number;
+  timingEvents: number;
+  enduroTimes: number;
+  officialResults: number;
+  championshipName: string | null;
+}
+
 // ─── Patrocinadores do evento (telão e página pública) ──────────────────────────────────────
 
 export const MAX_EVENT_SPONSORS = 20;

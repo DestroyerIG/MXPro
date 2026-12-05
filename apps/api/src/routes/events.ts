@@ -3,13 +3,13 @@ import type { FastifyInstance } from 'fastify';
 import {
   cancelEvent,
   createEvent,
-  deleteEvent,
   getEvent,
   listEvents,
   publishEvent,
   updateEvent,
 } from '../events/events.service.ts';
 import { getEventDashboard } from '../events/dashboard.service.ts';
+import { deleteEventCompletely, getDeletionSummary } from '../events/event-deletion.service.ts';
 import { existingEvent } from '../events/event-guard.ts';
 import { listSponsors, replaceSponsors } from '../events/sponsors.service.ts';
 import { idParam } from './params.ts';
@@ -72,10 +72,17 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     return event;
   });
 
+  // Prévia da exclusão (o que vai ser apagado) para a tela de confirmação.
+  app.get('/events/:id/deletion-summary', { preHandler: organizer }, async (request) =>
+    getDeletionSummary(app.db, eventId(request.params)),
+  );
+
+  // Exclui o evento com tudo o que ele tem (ADR 0011); exige o nome do evento no corpo.
   app.delete('/events/:id', { preHandler: organizer }, async (request, reply) => {
     const id = eventId(request.params);
-    await deleteEvent(app.db, id);
-    request.log.info({ userId: request.user?.id, eventId: id }, 'evento excluído');
+    const { summary, heatIds } = await deleteEventCompletely(app.db, id, request.body ?? {}, request.user!.id);
+    app.live.forgetEvent(id, heatIds);
+    request.log.warn({ userId: request.user?.id, eventId: id, summary }, 'evento excluído com tudo o que tinha');
     return reply.status(204).send();
   });
 }
