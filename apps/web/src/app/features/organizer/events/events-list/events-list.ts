@@ -9,8 +9,10 @@ import { Button } from '../../../../shared/ui/button/button';
 import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { Table } from '../../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
+import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { EVENTS_URL } from '../events-api';
 import { EVENT_STATUS, registrationBadge } from '../event-status';
+import { registrationUrl } from '../registration-link';
 
 type Filter = 'ALL' | EventStatus;
 
@@ -43,6 +45,7 @@ export class EventsList {
   protected readonly resource = httpResource<{ events: EventDto[] }>(() => EVENTS_URL);
 
   private readonly session = inject(SessionService);
+  private readonly toast = inject(ToastService);
   /** Só o organizador cria (a API também barra; aqui é para não mostrar um botão que daria erro). */
   protected readonly canEdit = computed(() => this.session.user()?.role === 'ORGANIZER');
   protected readonly filter = signal<Filter>('ALL');
@@ -87,5 +90,15 @@ export class EventsList {
 
   protected selectFilter(id: string): void {
     this.filter.set(id as Filter);
+  }
+
+  /** Copia o link público de inscrição do evento; se o navegador negar, orienta a copiar à mão. */
+  protected async copyLink(event: EventDto): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(registrationUrl(event.id));
+      this.toast.show('Link copiado', { tone: 'ok' });
+    } catch {
+      this.toast.show('Não foi possível copiar. Abra o evento e copie o link no painel.', { tone: 'warn' });
+    }
   }
 }

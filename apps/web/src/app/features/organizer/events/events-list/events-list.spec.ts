@@ -109,4 +109,18 @@ describe('EventsList (/painel/eventos)', () => {
     await respond({ events: [eventDto()] });
     expect(root.querySelectorAll('table tbody tr')).toHaveLength(1);
   });
+
+  it('"Copiar link" aparece só nos eventos publicados e copia o link de inscrição', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { root, respond, tableRows } = await open();
+    await respond({ events: [eventDto(), DRAFT_STAGE_3] });
+    const [published, draft] = tableRows();
+    expect(draft.textContent).not.toContain('Copiar link');
+    const button = Array.from(published.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Copiar link')!;
+    button.click();
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/inscricao/${eventDto().id}`);
+    expect(root.querySelectorAll('button').length).toBeGreaterThan(0);
+  });
 });

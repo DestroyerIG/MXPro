@@ -52,6 +52,9 @@
     <ui-stat-tile label="Baterias" [value]="d.totals.heats" tone="info" />
   </section>
 
+  <!-- O cartão cuida dos próprios casos (publicado, rascunho; encerrado/cancelado não aparece). -->
+  <app-registration-link-card class="mt-4 block" [event]="d.event" />
+
   <div class="mt-4 grid gap-4 xl:grid-cols-2">
     <ui-card heading="Próximas baterias">
       @if (heats().length) {
