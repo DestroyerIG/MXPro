@@ -54,6 +54,9 @@ function startMethod(heat: HeatRow): { method: StartType | null; problem: string
   for (const hc of heat.categories) {
     const ec = hc.eventCategory;
     const template = TEMPLATES[ec.modality];
+    if (ec.modality === 'ENDURO') {
+      return { method: null, problem: 'Enduro não usa bateria: gere o grid na página da categoria (Eventos › categorias › Grid de largada).' };
+    }
     if (!template) {
       return { method: null, problem: `O grid de ${MODALITY_LABELS[ec.modality]} ainda não está disponível no sistema.` };
     }

@@ -41,6 +41,8 @@ export class EventCategories {
   readonly eventId = input.required<string>();
   /** Falso para secretaria ou evento encerrado/cancelado: só consulta. */
   readonly editable = input(false);
+  /** Primeiro dia do evento (AAAA-MM-DD): dia aberto pelo link "Grid de largada" das linhas de Enduro. */
+  readonly firstDay = input<string | null>(null);
   /** Avisa a página que a lista mudou. */
   readonly changed = output<void>();
 

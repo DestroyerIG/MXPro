@@ -1,4 +1,10 @@
+import { SETTINGS_ID } from '@mxpro/db';
+import { DEFAULT_BRANDING } from '@mxpro/shared';
 import type { FastifyInstance } from 'fastify';
+import { buildEnduroGridPdfDoc, enduroGridFileName } from '../enduro/enduro-grid-pdf.ts';
+import { enduroStartGridForPdf, generateEnduroStartGrid, getEnduroStartGrid } from '../enduro/enduro-grid.service.ts';
+import { CONTENT_TYPE, brandLogo } from '../results/official-files.ts';
+import { renderPdf } from '../results/official-pdf.ts';
 import { enduroGrid, saveEnduroTimes } from '../enduro/enduro-times.service.ts';
 import { AppError } from '../errors.ts';
 import { idParam } from './params.ts';
@@ -26,5 +32,39 @@ export async function enduroRoutes(app: FastifyInstance): Promise<void> {
   app.post('/events/:id/enduro/:eventCategoryId/:day/times', { preHandler: staff }, async (request) => {
     const p = params(request.params);
     return saveEnduroTimes(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!.id);
+  });
+
+  // Grid de largada (horário de cada piloto): ver, gerar e imprimir. Organizador e secretaria.
+  app.get('/events/:id/enduro/:eventCategoryId/:day/grid', { preHandler: staff }, async (request) => {
+    const p = params(request.params);
+    return getEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day);
+  });
+
+  app.post('/events/:id/enduro/:eventCategoryId/:day/grid', { preHandler: staff }, async (request) => {
+    const p = params(request.params);
+    return generateEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+  });
+
+  app.get('/events/:id/enduro/:eventCategoryId/:day/grid.pdf', { preHandler: staff }, async (request, reply) => {
+    const p = params(request.params);
+    const dto = await enduroStartGridForPdf(app.db, p.eventId, p.eventCategoryId, p.day);
+    const settings = await app.db.settings.findUnique({ where: { id: SETTINGS_ID } });
+    const brand = settings ?? DEFAULT_BRANDING;
+    const logo = await brandLogo(brand.logoUrl, settings?.updatedAt.getTime() ?? 0, undefined);
+    const branding = { brandName: brand.brandName, primaryColor: brand.primaryColor, logo, nameMode: brand.publicNameDisplay };
+    let body: Buffer;
+    try {
+      body = await renderPdf(buildEnduroGridPdfDoc(dto, branding));
+    } catch (err) {
+      // Logo que não pode ser desenhado não derruba o arquivo: sai com o nome da marca.
+      if (!logo) throw err;
+      request.log.warn({ err }, 'logo inválido no PDF do grid; usando o nome da marca');
+      body = await renderPdf(buildEnduroGridPdfDoc(dto, { ...branding, logo: null }));
+    }
+    return reply
+      .header('content-type', CONTENT_TYPE.pdf)
+      .header('content-disposition', `attachment; filename="${enduroGridFileName(dto)}"`)
+      .header('cache-control', 'private, no-store')
+      .send(body);
   });
 }

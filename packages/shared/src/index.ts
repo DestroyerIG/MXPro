@@ -16,3 +16,4 @@ export * from './official.js';
 export * from './championship.js';
 export * from './time-input.js';
 export * from './enduro.js';
+export * from './enduro-grid.js';

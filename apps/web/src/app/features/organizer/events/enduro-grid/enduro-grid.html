@@ -1,0 +1,174 @@
+<a [routerLink]="['/painel/eventos', id()]" [queryParams]="{ aba: 'categorias' }" class="text-sm font-bold text-brand-text underline-offset-2 hover:underline">
+  Voltar para as categorias do evento
+</a>
+
+@if (dayTabs().length) {
+  <div class="mt-4">
+    <ui-tabs label="Dias da prova" [tabs]="dayTabs()" [selected]="day()" (selectedChange)="selectDay($event)" />
+  </div>
+}
+
+@if (view(); as g) {
+  <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-2xl font-bold">Grid de largada - {{ g.categoryName }} - {{ g.dayLabel }}</h1>
+      <p class="mt-1 text-sm text-ink-2">{{ g.eventName }} • {{ g.confirmedLabel }}</p>
+    </div>
+    @if (!g.generated) {
+      <ui-status-badge tone="warn">Grid pendente</ui-status-badge>
+    } @else if (g.stale) {
+      <ui-status-badge tone="warn">Grid desatualizado</ui-status-badge>
+    } @else {
+      <ui-status-badge tone="ok">Pronto</ui-status-badge>
+    }
+  </header>
+
+  <section class="mt-4 rounded-lg border border-line bg-surface p-4" aria-label="Geração do grid">
+    @if (g.canGenerate) {
+      <form novalidate (submit)="onSubmit($event)">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ui-form-field label="Ordem de largada" required>
+            <select uiControl [formField]="gridForm.method">
+              @for (m of methods; track m.id) {
+                <option [value]="m.id">{{ m.label }}</option>
+              }
+            </select>
+          </ui-form-field>
+          <ui-form-field label="Primeira largada (HH:mm)" required hint="No fuso do evento." [error]="fieldError('firstStart')">
+            <input uiControl type="text" inputmode="numeric" placeholder="08:00" [formField]="gridForm.firstStart" />
+          </ui-form-field>
+          <ui-form-field label="Intervalo (segundos)" required [error]="fieldError('intervalSeconds')">
+            <input uiControl type="text" inputmode="numeric" [formField]="gridForm.intervalSeconds" />
+          </ui-form-field>
+          <ui-form-field label="Pilotos por horário" required [error]="fieldError('ridersPerSlot')">
+            <input uiControl type="text" inputmode="numeric" [formField]="gridForm.ridersPerSlot" />
+          </ui-form-field>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+          <span>Intervalo sugerido:</span>
+          @for (s of intervalSuggestions; track s) {
+            <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Usar intervalo de ' + s + ' segundos'" (click)="setInterval(s)">
+              {{ s }} s
+            </button>
+          }
+        </div>
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <button uiButton type="submit" [disabled]="busy() || g.confirmedCount === 0">
+            {{ g.generated ? 'Gerar de novo' : 'Gerar grid' }}
+          </button>
+          @if (g.generated) {
+            <button uiButton type="button" variant="secondary" [disabled]="downloading()" (click)="downloadPdf()">Baixar PDF</button>
+          }
+        </div>
+      </form>
+    } @else {
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm font-bold">{{ g.lockedReason }}</p>
+        @if (g.generated) {
+          <button uiButton type="button" variant="secondary" [disabled]="downloading()" (click)="downloadPdf()">Baixar PDF</button>
+        }
+      </div>
+    }
+    @if (g.generated; as gen) {
+      <p class="mt-3 text-sm text-ink-2">
+        Gerado {{ gen.at }}{{ gen.generatedBy ? ' por ' + gen.generatedBy.name : '' }}: {{ gen.methodLabel }}, primeira largada às
+        {{ gen.firstStart }}, a cada {{ gen.intervalSeconds }} s, {{ gen.ridersPerSlot }} por horário.
+        @if (gen.seed !== null) {
+          Sorteio nº {{ gen.seed }} (permite refazer e conferir o mesmo resultado).
+        }
+      </p>
+    }
+  </section>
+
+  <!-- aria-live: leitores de tela anunciam o erro ou o resultado sem mudar o foco. -->
+  <div aria-live="polite">
+    @if (error(); as message) {
+      <p role="alert" class="mt-3 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+    }
+  </div>
+
+  @if (g.stale && g.missing.length) {
+    <div class="mt-3 rounded-md border-2 border-warn bg-surface px-4 py-3 text-sm">
+      <p class="font-bold">
+        {{ g.missing.length === 1 ? '1 piloto confirmou' : g.missing.length + ' pilotos confirmaram' }} depois que o grid foi gerado e
+        {{ g.missing.length === 1 ? 'está' : 'estão' }} fora dele:
+      </p>
+      <p class="mt-1" data-testid="missing">
+        @for (m of g.missing; track m.registrationId; let last = $last) {
+          nº {{ m.raceNumber }} {{ m.pilotName }}{{ last ? '.' : ',' }}
+        }
+      </p>
+      @if (g.canGenerate) {
+        <p class="mt-1 text-ink-2">Gere o grid de novo para incluir.</p>
+      }
+    </div>
+  } @else if (g.stale) {
+    <p class="mt-3 rounded-md border-2 border-warn bg-surface px-4 py-3 text-sm">
+      Alguma inscrição do grid não está mais confirmada.
+      @if (g.canGenerate) {
+        Gere o grid de novo para atualizar.
+      }
+    </p>
+  }
+
+  @if (g.positions.length) {
+    @if (g.pendingInspection > 0) {
+      <p class="mt-4 text-sm text-ink-2">
+        {{ g.pendingInspection === 1 ? '1 piloto ainda sem vistoria aprovada' : g.pendingInspection + ' pilotos ainda sem vistoria aprovada' }}:
+        confira na largada.
+      </p>
+    }
+    <div class="mt-3 overflow-x-auto rounded-md">
+      <table uiTable>
+        <caption class="sr-only">
+          Ordem e horário de largada de {{ g.categoryName }} em {{ g.dayLabel }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Horário</th>
+            <th scope="col">Nº</th>
+            <th scope="col">Piloto</th>
+            <th scope="col">Equipe</th>
+            <th scope="col">Vistoria</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of g.positions; track p.registrationId) {
+            <tr [class.opacity-60]="!p.active">
+              <td class="font-bold whitespace-nowrap" [class.line-through]="!p.active">{{ p.time }}</td>
+              <td class="font-bold" [class.line-through]="!p.active">{{ p.raceNumber }}</td>
+              <td [class.line-through]="!p.active">{{ p.pilotName }}</td>
+              <td>{{ p.team ?? '-' }}</td>
+              <td>
+                @if (p.note; as n) {
+                  <ui-status-badge [tone]="n.tone">{{ n.label }}</ui-status-badge>
+                } @else {
+                  Aprovada
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (g.confirmedCount === 0) {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      Não há inscritos confirmados nesta categoria. O grid é gerado com quem já está confirmado.
+    </p>
+  } @else {
+    <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
+      {{ g.confirmedLabel }}. Escolha a ordem e os horários e clique em "Gerar grid".
+    </p>
+  }
+} @else if (grid.error()) {
+  <div role="alert" class="mt-4 rounded-lg border-2 border-danger bg-surface p-6">
+    <p class="font-bold">Não foi possível carregar o grid desta categoria.</p>
+    <button uiButton class="mt-4" (click)="grid.reload()">Tentar de novo</button>
+  </div>
+} @else {
+  <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando o grid…</span></div>
+}
+
+<ui-confirm-dialog #regenerateDialog heading="Gerar o grid de novo?" confirmLabel="Gerar de novo" tone="primary" (confirmed)="generate()">
+  <p>A ordem e os horários atuais serão substituídos. A geração anterior fica registrada na auditoria.</p>
+</ui-confirm-dialog>

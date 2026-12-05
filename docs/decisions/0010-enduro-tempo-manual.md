@@ -112,6 +112,21 @@
 - O modelo de Enduro usa as chaves fixas `es_tmpl0001` a `es_tmpl0003`: elas só precisam ser únicas dentro de uma config.
 - Há um import circular entre os módulos de tempos e de dia da categoria (só declarações de função), aceito por ora.
 
+## Grid de largada do Enduro
+
+Primeira entrega do CH: o horário de largada de cada piloto (spec `docs/superpowers/specs/2026-12-04-enduro-grid-largada-design.md`).
+
+- Lista própria por categoria e dia (`enduro_start_lists` e `enduro_start_positions`), sem bateria, coerente com a decisão
+  de não ter bateria no enduro. A ordem vem do `buildGrid` do motor (sorteio com semente gravada, ordem de inscrição) ou de
+  `orderByRaceNumber` (nº de largada); os horários vêm de `enduroStartTimes`. A ordem e os parâmetros são escolhidos a cada
+  geração, não ficam na config da prova (horário e intervalo mudam por dia; a config congela no primeiro tempo).
+- Regerar substitui a lista (não é evento de tempo) e grava `AuditLog` com antes e depois. É permitido só enquanto não há
+  tempo digitado naquela categoria e dia, o dia não está oficializado e o evento não está encerrado ou cancelado
+  (`409 ENDURO_GRID_LOCKED`). Gerar e digitar tempos usam o mesmo lock de aviso do banco.
+- Entram os inscritos confirmados; quem confirma depois aparece em "fora do grid" e o grid fica "desatualizado".
+- Horário gravado em UTC e exibido no fuso do evento (08:00 em America/Sao_Paulo = 11:00Z).
+- Migração aditiva `enduro_grid_largada`. O CH (atraso e adiantamento a partir desse horário) é a próxima entrega.
+
 ## Pendências com o contratante
 
 - **Mais de um dia por prova e acumulado entre dias.** Até a resposta, cada dia é um resultado separado e o campeonato
