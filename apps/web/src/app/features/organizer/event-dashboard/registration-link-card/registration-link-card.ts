@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, viewChild } from '@angular/core';
+import type { ElementRef } from '@angular/core';
 import type { EventDto } from '@mxpro/shared';
 import { qrPngBlob, qrSvgPath } from '../../../../shared/qr/qr-code';
 import { Button } from '../../../../shared/ui/button/button';
