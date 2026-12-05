@@ -207,7 +207,7 @@ describe('DELETE /api/events/:id', () => {
     const res = await org('DELETE', `/api/events/${event.id.toUpperCase()}`, { confirmName: NAME });
     expect(res.statusCode).toBe(204);
     expect(forget).toHaveBeenCalledTimes(1);
-    expect(forget.mock.calls[0][0]).toBe(event.id.toLowerCase());
+    expect(forget.mock.calls[0]?.[0]).toBe(event.id.toLowerCase());
   });
 
   it('nome errado ou com maiúsculas diferentes: 400 e nada apagado; sem nome: 400 de validação', async () => {
