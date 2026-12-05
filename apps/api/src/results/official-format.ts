@@ -14,6 +14,28 @@ export function msToDisplay(ms: number, decimals: 1 | 3 = 3): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}.${fraction}`;
 }
 
+/** Minuto do dia (0–1439) como "HH:mm" (passagem de CH). */
+export function minuteToHHmm(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Penalidade dos CH: "+0:30", "+2:00"; "-" quando zero. Os milésimos só aparecem se houver (penalidade por
+ * minuto configurada fora de segundos inteiros), para a soma bater com o total.
+ */
+export function chPenaltyText(ms: number): string {
+  if (ms === 0) return '-';
+  const base = `+${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`;
+  return ms % 1000 === 0 ? base : `${base}.${String(ms % 1000).padStart(3, '0')}`;
+}
+
+/** Situação de uma linha do Enduro, como na grade. */
+export const ENDURO_STATUS_LABEL: Record<'FINISHED' | 'INCOMPLETE' | 'OUT_OF_TIME', string> = {
+  FINISHED: 'Classificado',
+  INCOMPLETE: 'Não completou',
+  OUT_OF_TIME: 'Fora do tempo máximo',
+};
+
 /** Penalidade: "+10 s", "+2,5 s". */
 export function formatPenalty(ms: number): string {
   const s = ms / 1000;

@@ -28,3 +28,12 @@ export function zonedToUtcMs(day: string, time: string, timeZone: string): numbe
 export function utcMsToZonedHHmm(at: number, timeZone: string): string {
   return new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
 }
+
+/**
+ * Minuto do dia (0–1439) do relógio do `timeZone` no instante `at` (ms). Os segundos são **truncados**:
+ * o grid do Enduro usa intervalos múltiplos de 30 s, e a largada 08:00:30 conta como minuto 08:00 para os CH.
+ */
+export function utcMsToZonedMinuteOfDay(at: number, timeZone: string): number {
+  const [h, m] = utcMsToZonedHHmm(at, timeZone).split(':').map(Number) as [number, number];
+  return h * 60 + m;
+}

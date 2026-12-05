@@ -27,7 +27,9 @@ function row(registrationId: string, raceNumber: string, patch: Partial<EnduroGr
     team: null,
     bike: 'KTM 300',
     times: {},
-    result: { position: null, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0 },
+    startAt: null,
+    controls: {},
+    result: { position: null, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0, chPenaltyMs: 0, controls: [] },
     ...patch,
   };
 }
@@ -42,13 +44,16 @@ function grid(patch: Partial<EnduroGridDto> = {}): EnduroGridDto {
       { key: 'es_aaaaaaaa', name: 'ES1' },
       { key: 'es_bbbbbbbb', name: 'ES2' },
     ],
+    controls: [],
+    chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 30_000, toleranceMinutes: 0, maxLateMinutes: null },
+    startGridGenerated: false,
     state: 'PENDING',
     frozen: false,
     officialResultId: null,
     rows: [
       row(REG_1, '27', {
         times: { es_aaaaaaaa: 250_000, es_bbbbbbbb: 260_000 },
-        result: { position: 1, totalMs: 510_000, gapMs: 0, status: 'FINISHED', points: 25 },
+        result: { position: 1, totalMs: 510_000, gapMs: 0, status: 'FINISHED', points: 25, chPenaltyMs: 0, controls: [] },
       }),
       row(REG_2, '14', { times: { es_aaaaaaaa: 255_000 } }),
     ],

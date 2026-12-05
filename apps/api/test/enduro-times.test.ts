@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@mxpro/db';
-import { ENDURO_TEMPLATE } from '@mxpro/rules-engine';
+import { DEFAULT_CH_PENALTY, ENDURO_TEMPLATE } from '@mxpro/rules-engine';
 import type { CategoryDaySummaryDto, EnduroGridDto } from '@mxpro/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
@@ -15,6 +15,19 @@ const DAY = '2027-03-13';
 const DAY2 = '2027-03-14';
 const [ES1, ES2, ES3] = ENDURO_TEMPLATE.specials.map((s) => s.key) as [string, string, string];
 const MOTIVO = 'Cronometrista digitou errado';
+const CH1 = 'ch_aaaaaaa1';
+const CH2 = 'ch_bbbbbbb2';
+/** Dois CH (1 h e 2 h depois da largada): atraso 30 s/min, adiantamento 1 min/min, 1 min de tolerância, máximo 30 min. */
+const CONFIG_CH = {
+  ...ENDURO_TEMPLATE,
+  controls: [
+    { key: CH1, name: 'CH1', idealOffsetMinutes: 60 },
+    { key: CH2, name: 'CH2', idealOffsetMinutes: 120 },
+  ],
+  chPenalty: { latePerMinuteMs: 30_000, earlyPerMinuteMs: 60_000, toleranceMinutes: 1, maxLateMinutes: 30 },
+};
+/** Minuto do dia (horário local do evento) como `timeMs` de CH. */
+const hm = (h: number, m: number) => (h * 60 + m) * 60_000;
 
 beforeAll(() => {
   db = testDb();
@@ -30,11 +43,11 @@ beforeEach(async () => {
   sec = await actingAs(app, db, 'SECRETARY');
 });
 
-async function setup(opts: { modality?: 'ENDURO' | 'MOTOCROSS'; rules?: boolean } = {}) {
+async function setup(opts: { modality?: 'ENDURO' | 'MOTOCROSS'; rules?: boolean; config?: object } = {}) {
   const event = (await org('POST', '/api/events', { name: 'Enduro da Serra', startDate: DAY, endDate: DAY2, venue: 'Trilha', city: 'Lages', state: 'SC' })).json();
   const cat = (await org('POST', '/api/categories', { name: 'Enduro Pro' })).json();
   const ec = (await org('POST', `/api/events/${event.id}/categories`, { categoryId: cat.id, modality: opts.modality ?? 'ENDURO', entryFeeCents: 15000 })).json();
-  if (opts.rules !== false) await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config: ENDURO_TEMPLATE });
+  if (opts.rules !== false) await org('PUT', `/api/events/${event.id}/categories/${ec.id}/rules`, { config: opts.config ?? ENDURO_TEMPLATE });
   const reg = async (name: string, raceNumber: string, ecId = ec.id) =>
     (
       await sec('POST', `/api/events/${event.id}/registrations/manual`, {
@@ -48,7 +61,10 @@ async function setup(opts: { modality?: 'ENDURO' | 'MOTOCROSS'; rules?: boolean 
   const url = (day = DAY, id = ec.id) => `/api/events/${event.id}/enduro/${id}/${day}`;
   const post = (body: object, day = DAY, who = sec) => who('POST', `${url(day)}/times`, body);
   const grid = async (day = DAY) => (await sec('GET', url(day))).json() as EnduroGridDto;
-  return { event, ec, reg, url, post, grid };
+  /** Grid de largada por nº, a cada 30 s a partir das 08:00 (horário do evento). */
+  const startGrid = async (day = DAY) =>
+    expect((await sec('POST', `${url(day)}/grid`, { method: 'RACE_NUMBER', firstStart: '08:00', intervalSeconds: 30, ridersPerSlot: 1 })).statusCode).toBe(200);
+  return { event, ec, reg, url, post, grid, startGrid };
 }
 const t = (registrationId: string, specialKey: string, timeMs: number | null, reason?: string) => ({ registrationId, specialKey, timeMs, ...(reason ? { reason } : {}) });
 
@@ -282,5 +298,123 @@ describe('GET /events/:id/results', () => {
     const [item] = await list();
     expect(item).toMatchObject({ day: DAY2, state: 'OFFICIAL' });
     expect(item!.current).toMatchObject({ revision: 1, reopenedAt: null });
+  });
+});
+
+describe('controles de horário (CH)', () => {
+  it('grade sem CH na config: listas vazias, penalidade padrão, sem grid e linhas sem largada', async () => {
+    const { reg, grid } = await setup();
+    await reg('Ana', '1');
+    const g = await grid();
+    expect(g).toMatchObject({ controls: [], chPenalty: DEFAULT_CH_PENALTY, startGridGenerated: false });
+    expect(g.rows[0]).toMatchObject({ startAt: null, controls: {}, result: { chPenaltyMs: 0, controls: [] } });
+  });
+
+  it('grava passagens: largada do grid (truncada ao minuto), desvio, atraso/adiantamento, fora do tempo máximo e fora do grid', async () => {
+    const { reg, post, grid, startGrid } = await setup({ config: CONFIG_CH });
+    const a = await reg('Ana', '1');
+    const b = await reg('Bruno', '2');
+    const c = await reg('Carla', '3');
+    await startGrid(); // Ana 08:00:00, Bruno 08:00:30 (minuto 08:00), Carla 08:01:00
+    const d = await reg('Davi', '4'); // confirmado depois: fora do grid
+    const specials = (id: string, ms: number) => [t(id, ES1, ms), t(id, ES2, ms), t(id, ES3, ms)];
+    const res = await post({
+      times: [
+        ...specials(a, 62_000),
+        t(a, CH1, hm(9, 2)), // +2 min, 1 de tolerância: 1 min de atraso = 30 s
+        t(a, CH2, hm(9, 57)), // −3 min, 1 de tolerância: 2 min de adiantamento = 2 min
+        ...specials(b, 61_000),
+        t(b, CH1, hm(9, 0)),
+        t(b, CH2, hm(10, 0)),
+        ...specials(c, 50_000),
+        t(c, CH1, hm(9, 41)), // +40 min: passou do máximo de 30
+        t(c, CH2, hm(10, 1)),
+        ...specials(d, 40_000),
+        t(d, CH1, hm(9, 0)),
+        t(d, CH2, hm(10, 0)),
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const g = res.json() as EnduroGridDto;
+    expect(g).toMatchObject({ controls: CONFIG_CH.controls, chPenalty: CONFIG_CH.chPenalty, startGridGenerated: true });
+    const [ra, rb, rc, rd] = g.rows;
+    expect(ra).toMatchObject({
+      startAt: '2027-03-13T11:00:00.000Z',
+      times: { [ES1]: 62_000, [ES2]: 62_000, [ES3]: 62_000 },
+      controls: { [CH1]: 542, [CH2]: 597 },
+      result: {
+        position: 2,
+        totalMs: 186_000 + 150_000,
+        gapMs: 336_000 - 183_000,
+        status: 'FINISHED',
+        chPenaltyMs: 150_000,
+        controls: [
+          { passage: 542, deviation: 2, penaltyMs: 30_000 },
+          { passage: 597, deviation: -3, penaltyMs: 120_000 },
+        ],
+      },
+    });
+    expect(Object.keys(ra!.times)).toEqual([ES1, ES2, ES3]);
+    expect(rb).toMatchObject({ startAt: '2027-03-13T11:00:30.000Z', result: { position: 1, totalMs: 183_000, chPenaltyMs: 0, controls: [{ deviation: 0 }, { deviation: 0 }] } });
+    expect(rc).toMatchObject({ startAt: '2027-03-13T11:01:00.000Z', result: { position: null, status: 'OUT_OF_TIME', points: 0, controls: [{ passage: 581, deviation: 40 }, { deviation: 0 }] } });
+    expect(rd).toMatchObject({ startAt: null, controls: { [CH1]: 540, [CH2]: 600 }, result: { position: null, status: 'INCOMPLETE', controls: [null, null], chPenaltyMs: 0 } });
+    expect(await grid()).toEqual(g);
+    const stored = await db.enduroStageTime.findFirstOrThrow({ where: { registrationId: a, specialKey: CH1 } });
+    expect(stored.timeMs).toBe(hm(9, 2));
+  });
+
+  it('sem grid gerado: aceita a passagem, mas o piloto fica sem largada e não completa', async () => {
+    const { reg, post } = await setup({ config: CONFIG_CH });
+    const a = await reg('Ana', '1');
+    const res = await post({ times: [t(a, ES1, 60_000), t(a, ES2, 60_000), t(a, ES3, 60_000), t(a, CH1, hm(9, 0)), t(a, CH2, hm(10, 0))] });
+    const g = res.json() as EnduroGridDto;
+    expect(g.startGridGenerated).toBe(false);
+    expect(g.rows[0]).toMatchObject({ startAt: null, controls: { [CH1]: 540, [CH2]: 600 }, result: { status: 'INCOMPLETE', controls: [null, null] } });
+  });
+
+  it('corrigir passagem exige motivo e audita; apagar com motivo some da grade', async () => {
+    const { reg, post, startGrid } = await setup({ config: CONFIG_CH });
+    const a = await reg('Ana', '1');
+    await startGrid();
+    await post({ times: [t(a, CH1, hm(9, 0))] });
+    const sem = await post({ times: [t(a, CH1, hm(9, 5))] });
+    expect(sem.statusCode).toBe(400);
+    expect(sem.json().details).toEqual([{ field: 'times.0.reason', message: 'Informe o motivo para corrigir um tempo já digitado.' }]);
+    const res = await post({ times: [t(a, CH1, hm(9, 5), MOTIVO)] });
+    expect((res.json() as EnduroGridDto).rows[0]!.controls).toEqual({ [CH1]: 545 });
+    const audit = await db.auditLog.findFirstOrThrow({ where: { action: 'time.correct' } });
+    expect(audit).toMatchObject({ reason: MOTIVO, before: { timeMs: hm(9, 0) }, after: { timeMs: hm(9, 5) } });
+    const apagado = await post({ times: [t(a, CH1, null, MOTIVO)] });
+    expect((apagado.json() as EnduroGridDto).rows[0]!.controls).toEqual({});
+  });
+
+  it('validações: horário do CH em minutos inteiros de 00:00 a 23:59, CH fora da config; especial e outra chave seguem como antes', async () => {
+    const { reg, post } = await setup({ config: CONFIG_CH });
+    const a = await reg('Ana', '1');
+    for (const ms of [30_000, -60_000, 86_400_000, 1.5, hm(9, 0) + 1]) {
+      const res = await post({ times: [t(a, CH1, ms)] });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().details).toEqual([{ field: 'times.0.timeMs', message: 'Horário inválido.' }]);
+    }
+    const key = await post({ times: [t(a, 'ch_naoexist', hm(9, 0))] });
+    expect(key.statusCode).toBe(400);
+    expect(key.json().details).toEqual([{ field: 'times.0.specialKey', message: 'CH não existe nas regras atuais da categoria.' }]);
+    const zero = await post({ times: [t(a, ES1, 0)] });
+    expect(zero.json().details).toEqual([{ field: 'times.0.timeMs', message: 'O tempo mínimo é 1 segundo.' }]);
+    const outra = await post({ times: [t(a, 'xx', 86_400_001)] });
+    expect(outra.json().details).toEqual([{ field: 'times.0.timeMs', message: 'O tempo máximo é 24 horas.' }]);
+    expect(await db.enduroStageTime.count()).toBe(0);
+
+    expect((await post({ times: [t(a, CH1, 0), t(a, CH2, hm(23, 59))] })).statusCode).toBe(200);
+    expect(await db.enduroStageTime.count()).toBe(2);
+  });
+
+  it('config antiga sem os campos de CH continua válida e calcula como antes', async () => {
+    const { controls: _c, chPenalty: _p, ...legacy } = ENDURO_TEMPLATE;
+    const { reg, post } = await setup({ config: legacy });
+    const a = await reg('Ana', '1');
+    const g = (await post({ times: [t(a, ES1, 60_000), t(a, ES2, 61_000), t(a, ES3, 62_000)] })).json() as EnduroGridDto;
+    expect(g).toMatchObject({ controls: [], chPenalty: DEFAULT_CH_PENALTY });
+    expect(g.rows[0]!.result).toMatchObject({ position: 1, totalMs: 183_000, status: 'FINISHED', chPenaltyMs: 0, controls: [] });
   });
 });
