@@ -127,13 +127,36 @@ Primeira entrega do CH: o horário de largada de cada piloto (spec `docs/superpo
 - Horário gravado em UTC e exibido no fuso do evento (08:00 em America/Sao_Paulo = 11:00Z).
 - Migração aditiva `enduro_grid_largada`. O CH (atraso e adiantamento a partir desse horário) é a próxima entrega.
 
+## Controles de horário (CH) do Enduro
+
+Segunda entrega do CH (spec `docs/superpowers/specs/2026-12-05-enduro-ch-design.md`). A config ganha `controls`
+(nome e tempo ideal desde a largada, em minutos) e `chPenalty` (por minuto de atraso e de adiantamento, tolerância e
+atraso máximo), opcionais com padrão: config salva antes continua válida e calcula como antes.
+
+- **Armazenamento:** a passagem no CH reusa `enduro_stage_times`, com `specialKey` = chave `ch_…` do CH e `timeMs` =
+  minuto do dia (fuso do evento) × 60 000 (00:00 a 23:59). Sem migração: append-only, correção com motivo, auditoria,
+  bloqueio do grid, `409 RESULT_OFFICIAL` e oficialização valem igual. O corpo de gravação valida pelo prefixo: `ch_`
+  exige minuto inteiro ("Horário inválido."); `es_` (e qualquer outra chave) segue de 1 s a 24 h. Chave de CH fora da
+  config é recusada ("CH não existe nas regras atuais da categoria.").
+- **Largada:** vem de `enduro_start_positions.startAt`, convertida para minuto do dia no fuso do evento e **truncada**
+  (o grid usa intervalos de 30 s; quem larga 08:00:30 conta como 08:00). Sem grid, ou piloto fora do grid, a largada é
+  nula e o piloto com CH na config fica "Não completou". A API aceita a passagem mesmo assim (quem bloqueia é a tela).
+- **Snapshot oficial:** ganha `controls`, `chPenalty` e por linha `startAt`, `passages`, `controls` (detalhe do motor) e
+  `chPenaltyMs`, todos opcionais na leitura; snapshot antigo é lido como "sem CH". Correção de passagem entra na seção de
+  correções com `kind: 'CONTROL'` e o valor em `HH:mm`.
+- **PDF e planilha:** com CH na config, coluna Penal. CH (`+m:ss`, "-" quando zero) antes de Total; a planilha traz
+  ainda uma coluna `HH:mm` por CH. "Fora do tempo máximo" (status `OUT_OF_TIME`) no lugar da posição e na situação.
+- Passagem depois da meia-noite não é tratada (prova no mesmo dia). O ranking do campeonato não muda (usa posição e
+  pontos).
+
 ## Pendências com o contratante
 
 - **Mais de um dia por prova e acumulado entre dias.** Até a resposta, cada dia é um resultado separado e o campeonato
   soma os dias oficiais da etapa, como no motocross. Se quiser o acumulado, entra como opção da config
   (`aggregate: 'PER_DAY' | 'ACCUMULATED'`) sem mudar a tabela de tempos.
 - **Critério de desempate preferido.** O padrão é `BEST_SPECIAL`.
-- **Controles de horário (CH)** e o equipamento de cronometragem seguem em aberto para a fase 8.
+- **Regras exatas dos CH** (penalidade por minuto, tolerância, atraso máximo): configuráveis, com os padrões acima até
+  a resposta. O equipamento de cronometragem segue em aberto.
 
 ## Consequências
 
