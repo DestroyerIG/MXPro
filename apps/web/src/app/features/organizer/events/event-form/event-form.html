@@ -74,7 +74,7 @@
     -->
     @switch (tab()) {
       @case ('categorias') {
-        <app-event-categories [eventId]="e.id" [editable]="!readOnly()" (changed)="onChildChanged()" />
+        <app-event-categories [eventId]="e.id" [firstDay]="e.startDate" [editable]="!readOnly()" (changed)="onChildChanged()" />
       }
       @case ('baterias') {
         <app-event-heats [event]="e" [editable]="!readOnly()" (changed)="onChildChanged()" />

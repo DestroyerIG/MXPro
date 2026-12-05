@@ -27,17 +27,18 @@ const CATALOG: CategoryDto[] = [
 describe('EventCategories (aba Categorias do evento)', () => {
   let http: HttpTestingController;
 
-  async function setup(editable = true) {
+  async function setup(editable = true, list: EventCategoryDto[] = [MX1, XC]) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(EventCategories);
     fixture.componentRef.setInput('eventId', EVENT_ID);
     fixture.componentRef.setInput('editable', editable);
+    fixture.componentRef.setInput('firstDay', '2027-03-13');
     const changed = vi.fn();
     fixture.componentInstance.changed.subscribe(changed);
     fixture.detectChanges();
     await settle();
-    http.expectOne(URL).flush({ categories: [MX1, XC] });
+    http.expectOne(URL).flush({ categories: list });
     if (editable) http.expectOne(`${CATEGORIES_URL}?active=true`).flush({ categories: CATALOG });
     await settle();
     await fixture.whenStable();
@@ -80,6 +81,15 @@ describe('EventCategories (aba Categorias do evento)', () => {
       ['MX1', 'Motocross', 'R$ 150,00', '40', '2'],
       ['Cross Country', 'Cross Country', 'R$ 120,50', 'Sem limite', '0'],
     ]);
+  });
+
+  it('o link "Grid de largada" aparece só nas linhas de Enduro, com o primeiro dia do evento', async () => {
+    const enduro: EventCategoryDto = { ...MX1, id: 'ec-end', category: { id: 'c-end', name: 'Enduro Pro' }, modality: 'ENDURO' };
+    const { root } = await setup(true, [MX1, enduro]);
+    const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('a')).filter((a) => a.textContent?.trim() === 'Grid de largada');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe(`/painel/eventos/${EVENT_ID}/enduro/ec-end/2027-03-13/grid`);
+    expect(links[0].getAttribute('aria-label')).toBe('Grid de largada de Enduro Pro');
   });
 
   it('o seletor só oferece categorias do catálogo que ainda não estão no evento', async () => {

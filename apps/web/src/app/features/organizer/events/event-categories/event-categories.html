@@ -78,6 +78,17 @@
                   >
                     Regras
                   </a>
+                  @if (row.modality === 'ENDURO' && firstDay()) {
+                    <a
+                      uiButton
+                      size="sm"
+                      variant="secondary"
+                      [routerLink]="['/painel/eventos', eventId(), 'enduro', row.id, firstDay(), 'grid']"
+                      [attr.aria-label]="'Grid de largada de ' + row.category.name"
+                    >
+                      Grid de largada
+                    </a>
+                  }
                   @if (editable()) {
                     <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Editar ' + row.category.name" (click)="edit(row)">
                       Editar

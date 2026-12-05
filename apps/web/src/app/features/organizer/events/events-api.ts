@@ -11,7 +11,9 @@ import type {
   EventCategoryDto,
   EventCategoryRulesDto,
   EventDto,
+  EnduroStartGridDto,
   EventSponsorDto,
+  GenerateEnduroGridRequest,
   HeatDto,
   HeatGridDto,
   SaveRulesRequest,
@@ -21,6 +23,7 @@ import type {
   UpdateHeatRequest,
 } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
+import { downloadFile } from '../../../core/http/download';
 
 export const EVENTS_URL = '/api/events';
 export const CHAMPIONSHIPS_URL = '/api/championships';
@@ -28,6 +31,8 @@ export const CATEGORIES_URL = '/api/categories';
 export const eventCategoriesUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/categories`;
 export const heatsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/heats`;
 export const heatGridUrl = (eventId: string, heatId: string) => `${heatsUrl(eventId)}/${heatId}/grid`;
+export const enduroStartGridUrl = (eventId: string, eventCategoryId: string, day: string) =>
+  `${EVENTS_URL}/${eventId}/enduro/${eventCategoryId}/${day}/grid`;
 export const eventSponsorsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsors`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
@@ -107,5 +112,14 @@ export class EventsApi {
   // ─── Grid de largada ───
   generateGrid(eventId: string, heatId: string): Promise<HeatGridDto> {
     return firstValueFrom(this.http.post<HeatGridDto>(heatGridUrl(eventId, heatId), {}));
+  }
+
+  // ─── Grid de largada do Enduro (por categoria e dia) ───
+  generateEnduroGrid(eventId: string, eventCategoryId: string, day: string, body: GenerateEnduroGridRequest): Promise<EnduroStartGridDto> {
+    return firstValueFrom(this.http.post<EnduroStartGridDto>(enduroStartGridUrl(eventId, eventCategoryId, day), body));
+  }
+  /** PDF para imprimir; o nome do arquivo vem do servidor (content-disposition). */
+  downloadEnduroGridPdf(eventId: string, eventCategoryId: string, day: string): Promise<void> {
+    return downloadFile(this.http, `${enduroStartGridUrl(eventId, eventCategoryId, day)}.pdf`, 'grid-largada.pdf');
   }
 }

@@ -50,6 +50,13 @@ export default [
         title: 'Grid de largada | MXPro',
       },
       {
+        // Enduro não tem bateria: o grid é por categoria e dia (ver ADR 0010).
+        path: 'eventos/:id/enduro/:eventCategoryId/:day/grid',
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
+        loadComponent: () => import('./events/enduro-grid/enduro-grid').then((m) => m.EnduroGrid),
+        title: 'Grid de largada do enduro | MXPro',
+      },
+      {
         path: 'inscricoes',
         loadComponent: () => import('./registrations/registrations-page').then((m) => m.RegistrationsPage),
         title: 'Inscritos | MXPro',
