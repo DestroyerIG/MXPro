@@ -67,8 +67,10 @@ export interface DeletedEvent {
  * tempos → grids → resultados oficiais → consentimentos soltos → pagamentos → inscrições → baterias → evento
  * (as categorias do evento, versões de regras, grids do enduro e patrocinadores saem em cascata com o evento).
  */
-export async function deleteEventCompletely(db: PrismaClient, eventId: string, body: unknown, userId: string): Promise<DeletedEvent> {
+export async function deleteEventCompletely(db: PrismaClient, rawEventId: string, body: unknown, userId: string): Promise<DeletedEvent> {
   const { confirmName } = deleteEventSchema.parse(body);
+  // UUID da URL pode vir em maiúsculas; a chave de purga é comparada como texto.
+  const eventId = rawEventId.toLowerCase();
 
   return db.$transaction(async (tx) => {
     // Trava o evento: um segundo pedido igual espera este terminar e então recebe 404.
@@ -80,6 +82,27 @@ export async function deleteEventCompletely(db: PrismaClient, eventId: string, b
       throw new AppError(400, 'EVENT_NAME_MISMATCH', 'Digite o nome do evento exatamente como aparece para confirmar.');
     }
 
+    // LGPD: os termos perdem a inscrição; a auditoria guarda de qual inscrição/categoria do evento eles eram.
+    const consents = (
+      await tx.consent.findMany({
+        where: { registration: { eventId } },
+        select: {
+          id: true,
+          userId: true,
+          registrationId: true,
+          registration: { select: { raceNumber: true, eventCategoryId: true, eventCategory: { select: { category: { select: { name: true } } } } } },
+        },
+        orderBy: { id: 'asc' },
+      })
+    ).map((c) => ({
+      id: c.id,
+      userId: c.userId,
+      registrationId: c.registrationId,
+      raceNumber: c.registration?.raceNumber ?? null,
+      eventCategoryId: c.registration?.eventCategoryId ?? null,
+      categoryName: c.registration?.eventCategory.category.name ?? null,
+    }));
+
     await tx.auditLog.create({
       data: {
         entityType: 'event',
@@ -90,6 +113,7 @@ export async function deleteEventCompletely(db: PrismaClient, eventId: string, b
           status: event.status,
           startDate: event.startDate.toISOString().slice(0, 10),
           endDate: event.endDate.toISOString().slice(0, 10),
+          consents,
         },
         userId,
       },

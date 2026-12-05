@@ -173,7 +173,8 @@ describe('DELETE /api/events/:id', () => {
   });
 
   it('grava a auditoria com o resumo, o status e as datas', async () => {
-    const { event } = await fullEvent();
+    const { event, ec, registrationId, pilotId } = await fullEvent();
+    const waiver = await db.consent.findFirstOrThrow({ where: { registrationId } });
     await org('DELETE', `/api/events/${event.id}`, { confirmName: NAME });
     const orgUser = await db.user.findFirstOrThrow({ where: { role: 'ORGANIZER' } });
     const audit = await db.auditLog.findFirstOrThrow({ where: { action: 'event.delete' } });
@@ -187,7 +188,17 @@ describe('DELETE /api/events/:id', () => {
       status: 'DRAFT',
       startDate: '2027-03-13',
       endDate: '2027-03-13',
+      // Rastro LGPD: de qual inscrição/categoria era o termo que ficou sem vínculo.
+      consents: [{ id: waiver.id, userId: pilotId, registrationId, raceNumber: '27', eventCategoryId: ec.id, categoryName: 'MX2' }],
     });
+  });
+
+  it('id do evento em maiúsculas na URL: exclui normalmente', async () => {
+    const { event } = await fullEvent();
+    const res = await org('DELETE', `/api/events/${event.id.toUpperCase()}`, { confirmName: NAME });
+    expect(res.statusCode).toBe(204);
+    expect(await db.event.count()).toBe(0);
+    expect(await db.timingEvent.count()).toBe(0);
   });
 
   it('nome errado ou com maiúsculas diferentes: 400 e nada apagado; sem nome: 400 de validação', async () => {
@@ -272,6 +283,22 @@ describe('tabelas append-only fora da exclusão do evento', () => {
       await tx.$executeRaw`SELECT set_config('mxpro.purge_event', ${event.id}, true)`;
     });
     await expect(db.timingEvent.deleteMany({})).rejects.toThrow(/append-only/);
+  });
+
+  it('o vínculo do termo com a inscrição não sai por UPDATE comum nem com a chave de outro evento', async () => {
+    const { event, registrationId } = await fullEvent();
+    await expect(db.consent.updateMany({ where: { registrationId }, data: { registrationId: null } })).rejects.toThrow(/excluir o evento/);
+    const other = await createEvent({ name: 'Outra etapa' });
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('mxpro.purge_event', ${other.id}, true)`;
+        await tx.consent.updateMany({ where: { registrationId }, data: { registrationId: null } });
+      }),
+    ).rejects.toThrow(/excluir o evento/);
+    expect(await db.consent.count({ where: { registrationId } })).toBe(1);
+    // A exclusão do próprio evento solta o vínculo.
+    expect((await org('DELETE', `/api/events/${event.id}`, { confirmName: NAME })).statusCode).toBe(204);
+    expect(await db.consent.count({ where: { kind: 'LIABILITY_WAIVER', registrationId: null } })).toBe(1);
   });
 
   it('termo de responsabilidade novo continua exigindo inscrição', async () => {

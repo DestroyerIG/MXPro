@@ -26,7 +26,10 @@
   datas e quem excluiu. Os `AuditLog` antigos das entidades apagadas ficam (não têm FK).
 - **LGPD.** Consentimentos não são apagados: o termo de responsabilidade perde o vínculo (`registration_id = NULL`) e a
   prova do aceite continua. A regra "termo sempre de uma inscrição" passa a valer só na gravação (trigger de INSERT);
-  a CHECK continua impedindo inscrição na política de privacidade. Usuários/pilotos, categorias do catálogo e
+  a CHECK continua impedindo inscrição na política de privacidade. Um trigger de UPDATE só deixa soltar o vínculo
+  dentro da transação de purga do evento daquela inscrição. Antes de soltar, a auditoria `event.delete` guarda
+  `consents: [{ id, userId, registrationId, raceNumber, eventCategoryId, categoryName }]`, com o nome do evento: a
+  prova continua dizendo para qual prova o termo foi aceito. A chave de purga é comparada sem diferenciar maiúsculas. Usuários/pilotos, categorias do catálogo e
   campeonato ficam.
 - **Pix.** Não há estorno automático (fora do escopo): a tela avisa para estornar no Mercado Pago. `PaymentWebhookEvent`
   não tem vínculo com o pagamento e fica como chegou. Aviso do Mercado Pago para pagamento que não existe mais (ou que
@@ -39,6 +42,7 @@
 ## Consequências
 
 - Excluir é irreversível: não há lixeira nem restauração (fora do escopo). O que resta do evento é a linha de auditoria
-  com as contagens e os consentimentos sem inscrição (sem saber de qual evento eram).
+  com as contagens e o rastro dos termos, e os consentimentos sem inscrição. A migração não tem volta prática: depois
+  da primeira exclusão com termo, a CHECK antiga não cabe mais.
 - Um evento oficializado de um campeonato some do ranking; a tela avisa antes.
 - "Cancelar evento" continua existindo para quem quer guardar o histórico.
