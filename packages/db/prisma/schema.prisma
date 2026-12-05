@@ -55,6 +55,7 @@ model User {
   consents            Consent[]
   consentsRecorded    Consent[]            @relation("ConsentRecordedBy")
   enduroStageTimes    EnduroStageTime[]
+  enduroStartLists    EnduroStartList[]
   timingEvents        TimingEvent[]
   officializedResults OfficialResult[]     @relation("OfficialResultOfficializedBy")
   reopenedResults     OfficialResult[]     @relation("OfficialResultReopenedBy")
@@ -221,23 +222,24 @@ model Category {
 
 /// Categoria disputada num evento: modalidade, valor da inscrição e vagas.
 model EventCategory {
-  id              String              @id @default(uuid(7)) @db.Uuid
-  eventId         String              @map("event_id") @db.Uuid
-  event           Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  categoryId      String              @map("category_id") @db.Uuid
-  category        Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  modality        Modality
+  id               String              @id @default(uuid(7)) @db.Uuid
+  eventId          String              @map("event_id") @db.Uuid
+  event            Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  categoryId       String              @map("category_id") @db.Uuid
+  category         Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  modality         Modality
   /// Valor da inscrição em CENTAVOS (dinheiro nunca em float).
-  entryFeeCents   Int                 @map("entry_fee_cents")
+  entryFeeCents    Int                 @map("entry_fee_cents")
   /// Limite de inscritos. Nulo = sem limite.
-  maxEntries      Int?                @map("max_entries")
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  heats           HeatCategory[]
-  raceConfigs     RaceConfigVersion[]
-  registrations   Registration[]
-  officialResults OfficialResult[]
-  enduroTimes     EnduroStageTime[]
+  maxEntries       Int?                @map("max_entries")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  heats            HeatCategory[]
+  raceConfigs      RaceConfigVersion[]
+  registrations    Registration[]
+  officialResults  OfficialResult[]
+  enduroTimes      EnduroStageTime[]
+  enduroStartLists EnduroStartList[]
 
   @@unique([eventId, categoryId])
   /// Alvo da FK composta de HeatCategory (garante categoria e bateria do mesmo evento).
@@ -353,40 +355,41 @@ enum ConsentKind {
 /// Inscrição de um piloto numa categoria do evento. Um piloto pode correr mais de uma categoria
 /// no mesmo evento: cada uma é uma inscrição, com seu pagamento e seu nº de largada.
 model Registration {
-  id               String             @id @default(uuid(7)) @db.Uuid
-  eventId          String             @map("event_id") @db.Uuid
-  event            Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  eventCategoryId  String             @map("event_category_id") @db.Uuid
+  id                   String                @id @default(uuid(7)) @db.Uuid
+  eventId              String                @map("event_id") @db.Uuid
+  event                Event                 @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  eventCategoryId      String                @map("event_category_id") @db.Uuid
   /// FK composta: o BANCO garante que a categoria é deste evento.
-  eventCategory    EventCategory      @relation(fields: [eventCategoryId, eventId], references: [id, eventId], onDelete: Restrict)
-  pilotId          String             @map("pilot_id") @db.Uuid
-  pilot            User               @relation("RegistrationPilot", fields: [pilotId], references: [id], onDelete: Restrict)
+  eventCategory        EventCategory         @relation(fields: [eventCategoryId, eventId], references: [id, eventId], onDelete: Restrict)
+  pilotId              String                @map("pilot_id") @db.Uuid
+  pilot                User                  @relation("RegistrationPilot", fields: [pilotId], references: [id], onDelete: Restrict)
   /// Nº de largada como TEXTO ("05" e "5" são placas diferentes), de 1 a 3 dígitos.
   /// Único por categoria do evento entre as inscrições ativas (índice parcial na migration).
-  raceNumber       String             @map("race_number") @db.VarChar(3)
+  raceNumber           String                @map("race_number") @db.VarChar(3)
   /// Moto (ex.: "Honda CRF 250F").
-  bike             String
-  team             String?
-  status           RegistrationStatus @default(PENDING_PAYMENT)
+  bike                 String
+  team                 String?
+  status               RegistrationStatus    @default(PENDING_PAYMENT)
   /// Origem: formulário público ou cadastro manual pela secretaria.
-  source           RegistrationSource @default(PUBLIC)
+  source               RegistrationSource    @default(PUBLIC)
   /// Valor cobrado em CENTAVOS, copiado da categoria na hora da inscrição: mudar o preço
   /// depois não altera inscrições já feitas.
-  entryFeeCents    Int                @map("entry_fee_cents")
+  entryFeeCents        Int                   @map("entry_fee_cents")
   /// Vaga reservada até aqui enquanto aguarda o Pix (30 min). Nulo fora de PENDING_PAYMENT.
-  holdExpiresAt    DateTime?          @map("hold_expires_at") @db.Timestamptz(3)
-  confirmedAt      DateTime?          @map("confirmed_at") @db.Timestamptz(3)
-  inspectionStatus InspectionStatus   @default(PENDING) @map("inspection_status")
-  inspectedAt      DateTime?          @map("inspected_at") @db.Timestamptz(3)
-  inspectedById    String?            @map("inspected_by_id") @db.Uuid
-  inspectedBy      User?              @relation("RegistrationInspector", fields: [inspectedById], references: [id], onDelete: SetNull)
-  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
-  payments         Payment[]
-  gridPositions    GridPosition[]
-  consents         Consent[]
-  enduroTimes      EnduroStageTime[]
-  timingEvents     TimingEvent[]
+  holdExpiresAt        DateTime?             @map("hold_expires_at") @db.Timestamptz(3)
+  confirmedAt          DateTime?             @map("confirmed_at") @db.Timestamptz(3)
+  inspectionStatus     InspectionStatus      @default(PENDING) @map("inspection_status")
+  inspectedAt          DateTime?             @map("inspected_at") @db.Timestamptz(3)
+  inspectedById        String?               @map("inspected_by_id") @db.Uuid
+  inspectedBy          User?                 @relation("RegistrationInspector", fields: [inspectedById], references: [id], onDelete: SetNull)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  payments             Payment[]
+  gridPositions        GridPosition[]
+  consents             Consent[]
+  enduroTimes          EnduroStageTime[]
+  enduroStartPositions EnduroStartPosition[]
+  timingEvents         TimingEvent[]
 
   @@index([eventId, status])
   @@index([eventCategoryId, status])
@@ -629,22 +632,60 @@ enum ConsentMethod {
 /// Tempo de uma especial de Enduro digitado pela secretaria (append-only: o último registro da célula vale;
 /// apagar = novo registro com timeMs nulo).
 model EnduroStageTime {
-  id              String          @id @default(uuid(7)) @db.Uuid
-  eventCategoryId String          @map("event_category_id") @db.Uuid
-  eventCategory   EventCategory   @relation(fields: [eventCategoryId], references: [id], onDelete: Restrict)
+  id              String        @id @default(uuid(7)) @db.Uuid
+  eventCategoryId String        @map("event_category_id") @db.Uuid
+  eventCategory   EventCategory @relation(fields: [eventCategoryId], references: [id], onDelete: Restrict)
   /// Dia da prova (YYYY-MM-DD).
-  day             String          @db.VarChar(10)
-  registrationId  String          @map("registration_id") @db.Uuid
-  registration    Registration    @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  day             String        @db.VarChar(10)
+  registrationId  String        @map("registration_id") @db.Uuid
+  registration    Registration  @relation(fields: [registrationId], references: [id], onDelete: Restrict)
   /// Chave estável da especial na config (es_xxxxxxxx).
-  specialKey      String          @map("special_key") @db.VarChar(20)
+  specialKey      String        @map("special_key") @db.VarChar(20)
   /// Nulo = tempo apagado.
-  timeMs          Int?            @map("time_ms")
+  timeMs          Int?          @map("time_ms")
   reason          String?
-  createdById     String          @map("created_by_id") @db.Uuid
-  createdBy       User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById     String        @map("created_by_id") @db.Uuid
+  createdBy       User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([eventCategoryId, day, registrationId, specialKey, createdAt])
   @@map("enduro_stage_times")
+}
+
+/// Grid de largada do Enduro de uma categoria em um dia (sem bateria, ADR 0010). Regerar substitui a lista.
+model EnduroStartList {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  eventCategoryId String                @map("event_category_id") @db.Uuid
+  eventCategory   EventCategory         @relation(fields: [eventCategoryId], references: [id], onDelete: Cascade)
+  /// Dia da prova (data local do evento).
+  day             DateTime              @db.Date
+  /// "GRID_DRAW", "GRID_REGISTRATION_ORDER" ou "RACE_NUMBER".
+  method          String
+  /// Semente do sorteio (só em GRID_DRAW), para refazer a mesma ordem.
+  seed            Int?
+  /// Horário da primeira largada (instante UTC).
+  firstStartAt    DateTime              @map("first_start_at") @db.Timestamptz(3)
+  intervalSeconds Int                   @map("interval_seconds")
+  ridersPerSlot   Int                   @map("riders_per_slot")
+  generatedAt     DateTime              @default(now()) @map("generated_at") @db.Timestamptz(3)
+  generatedById   String?               @map("generated_by_id") @db.Uuid
+  generatedBy     User?                 @relation(fields: [generatedById], references: [id], onDelete: SetNull)
+  positions       EnduroStartPosition[]
+
+  @@unique([eventCategoryId, day])
+  @@map("enduro_start_lists")
+}
+
+/// Posição e horário de largada de uma inscrição no grid do Enduro.
+model EnduroStartPosition {
+  listId         String          @map("list_id") @db.Uuid
+  list           EnduroStartList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  registrationId String          @map("registration_id") @db.Uuid
+  registration   Registration    @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  position       Int
+  startAt        DateTime        @map("start_at") @db.Timestamptz(3)
+
+  @@id([listId, position])
+  @@unique([listId, registrationId])
+  @@map("enduro_start_positions")
 }
