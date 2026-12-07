@@ -68,6 +68,12 @@ export interface PixDeps {
   oauth: MercadoPagoOAuth | null;
   orders: MercadoPagoOrders | null;
   now?: () => Date;
+  /** Avisos para a equipe técnica (ex.: Pix pago em duplicidade). */
+  log?: PixLogger;
+}
+
+export interface PixLogger {
+  warn(obj: object, msg: string): void;
 }
 
 type Outcome = 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELED' | 'REFUNDED';
@@ -119,6 +125,41 @@ export function pixChargeDto(p: PixChargeRow, whatsapp: string | null): PixCharg
 
 const manualPixInvalid = () =>
   new AppError(409, 'MANUAL_PIX_INVALID', 'Os dados do Pix manual estão incompletos ou inválidos. Fale com a organização do evento.');
+const notPending = () => new AppError(409, 'REGISTRATION_NOT_PENDING', 'Esta inscrição não está aguardando pagamento.');
+const paymentChanged = () =>
+  new AppError(409, 'PAYMENT_CHANGED', 'O pagamento desta inscrição acabou de mudar. Atualize a página e confira a situação.');
+
+/**
+ * BR Code do Pix manual a partir da configuração salva, normalizada pelo mesmo schema da tela
+ * Financeiro. O que não passar vira 409 `MANUAL_PIX_INVALID` (nunca 500 nem QR inválido).
+ * Também serve de checagem ANTES de reservar a vaga (txid vazio).
+ */
+export function buildManualPix(settings: PaymentSettingsDto, amountCents: number, txid: string): { pixCopyPaste: string; whatsapp: string | null } {
+  const parsed = paymentSettingsSchema.safeParse(settings);
+  if (!parsed.success || parsed.data.paymentMode !== 'MANUAL_PIX') throw manualPixInvalid();
+  const { manualPixKey: key, manualPixName: name, manualPixCity: city, manualPixWhatsapp: whatsapp } = parsed.data;
+  try {
+    return { pixCopyPaste: buildPixBrCode({ key: key ?? '', name: name ?? '', city: city ?? '', amountCents, txid }), whatsapp };
+  } catch {
+    throw manualPixInvalid();
+  }
+}
+
+/**
+ * Trava a inscrição (`FOR UPDATE`) e confere, já travada, que ela ainda aguarda pagamento: uma baixa
+ * manual (ou o webhook) pode ter confirmado entre a leitura inicial e esta transação.
+ */
+async function lockPendingRegistration(tx: Prisma.TransactionClient, id: string): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM "registrations" WHERE "id" = ${id}::uuid FOR UPDATE`;
+  const current = await tx.registration.findUniqueOrThrow({ where: { id }, select: { status: true } });
+  if (current.status !== 'PENDING_PAYMENT') throw notPending();
+}
+
+/** Tira do "em aberto" uma cobrança SÓ se ela ainda estiver em aberto (nunca sobrescreve uma paga). */
+async function expireOpenPayment(tx: Prisma.TransactionClient, paymentId: string): Promise<void> {
+  const { count } = await tx.payment.updateMany({ where: { id: paymentId, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+  if (count !== 1) throw paymentChanged();
+}
 
 function requireMercadoPago(deps: PixDeps) {
   if (!deps.config || !deps.oauth || !deps.orders) {
@@ -147,9 +188,7 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
     },
   });
   if (!reg) throw new AppError(404, 'REGISTRATION_NOT_FOUND', 'Inscrição não encontrada.');
-  if (reg.status !== 'PENDING_PAYMENT') {
-    throw new AppError(409, 'REGISTRATION_NOT_PENDING', 'Esta inscrição não está aguardando pagamento.');
-  }
+  if (reg.status !== 'PENDING_PAYMENT') throw notPending();
   const open = reg.payments[0];
   // O Pix atual ainda vale: o mesmo QR Code (no modo em que foi gerado, mesmo que o modo tenha mudado).
   if (open && open.expiresAt > now) {
@@ -189,8 +228,10 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
 
   const expiresAt = new Date(now.getTime() + PIX_TTL_MINUTES * 60_000);
   const payment = await db.$transaction(async (tx) => {
+    // Entre a leitura e aqui houve a chamada ao Mercado Pago: confere de novo, com a inscrição travada.
+    await lockPendingRegistration(tx, reg.id);
     // Pix anterior vencido: sai de "em aberto" (o banco só aceita um em aberto por inscrição).
-    if (open) await tx.payment.update({ where: { id: open.id }, data: { status: 'EXPIRED' } });
+    if (open) await expireOpenPayment(tx, open.id);
     const created = await tx.payment.create({
       data: {
         id: paymentId,
@@ -222,45 +263,54 @@ async function createManualPixCharge(
   now: Date,
 ): Promise<PixChargeDto> {
   if (!(reg.entryFeeCents > 0)) throw new Error('Pix manual só para inscrição paga (categoria gratuita já confirma).');
-  // Normaliza o que está salvo pelo mesmo schema da tela Financeiro; o que não passar não vira QR.
-  const parsed = paymentSettingsSchema.safeParse(settings);
-  if (!parsed.success || parsed.data.paymentMode !== 'MANUAL_PIX') throw manualPixInvalid();
-  const { manualPixKey: key, manualPixName: name, manualPixCity: city, manualPixWhatsapp: whatsapp } = parsed.data;
-  let pixCopyPaste: string;
-  try {
-    pixCopyPaste = buildPixBrCode({ key: key ?? '', name: name ?? '', city: city ?? '', amountCents: reg.entryFeeCents, txid: registrationPixCode(reg.id) });
-  } catch {
-    throw manualPixInvalid();
-  }
+  const { pixCopyPaste, whatsapp } = buildManualPix(settings, reg.entryFeeCents, registrationPixCode(reg.id));
 
   const expiresAt = new Date(now.getTime() + holdMsFor('MANUAL_PIX'));
   const payment = await db.$transaction(async (tx) => {
+    // Uma baixa manual pode ter confirmado depois da leitura inicial: confere com a inscrição travada.
+    await lockPendingRegistration(tx, reg.id);
     const isOwnRow = open?.provider === MANUAL_PIX_PROVIDER && open.providerChargeId === reg.id;
     // Cobrança anterior vencida (de outro modo): sai de "em aberto" (o banco só aceita uma por inscrição).
-    if (open && !isOwnRow) await tx.payment.update({ where: { id: open.id }, data: { status: 'EXPIRED' } });
+    if (open && !isOwnRow) await expireOpenPayment(tx, open.id);
     const data = { amountCents: reg.entryFeeCents, pixCopyPaste, expiresAt, status: 'PENDING' as const, paidAt: null, lastCheckedAt: null };
-    const where = { provider_providerChargeId: { provider: MANUAL_PIX_PROVIDER, providerChargeId: reg.id } };
-    const previous = await tx.payment.findUnique({ where, select: { status: true } });
+    const previous = await tx.payment.findUnique({
+      where: { provider_providerChargeId: { provider: MANUAL_PIX_PROVIDER, providerChargeId: reg.id } },
+      select: { id: true, status: true },
+    });
     // Nunca reabre cobrança já paga (seria cobrar em dobro).
     if (previous?.status === 'PAID') throw new AppError(409, 'PAYMENT_RECEIVED', 'O pagamento desta inscrição já foi recebido.');
-    const saved = previous
-      ? await tx.payment.update({ where, data })
-      : await tx.payment.create({ data: { registrationId: reg.id, provider: MANUAL_PIX_PROVIDER, providerChargeId: reg.id, ...data } });
+    if (!previous) {
+      const created = await tx.payment.create({ data: { registrationId: reg.id, provider: MANUAL_PIX_PROVIDER, providerChargeId: reg.id, ...data } });
+      await tx.registration.update({ where: { id: reg.id }, data: { holdExpiresAt: expiresAt } });
+      return created;
+    }
+    // Reabre só se o estado ainda for o que lemos (nunca sobrescreve uma baixa que acabou de acontecer).
+    const { count } = await tx.payment.updateMany({ where: { id: previous.id, status: previous.status }, data });
+    if (count !== 1) throw paymentChanged();
     await tx.registration.update({ where: { id: reg.id }, data: { holdExpiresAt: expiresAt } });
-    return saved;
+    return tx.payment.findUniqueOrThrow({ where: { id: previous.id } });
   });
   return pixChargeDto(payment, whatsapp);
 }
 
 /** O que `applyOrder` fez (vai para o log e para os testes). */
-export type ApplyResult = 'unchanged' | 'paid' | 'paid-no-slot' | 'expired' | 'canceled' | 'refunded' | 'amount-mismatch';
+export type ApplyResult =
+  | 'unchanged'
+  | 'paid'
+  | 'paid-no-slot'
+  | 'paid-duplicate'
+  | 'expired'
+  | 'canceled'
+  | 'refunded'
+  | 'refund-ignored'
+  | 'amount-mismatch';
 
 /**
  * Aplica o estado do pedido (lido do Mercado Pago) ao pagamento e à inscrição.
  * O pagamento fica travado (`FOR UPDATE`) durante a mudança: webhook e consulta da tela chegando
  * juntos não confirmam a inscrição duas vezes.
  */
-export async function applyOrder(db: PrismaClient, paymentId: string, order: MercadoPagoOrder, now: Date): Promise<ApplyResult> {
+export async function applyOrder(db: PrismaClient, paymentId: string, order: MercadoPagoOrder, now: Date, log?: PixLogger): Promise<ApplyResult> {
   const outcome = orderOutcome(order);
   const result = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT 1 FROM "payments" WHERE "id" = ${paymentId}::uuid FOR UPDATE`;
@@ -268,6 +318,20 @@ export async function applyOrder(db: PrismaClient, paymentId: string, order: Mer
     if (payment.providerChargeId !== order.id) throw new Error('Pedido do Mercado Pago não corresponde ao pagamento.');
     await tx.payment.update({ where: { id: payment.id }, data: { lastCheckedAt: now } });
     const reg = payment.registration;
+    /** Outro pagamento já recebido desta inscrição (ex.: baixa manual em dinheiro). */
+    const otherPaid = () => tx.payment.count({ where: { registrationId: reg.id, status: 'PAID', id: { not: payment.id } } });
+    const audit = (action: string, reason: string, after: Prisma.InputJsonObject) =>
+      tx.auditLog.create({
+        data: {
+          entityType: 'registration',
+          entityId: reg.id,
+          action,
+          before: { status: reg.status, paymentId: payment.id, paymentStatus: payment.status },
+          after: { paymentId: payment.id, provider: payment.provider, providerChargeId: payment.providerChargeId, amountCents: payment.amountCents, ...after },
+          reason,
+          createdAt: now,
+        },
+      });
 
     switch (outcome) {
       case 'PENDING':
@@ -279,6 +343,14 @@ export async function applyOrder(db: PrismaClient, paymentId: string, order: Mer
         const paid = amountToCents(order.total_paid_amount ?? order.total_amount ?? '');
         if (paid === null || paid < payment.amountCents) return 'amount-mismatch' as const;
         await tx.payment.update({ where: { id: payment.id }, data: { status: 'PAID', paidAt: now } });
+        // Inscrição já confirmada por OUTRO pagamento (ex.: baixa manual): o piloto pagou duas vezes.
+        // Registra para a organização ver (e estornar); a inscrição não muda.
+        if (reg.status === 'CONFIRMED' && (await otherPaid()) > 0) {
+          await audit('registration.payment.duplicate', 'Pix do Mercado Pago pago em duplicidade: a inscrição já estava confirmada por outro pagamento.', {
+            paymentStatus: 'PAID',
+          });
+          return 'paid-duplicate' as const;
+        }
         if (reg.status === 'PENDING_PAYMENT') {
           await tx.registration.update({
             where: { id: reg.id },
@@ -305,12 +377,27 @@ export async function applyOrder(db: PrismaClient, paymentId: string, order: Mer
       case 'REFUNDED': {
         if (payment.status === 'REFUNDED') return 'unchanged' as const;
         await tx.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED', paidAt: payment.paidAt ?? now } });
+        // Estorno de um pagamento em duplicidade: outro pagamento recebido mantém a inscrição.
+        if ((await otherPaid()) > 0) {
+          await audit('registration.payment.refund_ignored', 'Estorno do Mercado Pago ignorado: a inscrição tem outro pagamento recebido.', {
+            paymentStatus: 'REFUNDED',
+          });
+          return 'refund-ignored' as const;
+        }
         if (reg.status === 'CONFIRMED') await tx.registration.update({ where: { id: reg.id }, data: { status: 'CANCELED' } });
         return 'refunded' as const;
       }
     }
   });
 
+  if (result === 'paid-duplicate' || result === 'refund-ignored') {
+    log?.warn(
+      { paymentId, providerChargeId: order.id, result },
+      result === 'paid-duplicate'
+        ? 'Pix do Mercado Pago pago em duplicidade (inscrição já confirmada por outro pagamento)'
+        : 'estorno do Mercado Pago não cancelou a inscrição (há outro pagamento recebido)',
+    );
+  }
   if (result === 'paid-no-slot') return reinstate(db, paymentId, now);
   return result;
 }
@@ -364,7 +451,7 @@ export async function syncPayment(deps: PixDeps, paymentId: string): Promise<App
   } catch {
     throw mpUnavailable();
   }
-  return applyOrder(deps.db, paymentId, order, now);
+  return applyOrder(deps.db, paymentId, order, now, deps.log);
 }
 
 /**

@@ -39,6 +39,8 @@ organizador, auditada".
 - Pedir o Pix de novo enquanto vale devolve o mesmo BR Code. Se o organizador trocar a chave, as cobranças em
   aberto continuam com o código antigo (o piloto pode renovar depois do vencimento).
 - O modo vale na hora de gerar a cobrança: trocar o modo não altera cobranças já criadas.
+- Dados do Pix manual inválidos/incompletos: 409 `MANUAL_PIX_INVALID` antes de reservar a vaga (na inscrição e
+  na renovação); nada é criado.
 
 ### 3. Tela de pagamento do piloto
 - Modo manual: QR + "copia e cola" (componentes atuais), chave Pix, nome do recebedor, código da inscrição e o
@@ -56,12 +58,32 @@ organizador, auditada".
   - EXPIRED só confirma se ainda houver vaga e o número estiver livre (mesma checagem da renovação, sob o lock
     da categoria); senão 409 "Não há mais vaga ou o número foi ocupado nesta categoria.".
   - CONFIRMED → 409 "Esta inscrição já está confirmada."; CANCELED → 409.
-- Efeito: a cobrança em aberto (se houver) vira PAID; sem cobrança, cria `Payment` `provider = "manual"`,
-  PAID, `pixCopyPaste = ""`. Inscrição → CONFIRMED (`confirmedAt`, `holdExpiresAt = null`). AuditLog
-  `registration.payment.manual` com quem, motivo, valor e status anterior.
+- Efeito (uma transação, inscrição travada; toda mudança de cobrança é condicional ao estado lido):
+  - Pix manual em aberto (`manual_pix`, o nosso BR Code) → PAID.
+  - Pix do Mercado Pago em aberto → **EXPIRED** (sai de "em aberto"; não é marcado pago, porque o dinheiro
+    não passou por ele) e a baixa cria um `Payment` `provider = "manual"`, PAID, `pixCopyPaste = ""`.
+  - Sem cobrança → `Payment` `provider = "manual"`, PAID. Já havia pagamento recebido ("pago sem vaga") → não
+    cria outro.
+  - Inscrição → CONFIRMED (`confirmedAt`, `holdExpiresAt = null`). AuditLog `registration.payment.manual` com
+    quem, motivo, valor, status e cobrança anteriores.
+- Duplicidade e estorno (webhook do Mercado Pago):
+  - MP informa PAGO numa cobrança cuja inscrição já está CONFIRMED por outro pagamento (ex.: o piloto pagou o
+    QR do MP depois da baixa em dinheiro): a cobrança vira PAID, a inscrição não muda, AuditLog
+    `registration.payment.duplicate` + aviso no log, para a organização ver a cobrança em dobro e estornar.
+  - MP informa ESTORNO (ou chargeback) de uma cobrança e a inscrição tem OUTRO pagamento recebido: a cobrança
+    vira REFUNDED, a inscrição continua como está, AuditLog `registration.payment.refund_ignored` + aviso no
+    log. Sem outro pagamento, o estorno continua cancelando a inscrição.
+- Corridas: renovação do Pix e geração de cobrança travam a inscrição e conferem de novo o estado dentro da
+  transação; perderam a corrida para uma baixa → 409 (`ALREADY_CONFIRMED`, `PAYMENT_RECEIVED`,
+  `REGISTRATION_NOT_PENDING` ou `PAYMENT_CHANGED`), nunca sobrescrevem a confirmação.
 - Funciona em qualquer modo (dinheiro na secretaria com Mercado Pago ativo também).
-- Inscrição de Mercado Pago com Pix em aberto: a baixa manual marca o Payment do MP como PAID também — risco de
-  cobrança dupla é do operador; o diálogo avisa "Confira o comprovante antes de confirmar."
+- Inscrição de Mercado Pago com Pix em aberto: o QR do MP continua pagável até vencer — risco de cobrança dupla
+  é do operador (fica registrado como duplicidade, ver acima); o diálogo avisa "Confira o comprovante antes de
+  confirmar."
+- Lista de inscritos da equipe: além das ativas e canceladas, mostra as **vencidas que têm cobrança de Pix
+  manual** (qualquer status da cobrança): o QR é estático e continua pagável depois das 48 h, então o
+  comprovante pode chegar atrasado. Vencidas do Mercado Pago sem pagamento (desistências) continuam ocultas;
+  "pago sem vaga" continua aparecendo.
 - Front: na lista de inscritos, botão **"Confirmar pagamento"** nas linhas "Aguardando pagamento" e
   "Vencida"; diálogo com valor, motivo e "Confirmar"; toast "Pagamento confirmado".
 

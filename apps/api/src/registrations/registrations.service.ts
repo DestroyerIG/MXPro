@@ -16,6 +16,7 @@ import { fieldError } from '../events/event-guard.ts';
 import {
   type PixDeps,
   createPixCharge,
+  buildManualPix,
   holdMsFor,
   loadPaymentSettings,
   pixChargeDto,
@@ -237,7 +238,11 @@ export async function createRegistration(
   });
   if (!ec) throw fieldError('eventCategoryId', 'Categoria não encontrada neste evento.');
   // Reserva conforme a forma de recebimento (o Pix gerado logo abaixo a confirma ou ajusta).
-  const holdMs = holdMsFor((await loadPaymentSettings(db)).paymentMode);
+  const settings = await loadPaymentSettings(db);
+  // Pix manual com dados inválidos: recusa ANTES de reservar (senão a vaga ficaria 48 h presa sem
+  // como pagar).
+  if (settings.paymentMode === 'MANUAL_PIX' && ec.entryFeeCents > 0) buildManualPix(settings, ec.entryFeeCents, '');
+  const holdMs = holdMsFor(settings.paymentMode);
 
   let created: { registrationId: string; user: { id: string; name: string; email: string; role: 'PILOT' } | null };
   try {
@@ -351,22 +356,29 @@ export async function renewPix(pix: PixDeps, id: string, user: SessionUser, now:
     where: { id },
     include: { eventCategory: { select: { id: true, maxEntries: true, event: { select: { status: true, registrationOpensAt: true, registrationClosesAt: true, registrationClosedEarly: true } } } } },
   });
-  if (reg.status === 'CONFIRMED') throw new AppError(409, 'ALREADY_CONFIRMED', 'Esta inscrição já está confirmada.');
-  if (reg.status === 'CANCELED') throw new AppError(409, 'REGISTRATION_CANCELED', 'Esta inscrição foi cancelada.');
-  // Já pagou (o Pix chegou depois de a reserva vencer): outro Pix seria cobrança em dobro.
-  if (await db.payment.count({ where: { registrationId: id, status: 'PAID' } })) {
-    throw new AppError(409, 'PAYMENT_RECEIVED', 'Seu Pix já foi recebido. A organização vai resolver a sua vaga; não pague de novo.');
-  }
+  await assertRenewable(db, id, reg.status);
 
   const holdValid = reg.status === 'PENDING_PAYMENT' && reg.holdExpiresAt !== null && reg.holdExpiresAt > now;
   if (!holdValid) {
-    const holdMs = holdMsFor((await loadPaymentSettings(db)).paymentMode);
+    const settings = await loadPaymentSettings(db);
+    // Pix manual com dados inválidos: recusa antes de reservar de novo.
+    if (settings.paymentMode === 'MANUAL_PIX') buildManualPix(settings, reg.entryFeeCents, '');
+    const holdMs = holdMsFor(settings.paymentMode);
     try {
       await db.$transaction(async (tx) => {
         await lockCategory(tx, reg.eventCategoryId);
+        // A leitura acima pode estar velha (ex.: baixa manual no mesmo instante): confere de novo,
+        // com a inscrição travada, e só reserva se ela ainda estiver aguardando ou vencida.
+        await tx.$executeRaw`SELECT 1 FROM "registrations" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        const current = await tx.registration.findUniqueOrThrow({ where: { id }, select: { status: true } });
+        await assertRenewable(tx, id, current.status);
         await expireStaleHolds(tx, { id }, now);
         await checkAvailability(tx, reg.eventCategory, { raceNumber: reg.raceNumber, pilotId: reg.pilotId, exceptId: id }, now);
-        await tx.registration.update({ where: { id }, data: { status: 'PENDING_PAYMENT', holdExpiresAt: new Date(now.getTime() + holdMs) } });
+        const { count } = await tx.registration.updateMany({
+          where: { id, status: { in: ['PENDING_PAYMENT', 'EXPIRED'] } },
+          data: { status: 'PENDING_PAYMENT', holdExpiresAt: new Date(now.getTime() + holdMs) },
+        });
+        if (count !== 1) throw alreadyConfirmed();
       });
     } catch (err) {
       mapUniqueError(err, reg.raceNumber);
@@ -380,6 +392,18 @@ export async function renewPix(pix: PixDeps, id: string, user: SessionUser, now:
     pixError = err.message;
   }
   return { registration: await loadDto(db, id, now), pixError };
+}
+
+const alreadyConfirmed = () => new AppError(409, 'ALREADY_CONFIRMED', 'Esta inscrição já está confirmada.');
+
+/** Só renova inscrição aguardando pagamento ou vencida, e sem pagamento já recebido. */
+async function assertRenewable(db: PrismaClient | Prisma.TransactionClient, id: string, status: RegistrationDto['status']) {
+  if (status === 'CONFIRMED') throw alreadyConfirmed();
+  if (status === 'CANCELED') throw new AppError(409, 'REGISTRATION_CANCELED', 'Esta inscrição foi cancelada.');
+  // Já pagou (o Pix chegou depois de a reserva vencer): outro Pix seria cobrança em dobro.
+  if (await db.payment.count({ where: { registrationId: id, status: 'PAID' } })) {
+    throw new AppError(409, 'PAYMENT_RECEIVED', 'Seu Pix já foi recebido. A organização vai resolver a sua vaga; não pague de novo.');
+  }
 }
 
 export async function listMyRegistrations(db: PrismaClient, userId: string, now: Date): Promise<RegistrationDto[]> {

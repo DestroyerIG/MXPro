@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from '@mxpro/db';
 import { type SessionUser, type StaffRegistrationDto, confirmPaymentSchema } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { editableEvent } from '../events/event-guard.ts';
-import { MANUAL_PROVIDER } from '../payments/pix.service.ts';
+import { MANUAL_PIX_PROVIDER, MANUAL_PROVIDER } from '../payments/pix.service.ts';
 import { checkSlots, expireStaleHolds, lockCategory } from './registrations.service.ts';
 import { findInEvent, toStaffDto } from './staff-registrations.service.ts';
 
@@ -56,16 +56,27 @@ export async function confirmPaymentManually(
         }
       }
 
-      // A cobrança em aberto (Mercado Pago ou Pix manual) vira paga. Sem cobrança: registra a baixa
-      // como pagamento "manual". Se já havia pagamento recebido ("pago sem vaga"), não duplica.
+      // - Pix manual em aberto (nosso BR Code): vira pago.
+      // - Pix do Mercado Pago em aberto: NÃO é marcado pago (o dinheiro não passou por ele). Sai de
+      //   "em aberto" (EXPIRED) e a baixa vira um pagamento "manual"; se o piloto ainda pagar o QR do
+      //   Mercado Pago, o webhook registra a duplicidade (e um estorno dele não cancela a inscrição).
+      // - Sem cobrança: pagamento "manual". Já havia pagamento recebido ("pago sem vaga"): não duplica.
+      // Toda mudança de cobrança é condicional ao estado lido: nunca sobrescreve outra escrita.
       const open = reg.payments.find((p) => p.status === 'PENDING');
       const alreadyPaid = reg.payments.find((p) => p.status === 'PAID');
+      const changed = () => new AppError(409, 'PAYMENT_CHANGED', 'O pagamento desta inscrição acabou de mudar. Atualize a página e confira a situação.');
       let payment: { id: string; provider: string; amountCents: number };
-      if (open) {
-        payment = await tx.payment.update({ where: { id: open.id }, data: { status: 'PAID', paidAt: now } });
+      if (open && open.provider === MANUAL_PIX_PROVIDER) {
+        const { count } = await tx.payment.updateMany({ where: { id: open.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: now } });
+        if (count !== 1) throw changed();
+        payment = { id: open.id, provider: open.provider, amountCents: open.amountCents };
       } else if (alreadyPaid) {
         payment = alreadyPaid;
       } else {
+        if (open) {
+          const { count } = await tx.payment.updateMany({ where: { id: open.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+          if (count !== 1) throw changed();
+        }
         payment = await tx.payment.create({
           data: {
             registrationId: id,
@@ -85,7 +96,7 @@ export async function confirmPaymentManually(
           entityType: 'registration',
           entityId: id,
           action: 'registration.payment.manual',
-          before: { status: reg.status, paymentId: open?.id ?? alreadyPaid?.id ?? null },
+          before: { status: reg.status, paymentId: open?.id ?? alreadyPaid?.id ?? null, paymentProvider: open?.provider ?? alreadyPaid?.provider ?? null },
           after: { status: 'CONFIRMED', paymentId: payment.id, provider: payment.provider, amountCents: payment.amountCents },
           reason,
           userId: user.id,

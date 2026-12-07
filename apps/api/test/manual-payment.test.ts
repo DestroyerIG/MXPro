@@ -1,8 +1,9 @@
 import type { PrismaClient } from '@mxpro/db';
-import type { RegistrationStatus } from '@mxpro/shared';
+import type { RegistrationStatus, SessionUser } from '@mxpro/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hmac, manifest } from '../src/payments/mercadopago/webhook-signature.ts';
 import { createPixCharge } from '../src/payments/pix.service.ts';
+import { renewPix } from '../src/registrations/registrations.service.ts';
 import { pixDeps } from '../src/routes/payments.ts';
 import { actingAs, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 import { MP_ENV, MP_WEBHOOK_SECRET, connectSellerAccount, fakeOAuth, fakeOrders } from './mp-fakes.ts';
@@ -53,6 +54,54 @@ const state = async (id: string) => {
   return { reg: r.status, hold: r.holdExpiresAt, payments: r.payments.map((p) => [p.provider, p.status]) };
 };
 
+const MANUAL_SETTINGS = {
+  id: 1,
+  brandName: 'MXPro',
+  primaryColor: '#E4572E',
+  paymentMode: 'MANUAL_PIX' as const,
+  manualPixKey: 'a@b.com',
+  manualPixName: 'Fulano',
+  manualPixCity: 'Recife',
+};
+
+/**
+ * Banco que roda `between` (uma vez) quando o service lê a configuração de pagamento, isto é, DEPOIS
+ * da leitura inicial da inscrição e ANTES da transação: simula, de forma determinística, uma baixa
+ * manual que acontece no meio de outra operação.
+ */
+function dbWithWriteBetween(between: () => Promise<unknown>): PrismaClient {
+  let fired = false;
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'settings') {
+        return {
+          findUnique: async (args: Parameters<PrismaClient['settings']['findUnique']>[0]) => {
+            if (!fired) {
+              fired = true;
+              await between();
+            }
+            return target.settings.findUnique(args);
+          },
+        };
+      }
+      const value = Reflect.get(target, prop) as unknown;
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+/** Aviso do Mercado Pago assinado (x-signature + x-request-id). */
+function webhook(dataId: string) {
+  const requestId = `req-${dataId}-${Math.random()}`;
+  const ts = String(Math.floor(now.getTime() / 1000));
+  return app.inject({
+    method: 'POST',
+    url: `/api/payments/mercadopago/webhook?data.id=${dataId}&type=order`,
+    headers: { 'x-signature': `ts=${ts},v1=${hmac(manifest(dataId, requestId, ts), MP_WEBHOOK_SECRET)}`, 'x-request-id': requestId },
+    payload: { type: 'order', data: { id: dataId } },
+  });
+}
+
 describe('baixa manual', () => {
   it('confirma inscrição aguardando pagamento: a cobrança em aberto vira PAGA, com auditoria', async () => {
     const { organizer, registration, url } = await setup();
@@ -93,38 +142,59 @@ describe('baixa manual', () => {
     expect(payment).toMatchObject({ providerChargeId: registration.id, amountCents: 15000, pixCopyPaste: '' });
   });
 
-  it('Pix do Mercado Pago em aberto vira PAGO; aviso posterior do Mercado Pago não desfaz', async () => {
+  it('Pix do Mercado Pago em aberto: sai de "em aberto" e a baixa vira pagamento "manual" (não marca o MP como pago)', async () => {
     const { organizer, registration, url } = await setup();
-    await createPixCharge(pixDeps(app), registration.id);
+    const pix = await createPixCharge(pixDeps(app), registration.id);
     expect((await organizer('POST', url, REASON)).statusCode).toBe(200);
-    expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: [['mercadopago', 'PAID']] });
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['mercadopago', 'EXPIRED'], ['manual', 'PAID']] });
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'registration.payment.manual' } });
+    expect(log.before).toMatchObject({ paymentId: pix.paymentId, paymentProvider: 'mercadopago' });
+    expect(log.after).toMatchObject({ provider: 'manual' });
 
+    // Aviso posterior de "venceu" do Mercado Pago não muda nada.
     const orderId = mp.last();
     mp.set(orderId, 'canceled', 'expired');
-    const requestId = 'req-expirou';
-    const ts = String(Math.floor(now.getTime() / 1000));
-    const hook = await app.inject({
-      method: 'POST',
-      url: `/api/payments/mercadopago/webhook?data.id=${orderId}&type=order`,
-      headers: { 'x-signature': `ts=${ts},v1=${hmac(manifest(orderId, requestId, ts), MP_WEBHOOK_SECRET)}`, 'x-request-id': requestId },
-      payload: { type: 'order', data: { id: orderId } },
-    });
-    expect(hook.statusCode).toBe(200);
-    expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: [['mercadopago', 'PAID']] });
+    expect((await webhook(orderId)).statusCode).toBe(200);
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['mercadopago', 'EXPIRED'], ['manual', 'PAID']] });
+  });
+
+  it('piloto pagou o QR do Mercado Pago DEPOIS da baixa: registra a duplicidade; o estorno dele não cancela a inscrição', async () => {
+    const { organizer, registration, url } = await setup();
+    const pix = await createPixCharge(pixDeps(app), registration.id);
+    await organizer('POST', url, REASON);
+    const orderId = mp.last();
+
+    mp.set(orderId, 'processed', 'accredited');
+    expect((await webhook(orderId)).statusCode).toBe(200);
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['mercadopago', 'PAID'], ['manual', 'PAID']] });
+    const duplicate = await db.auditLog.findFirstOrThrow({ where: { action: 'registration.payment.duplicate' } });
+    expect(duplicate).toMatchObject({ entityType: 'registration', entityId: registration.id, userId: null });
+    expect(duplicate.after).toMatchObject({ paymentId: pix.paymentId, provider: 'mercadopago', providerChargeId: orderId, amountCents: 15000 });
+
+    // A organização estorna o Pix em dobro no Mercado Pago: a inscrição continua confirmada (paga em dinheiro).
+    mp.set(orderId, 'refunded', 'refunded');
+    expect((await webhook(orderId)).statusCode).toBe(200);
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['mercadopago', 'REFUNDED'], ['manual', 'PAID']] });
+    const ignored = await db.auditLog.findFirstOrThrow({ where: { action: 'registration.payment.refund_ignored' } });
+    expect(ignored).toMatchObject({ entityId: registration.id, before: { status: 'CONFIRMED', paymentStatus: 'PAID' } });
+  });
+
+  it('estorno sem outro pagamento recebido continua cancelando a inscrição (sem auditoria de "ignorado")', async () => {
+    const { registration } = await setup();
+    await createPixCharge(pixDeps(app), registration.id);
+    const orderId = mp.last();
+    mp.set(orderId, 'processed', 'accredited');
+    await webhook(orderId);
+    mp.set(orderId, 'refunded', 'refunded');
+    await webhook(orderId);
+    expect(await state(registration.id)).toMatchObject({ reg: 'CANCELED', payments: [['mercadopago', 'REFUNDED']] });
+    expect(await db.auditLog.count({ where: { action: { startsWith: 'registration.payment.' } } })).toBe(0);
   });
 
   it('webhook com o id de uma cobrança manual não encontra pagamento (não toca provider manual)', async () => {
     const { organizer, registration, url } = await setup();
     await organizer('POST', url, REASON);
-    const dataId = registration.id; // providerChargeId da cobrança "manual"
-    const requestId = 'req-manual';
-    const ts = String(Math.floor(now.getTime() / 1000));
-    const hook = await app.inject({
-      method: 'POST',
-      url: `/api/payments/mercadopago/webhook?data.id=${dataId}&type=order`,
-      headers: { 'x-signature': `ts=${ts},v1=${hmac(manifest(dataId, requestId, ts), MP_WEBHOOK_SECRET)}`, 'x-request-id': requestId },
-      payload: { type: 'order', data: { id: dataId } },
-    });
+    const hook = await webhook(registration.id); // providerChargeId da cobrança "manual"
     expect(hook.statusCode).toBe(200);
     expect(mp.api.getOrder).not.toHaveBeenCalled();
     expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: [['manual', 'PAID']] });
@@ -216,5 +286,63 @@ describe('baixa manual', () => {
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['manual', 'PAID']] });
     expect(await db.auditLog.count({ where: { action: 'registration.payment.manual' } })).toBe(1);
+  });
+
+  it('lista da equipe mostra a VENCIDA do Pix manual (QR estático pago depois) e a baixa funciona; abandono do Mercado Pago continua oculto', async () => {
+    const { organizer, event, ec, registration, url } = await setup();
+    await db.settings.create({ data: MANUAL_SETTINGS });
+    await createPixCharge(pixDeps(app), registration.id);
+    const other = await createUser(db, { email: 'desistiu@mxpro.test', role: 'PILOT' });
+    const abandoned = await db.registration.create({
+      data: { eventId: event.id, eventCategoryId: ec.id, pilotId: other.id, raceNumber: '99', bike: 'KTM', entryFeeCents: 15000, status: 'EXPIRED' },
+    });
+    await db.payment.create({
+      data: { registrationId: abandoned.id, provider: 'mercadopago', providerChargeId: 'ORD-VELHO', amountCents: 15000, status: 'EXPIRED', pixCopyPaste: 'x', expiresAt: now },
+    });
+
+    now = new Date(now.getTime() + 49 * 3_600_000); // a reserva de 48 h venceu
+    const list = (await organizer('GET', `/api/events/${event.id}/registrations`)).json().registrations;
+    expect(list.map((r: { id: string; status: string; paymentReceived: boolean }) => [r.id, r.status, r.paymentReceived])).toEqual([
+      [registration.id, 'EXPIRED', false],
+    ]);
+
+    expect((await organizer('POST', url, REASON)).statusCode).toBe(200);
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['manual_pix', 'PAID']] });
+  });
+
+  it('corrida: renovação lida ANTES da baixa não desfaz a confirmação (409 ALREADY_CONFIRMED)', async () => {
+    const { organizer, pilot, registration, url } = await setup({ hold: null, status: 'EXPIRED' });
+    await db.settings.create({ data: MANUAL_SETTINGS });
+    const user: SessionUser = { id: pilot.id, name: pilot.name, email: pilot.email!, role: 'PILOT' };
+    const deps = { ...pixDeps(app), db: dbWithWriteBetween(() => organizer('POST', url, REASON)) };
+    await expect(renewPix(deps, registration.id, user, now)).rejects.toMatchObject({ statusCode: 409, code: 'ALREADY_CONFIRMED' });
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['manual', 'PAID']] });
+  });
+
+  it('corrida: Pix manual reaberto depois de uma baixa não volta a PENDENTE (409, cobrança segue PAGA)', async () => {
+    const { organizer, registration, url } = await setup();
+    await db.settings.create({ data: MANUAL_SETTINGS });
+    await db.payment.create({
+      data: { registrationId: registration.id, provider: 'manual_pix', providerChargeId: registration.id, amountCents: 15000, pixCopyPaste: 'x', expiresAt: minutes(-1) },
+    });
+    const deps = { ...pixDeps(app), db: dbWithWriteBetween(() => organizer('POST', url, REASON)) };
+    await expect(createPixCharge(deps, registration.id)).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRATION_NOT_PENDING' });
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['manual_pix', 'PAID']] });
+    const paid = await db.payment.findFirstOrThrow({ where: { registrationId: registration.id } });
+    expect(paid.paidAt?.toISOString()).toBe(now.toISOString());
+  });
+
+  it('corrida: baixa durante a chamada ao Mercado Pago não é sobrescrita nem ganha Pix novo (409)', async () => {
+    const { organizer, registration, url } = await setup();
+    await db.payment.create({
+      data: { registrationId: registration.id, provider: 'mercadopago', providerChargeId: 'ORD-VENCIDO', amountCents: 15000, pixCopyPaste: 'x', expiresAt: minutes(-1) },
+    });
+    const create = mp.api.createPixOrder.getMockImplementation()!;
+    mp.api.createPixOrder.mockImplementationOnce(async (token, input) => {
+      await organizer('POST', url, REASON); // a secretaria confirma enquanto o Mercado Pago responde
+      return create(token, input);
+    });
+    await expect(createPixCharge(pixDeps(app), registration.id)).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRATION_NOT_PENDING' });
+    expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['mercadopago', 'EXPIRED'], ['manual', 'PAID']] });
   });
 });

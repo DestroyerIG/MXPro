@@ -74,5 +74,5 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
 
 /** Dependências dos services de Pix a partir da aplicação. */
 export function pixDeps(app: FastifyInstance): PixDeps {
-  return { db: app.db, config: app.mercadoPago.config, oauth: app.mercadoPago.oauth, orders: app.mercadoPago.orders, now: app.now };
+  return { db: app.db, config: app.mercadoPago.config, oauth: app.mercadoPago.oauth, orders: app.mercadoPago.orders, now: app.now, log: app.log };
 }

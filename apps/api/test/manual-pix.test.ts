@@ -161,17 +161,33 @@ describe('inscrição no modo Pix manual', () => {
     expect(registration.holdExpiresAt).toBe(new Date(now.getTime() + 30 * 60_000).toISOString());
   });
 
-  it('dados do Pix manual inválidos no banco: 409 MANUAL_PIX_INVALID (não 500), inscrição fica reservada', async () => {
+  it('dados do Pix manual inválidos no banco: 409 MANUAL_PIX_INVALID (não 500) ANTES de reservar a vaga', async () => {
     await setSettings({ ...MANUAL, manualPixName: 'ß'.repeat(13) }); // 26 caracteres depois da normalização
     const { mx2, url } = await setup();
     const res = await app.inject({ method: 'POST', url, payload: form(mx2.id) });
-    expect(res.statusCode).toBe(201);
-    expect(res.json().pixError).toBe('Os dados do Pix manual estão incompletos ou inválidos. Fale com a organização do evento.');
-    expect(res.json().registration).toMatchObject({ status: 'PENDING_PAYMENT', pix: null, holdExpiresAt: hours(48).toISOString() });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      code: 'MANUAL_PIX_INVALID',
+      message: 'Os dados do Pix manual estão incompletos ou inválidos. Fale com a organização do evento.',
+    });
+    expect(await db.registration.count()).toBe(0);
+    expect(await db.user.count({ where: { email: 'rafael@mxpro.test' } })).toBe(0); // nem a conta é criada
+  });
 
-    await setSettings({ ...MANUAL, manualPixKey: null });
-    await expect(createPixCharge(pixDeps(app), res.json().registration.id)).rejects.toMatchObject({ statusCode: 409, code: 'MANUAL_PIX_INVALID' });
-    expect(await db.payment.count()).toBe(0);
+  it('renovação com dados inválidos: 409 MANUAL_PIX_INVALID antes de reservar de novo', async () => {
+    await setSettings(MANUAL);
+    const { mx2, url } = await setup();
+    const created = await app.inject({ method: 'POST', url, payload: form(mx2.id) });
+    const { registration } = created.json();
+    await setSettings({ manualPixKey: null });
+    await expect(createPixCharge(pixDeps(app), registration.id)).resolves.toMatchObject({ mode: 'MANUAL_PIX' }); // o Pix que vale continua
+    now = hours(49);
+    const renewed = await asPilot(cookieOf(created))('POST', `/api/registrations/${registration.id}/pix`);
+    expect(renewed.statusCode).toBe(409);
+    expect(renewed.json().code).toBe('MANUAL_PIX_INVALID');
+    const reg = await db.registration.findUniqueOrThrow({ where: { id: registration.id } });
+    expect(reg.holdExpiresAt?.getTime() ?? 0).toBeLessThanOrEqual(now.getTime()); // não reservou de novo
+    expect(reg.status).not.toBe('CONFIRMED');
   });
 
   it('piloto sem e-mail (cadastrado pela secretaria) também recebe o Pix manual', async () => {
