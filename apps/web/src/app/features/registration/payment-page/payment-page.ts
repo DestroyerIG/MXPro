@@ -1,7 +1,7 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { REGISTRATION_STATUS_LABELS, type RegistrationDto } from '@mxpro/shared';
+import { type ManualPixDto, REGISTRATION_STATUS_LABELS, type RegistrationDto } from '@mxpro/shared';
 import { toApiProblem } from '../../../core/http/api-problem';
 import { formatEventTime } from '../../../shared/format/date-time';
 import { formatBrl } from '../../../shared/format/money';
@@ -11,6 +11,17 @@ import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { PilotFrame } from '../pilot-frame/pilot-frame';
 import { PixQr } from '../pix-qr/pix-qr';
 import { RegistrationsApi, publicEventLogoSrc, registrationUrl } from '../registration-api';
+
+/**
+ * Link do WhatsApp da organização com a mensagem do comprovante. Só o código da inscrição e o nome do
+ * evento vão no texto: nada de nome, CPF ou e-mail do piloto na URL. Sem número configurado, sem link
+ * (a tela não mostra o botão).
+ */
+function whatsappLink(manual: ManualPixDto, eventName: string): string | null {
+  const digits = (manual.whatsapp ?? '').replace(/D/g, '');
+  if (!digits) return null;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(`Comprovante da inscrição ${manual.code} – ${eventName}`)}`;
+}
 
 /** De quanto em quanto tempo a tela pergunta se o Pix foi pago (a API consulta o Mercado Pago). */
 export const PAYMENT_POLL_MS = 5_000;
@@ -59,6 +70,7 @@ export class PaymentPage {
       statusLabel: paidNoSlot ? 'Pagamento recebido, vaga em análise' : REGISTRATION_STATUS_LABELS[r.status],
       fee: formatBrl(r.entryFeeCents),
       pixUntil: r.pix ? formatEventTime(r.pix.expiresAt, r.event.timeZone) : null,
+      whatsappUrl: r.pix?.manual ? whatsappLink(r.pix.manual, r.event.name) : null,
     };
   });
 

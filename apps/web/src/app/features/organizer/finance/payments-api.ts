@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, InjectionToken, inject } from '@angular/core';
-import type { MercadoPagoConnectResponse } from '@mxpro/shared';
+import type { MercadoPagoConnectResponse, PaymentSettingsDto, UpdatePaymentSettingsRequest } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 
 export const MERCADO_PAGO_URL = '/api/payments/mercadopago';
+/** Forma de recebimento (Mercado Pago ou Pix manual). Só o organizador. */
+export const PAYMENT_SETTINGS_URL = '/api/settings/payment';
 
 /**
  * Sair do app para um site externo (a autorização no Mercado Pago). É um `InjectionToken` com
@@ -25,5 +27,9 @@ export class PaymentsApi {
   }
   disconnectMercadoPago(): Promise<void> {
     return firstValueFrom(this.http.delete<void>(MERCADO_PAGO_URL));
+  }
+  /** Salva a forma de recebimento; a API devolve a configuração como ficou. */
+  savePaymentSettings(body: UpdatePaymentSettingsRequest): Promise<PaymentSettingsDto> {
+    return firstValueFrom(this.http.put<PaymentSettingsDto>(PAYMENT_SETTINGS_URL, body));
   }
 }

@@ -7,7 +7,7 @@ import type { StatusTone } from '../../../shared/ui/status-badge/status-badge';
  */
 
 /** Atalhos da lista: os três do PDF + "pago sem vaga" (aparece só quando existe). */
-export type QuickFilter = 'all' | 'paid' | 'pending' | 'no-inspection' | 'paid-no-slot';
+export type QuickFilter = 'all' | 'paid' | 'pending' | 'no-inspection' | 'paid-no-slot' | 'expired';
 
 export const QUICK_FILTERS: { id: QuickFilter; label: string }[] = [
   { id: 'all', label: 'Todos' },
@@ -15,14 +15,17 @@ export const QUICK_FILTERS: { id: QuickFilter; label: string }[] = [
   { id: 'pending', label: 'Pendentes' },
   { id: 'no-inspection', label: 'Sem vistoria' },
   { id: 'paid-no-slot', label: 'Pago sem vaga' },
+  { id: 'expired', label: 'Vencidas' },
 ];
 
 export const isPaidNoSlot = (r: StaffRegistrationDto) => r.status === 'EXPIRED' && r.paymentReceived;
+/** Reserva vencida sem pagamento recebido (a API só lista as de Pix manual: o comprovante pode chegar atrasado). */
+export const isExpiredUnpaid = (r: StaffRegistrationDto) => r.status === 'EXPIRED' && !r.paymentReceived;
 
 function matchesQuick(r: StaffRegistrationDto, filter: QuickFilter): boolean {
   switch (filter) {
-    case 'all':
-      return true;
+    case 'all': // vencidas sem pagamento só aparecem no atalho "Vencidas"; "pago sem vaga" continua à vista
+      return !isExpiredUnpaid(r);
     case 'paid':
       return r.status === 'CONFIRMED';
     case 'pending':
@@ -31,6 +34,8 @@ function matchesQuick(r: StaffRegistrationDto, filter: QuickFilter): boolean {
       return r.status === 'CONFIRMED' && r.inspectionStatus === 'PENDING';
     case 'paid-no-slot':
       return isPaidNoSlot(r);
+    case 'expired':
+      return isExpiredUnpaid(r);
   }
 }
 
@@ -63,6 +68,7 @@ export function totals(rows: readonly StaffRegistrationDto[]) {
     paid: rows.filter((r) => r.status === 'CONFIRMED').length,
     inspected: rows.filter((r) => r.status === 'CONFIRMED' && r.inspectionStatus === 'APPROVED').length,
     paidNoSlot: rows.filter(isPaidNoSlot).length,
+    expired: rows.filter(isExpiredUnpaid).length,
   };
 }
 

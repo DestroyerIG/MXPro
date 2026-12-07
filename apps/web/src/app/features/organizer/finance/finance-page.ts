@@ -1,14 +1,22 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { MP_CONNECT_RESULTS, type MercadoPagoConnectResult, type MercadoPagoConnectionDto } from '@mxpro/shared';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { FormField as SignalFormField, form, submit } from '@angular/forms/signals';
+import {
+  MP_CONNECT_RESULTS,
+  type MercadoPagoConnectResult,
+  type MercadoPagoConnectionDto,
+  type PaymentMode,
+  type PaymentSettingsDto,
+} from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { toApiProblem } from '../../../core/http/api-problem';
 import { Button } from '../../../shared/ui/button/button';
 import { Card } from '../../../shared/ui/card/card';
+import { Control, FormField } from '../../../shared/ui/form-field/form-field';
 import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
-import { EXTERNAL_NAVIGATION, MERCADO_PAGO_URL, PaymentsApi } from './payments-api';
+import { EXTERNAL_NAVIGATION, MERCADO_PAGO_URL, PAYMENT_SETTINGS_URL, PaymentsApi } from './payments-api';
 
 /** Mensagem para cada resultado do retorno do Mercado Pago (?mercadopago=…). */
 const RESULT_MESSAGES: Record<MercadoPagoConnectResult, { tone: 'ok' | 'warn' | 'danger'; text: string }> = {
@@ -20,6 +28,31 @@ const RESULT_MESSAGES: Record<MercadoPagoConnectResult, { tone: 'ok' | 'warn' | 
   'nao-configurado': { tone: 'danger', text: 'A integração com o Mercado Pago ainda não foi configurada no servidor.' },
 };
 
+/** Campos do formulário de recebimento (texto; vazio = "não informado"). */
+interface ReceivingFormModel {
+  paymentMode: PaymentMode;
+  manualPixKey: string;
+  manualPixName: string;
+  manualPixCity: string;
+  manualPixWhatsapp: string;
+}
+
+const EMPTY_SETTINGS: PaymentSettingsDto = {
+  paymentMode: 'MERCADO_PAGO',
+  manualPixKey: null,
+  manualPixName: null,
+  manualPixCity: null,
+  manualPixWhatsapp: null,
+};
+
+const toFormModel = (s: PaymentSettingsDto): ReceivingFormModel => ({
+  paymentMode: s.paymentMode,
+  manualPixKey: s.manualPixKey ?? '',
+  manualPixName: s.manualPixName ?? '',
+  manualPixCity: s.manualPixCity ?? '',
+  manualPixWhatsapp: s.manualPixWhatsapp ?? '',
+});
+
 const DATE = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 /**
@@ -28,7 +61,7 @@ const DATE = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: '
  */
 @Component({
   selector: 'app-finance-page',
-  imports: [Button, Card, ConfirmDialog, StatusBadge],
+  imports: [SignalFormField, Button, Card, ConfirmDialog, Control, FormField, StatusBadge],
   templateUrl: './finance-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -44,6 +77,60 @@ export class FinancePage {
   protected readonly isOrganizer = computed(() => this.session.user()?.role === 'ORGANIZER');
   /** Só o organizador vê a conta (a API recusa os demais); para os outros, nem busca. */
   protected readonly connection = httpResource<MercadoPagoConnectionDto>(() => (this.isOrganizer() ? MERCADO_PAGO_URL : undefined));
+
+  // ─── Forma de recebimento ───
+  protected readonly settings = httpResource<PaymentSettingsDto>(() => (this.isOrganizer() ? PAYMENT_SETTINGS_URL : undefined));
+
+  /**
+   * `linkedSignal`: um signal gravável (o formulário escreve nele) que também se RECALCULA sempre que a
+   * origem muda. Aqui a origem é a configuração salva: ao carregar (ou recarregar), o formulário volta a
+   * refletir o que está no servidor. Alternativa: um `effect` que copia o valor para um `signal`; o
+   * `linkedSignal` faz isso de forma declarativa, sem efeito colateral.
+   */
+  protected readonly model = linkedSignal<ReceivingFormModel>(() =>
+    toFormModel(this.settings.hasValue() ? this.settings.value() : EMPTY_SETTINGS),
+  );
+  protected readonly receivingForm = form(this.model);
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal<string | null>(null);
+  /** Erros por campo devolvidos pela API (os nomes são os mesmos do formulário). */
+  protected readonly serverErrors = signal<Record<string, string>>({});
+
+  protected fieldError(name: keyof ReceivingFormModel): string | null {
+    return this.serverErrors()[name] ?? null;
+  }
+
+  /**
+   * Manda TODOS os campos junto com o modo: na API, campo omitido significa "manter o que está salvo",
+   * então o que a tela mostra é exatamente o que fica salvo (vazio limpa o campo).
+   */
+  protected save(event: Event): void {
+    event.preventDefault();
+    void submit(this.receivingForm, async () => {
+      const m = this.model();
+      this.saving.set(true);
+      this.saveError.set(null);
+      this.serverErrors.set({});
+      try {
+        const saved = await this.api.savePaymentSettings({
+          paymentMode: m.paymentMode,
+          manualPixKey: m.manualPixKey.trim(),
+          manualPixName: m.manualPixName.trim(),
+          manualPixCity: m.manualPixCity.trim(),
+          manualPixWhatsapp: m.manualPixWhatsapp.trim(),
+        });
+        this.settings.set(saved);
+        this.toasts.show('Forma de recebimento salva.', { tone: 'ok' });
+      } catch (err) {
+        const problem = toApiProblem(err);
+        this.serverErrors.set(problem.fields);
+        this.saveError.set(problem.message);
+      } finally {
+        this.saving.set(false);
+      }
+      return undefined;
+    });
+  }
 
   protected readonly result = computed(() => {
     const value = this.mercadopago();

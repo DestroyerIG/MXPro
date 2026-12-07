@@ -203,6 +203,24 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('As vagas desta categoria acabaram.');
   });
 
+  it('Pix manual com dados inválidos (409 MANUAL_PIX_INVALID): mostra a mensagem e não segue para o pagamento', async () => {
+    const fixture = await setup({ role: 'PILOT' });
+    fillRegistration();
+    submitButton().click();
+    await settle();
+    http.expectOne(`${publicEventUrl(EVENT_ID)}/registrations`).flush(
+      { code: 'MANUAL_PIX_INVALID', message: 'Os dados do Pix manual estão incompletos ou inválidos. Fale com a organização do evento.' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settle();
+    TestBed.tick();
+    http.expectOne(publicEventUrl(EVENT_ID)).flush(EVENT);
+    await settle();
+    await fixture.whenStable();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Os dados do Pix manual estão incompletos ou inválidos.');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('equipe logada: pede para sair e entrar como piloto, sem formulário', async () => {
     await setup({ role: 'SECRETARY' });
     expect(el.textContent).toContain('Você está conectado como equipe');

@@ -17,11 +17,29 @@
               <textarea readonly rows="4" aria-label="Código Pix copia e cola" class="mt-2 w-full rounded-md border border-control bg-zebra p-2 font-mono text-xs break-all" [value]="pix.pixCopyPaste"></textarea>
             </details>
           </div>
+          @if (pix.manual; as manual) {
+            <!-- Pix manual: o QR é da chave da organização; a confirmação é feita pela equipe. -->
+            <section class="mt-4 rounded-lg border border-line bg-surface p-4" aria-labelledby="pix-manual-titulo">
+              <h2 id="pix-manual-titulo" class="text-base font-bold">Dados do Pix</h2>
+              <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+                <dt class="text-ink-2">Chave Pix</dt>
+                <dd class="font-bold break-all">{{ manual.key }}</dd>
+                <dt class="text-ink-2">Recebedor</dt>
+                <dd>{{ manual.name }}</dd>
+                <dt class="text-ink-2">Código da inscrição</dt>
+                <dd class="font-mono font-bold break-all">{{ manual.code }}</dd>
+              </dl>
+              <p class="mt-3 text-sm">Depois de pagar, envie o comprovante. A organização confirma sua inscrição.</p>
+              @if (r.whatsappUrl; as url) {
+                <a uiButton [href]="url" target="_blank" rel="noopener" size="lg" class="mt-3 w-full">Enviar comprovante pelo WhatsApp</a>
+              }
+            </section>
+          }
           <!-- role="status": o leitor de tela anuncia quando muda para "Inscrição confirmada!" -->
           <div role="status" class="mt-4 rounded-lg border-2 border-warn bg-surface p-4 text-center">
             <p class="font-bold">Aguardando pagamento…</p>
             <p class="mt-1 text-sm text-ink-2">
-              {{ r.fee }} • Pix válido até {{ r.pixUntil }}
+              {{ r.fee }} • {{ pix.manual ? 'Reserva válida até' : 'Pix válido até' }} {{ r.pixUntil }}
               @if (remaining(); as left) {
                 (faltam {{ left }})
               }
