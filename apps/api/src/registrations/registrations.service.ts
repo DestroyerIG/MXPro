@@ -11,6 +11,7 @@ import {
 } from '@mxpro/shared';
 import type { AuthService, LoginResult } from '../auth/auth.service.ts';
 import { AppError } from '../errors.ts';
+import { logoVersionOf } from '../events/event-logo.service.ts';
 import { fieldError } from '../events/event-guard.ts';
 import { PIX_TTL_MINUTES, type PixDeps, createPixCharge, refreshPaymentIfStale } from '../payments/pix.service.ts';
 
@@ -42,7 +43,10 @@ export const activeWhere = (now: Date): Prisma.RegistrationWhereInput => ({
 export async function getPublicEvent(db: PrismaClient, eventId: string, now: Date): Promise<PublicEventDto> {
   const event = await db.event.findFirst({
     where: { id: eventId, status: 'PUBLISHED' },
-    include: { categories: { include: { category: { select: { name: true, description: true } } } } },
+    include: {
+      categories: { include: { category: { select: { name: true, description: true } } } },
+      logo: { select: { sha256: true } },
+    },
   });
   if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado ou ainda não publicado.');
 
@@ -68,6 +72,7 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
       opensAt: event.registrationOpensAt?.toISOString() ?? null,
       closesAt: event.registrationClosesAt?.toISOString() ?? null,
     },
+    logoVersion: logoVersionOf(event.logo),
     categories: event.categories
       .map((ec) => ({
         id: ec.id,
@@ -84,7 +89,7 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
 // ─── Inscrição ─────────────────────────────────────────────────────────────────────────────
 
 const registrationInclude = {
-  event: { select: { id: true, name: true, startDate: true, timeZone: true } },
+  event: { select: { id: true, name: true, startDate: true, timeZone: true, status: true, logo: { select: { sha256: true } } } },
   eventCategory: { select: { id: true, category: { select: { name: true } } } },
   payments: { where: { status: { in: ['PENDING', 'PAID'] } }, orderBy: { createdAt: 'desc' } },
 } satisfies Prisma.RegistrationInclude;
@@ -94,7 +99,9 @@ function toDto(r: RegistrationRow, now: Date): RegistrationDto {
   const open = r.payments.find((p) => p.status === 'PENDING');
   return {
     id: r.id,
-    event: { id: r.event.id, name: r.event.name, startDate: fromDate(r.event.startDate), timeZone: r.event.timeZone },
+    event: { id: r.event.id, name: r.event.name, startDate: fromDate(r.event.startDate), timeZone: r.event.timeZone, // A rota pública da logo só serve evento PUBLISHED: nos outros, "sem logo" (evita imagem quebrada).
+      logoVersion: r.event.status === 'PUBLISHED' ? logoVersionOf(r.event.logo) : null,
+    },
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     raceNumber: r.raceNumber,
     bike: r.bike,

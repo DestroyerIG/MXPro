@@ -8,6 +8,7 @@ import {
 } from '../registrations/registrations.service.ts';
 import { createManualRegistration, searchPilots } from '../registrations/manual-registration.service.ts';
 import { changeRaceNumber, listEventRegistrations, setInspection } from '../registrations/staff-registrations.service.ts';
+import { sendEventLogo } from './event-logo-response.ts';
 import { idParam } from './params.ts';
 import { pixDeps } from './payments.ts';
 
@@ -27,6 +28,11 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
     reply.header('cache-control', 'public, max-age=15');
     return getPublicEvent(app.db, eventId(request.params), app.now());
   });
+
+  // Logo do evento publicado (sem login). Rascunho/encerrado/cancelado: 404.
+  app.get('/public/events/:id/logo', async (request, reply) =>
+    sendEventLogo(app, request, reply, eventId(request.params), { publicOnly: true }),
+  );
 
   app.post(
     '/public/events/:id/registrations',

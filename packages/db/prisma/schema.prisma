@@ -54,6 +54,7 @@ model User {
   inspections         Registration[]       @relation("RegistrationInspector")
   consents            Consent[]
   consentsRecorded    Consent[]            @relation("ConsentRecordedBy")
+  eventLogosUpdated   EventLogo[]          @relation("EventLogoUpdatedBy")
   enduroStageTimes    EnduroStageTime[]
   enduroStartLists    EnduroStartList[]
   timingEvents        TimingEvent[]
@@ -182,6 +183,8 @@ model Event {
   registrations           Registration[]
   sponsors                EventSponsor[]
   officialResults         OfficialResult[]
+  /// Logo enviada como arquivo (tabela separada: listas de eventos não carregam os bytes).
+  logo                    EventLogo?
 
   @@unique([championshipId, stageNumber])
   @@index([startDate])
@@ -203,6 +206,23 @@ model EventSponsor {
 
   @@index([eventId, position])
   @@map("event_sponsors")
+}
+
+/// Logo do evento guardada no próprio banco (ADR 0012). Uma por evento; some junto com ele (cascade).
+/// Só PNG, JPEG ou WebP até 1 MB (conferido pelos bytes mágicos); SVG é recusado.
+model EventLogo {
+  eventId     String   @id @map("event_id") @db.Uuid
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  contentType String   @map("content_type")
+  data        Bytes
+  sizeBytes   Int      @map("size_bytes")
+  /// sha256 em hex (64 caracteres): vira o ETag e, truncado, o `logoVersion` dos DTOs.
+  sha256      String   @db.Char(64)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?  @map("updated_by") @db.Uuid
+  updatedBy   User?    @relation("EventLogoUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("event_logos")
 }
 
 /// Catálogo de categorias (MX1, MX2, Feminino…). A MESMA categoria em todas as etapas permite

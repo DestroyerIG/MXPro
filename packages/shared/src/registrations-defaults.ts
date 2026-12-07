@@ -31,6 +31,8 @@ export interface PublicEventDto {
   city: string;
   state: string;
   registration: { isOpen: boolean; opensAt: string | null; closesAt: string | null };
+  /** Versão da logo (16 primeiros hex do sha256) para montar `…/logo?v=`; null = sem logo. */
+  logoVersion: string | null;
   categories: PublicEventCategoryDto[];
 }
 
@@ -58,7 +60,7 @@ export interface PixChargeDto {
 /** Inscrição vista pelo próprio piloto (e pela equipe). */
 export interface RegistrationDto {
   id: string;
-  event: { id: string; name: string; startDate: string; timeZone: string };
+  event: { id: string; name: string; startDate: string; timeZone: string; logoVersion: string | null };
   category: { id: string; name: string };
   raceNumber: string;
   bike: string;

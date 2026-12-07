@@ -17,6 +17,7 @@ export function eventDto(patch: Partial<EventDto> = {}): EventDto {
     registration: { opensAt: '2027-01-15T12:00:00.000Z', closesAt: '2027-03-11T02:59:00.000Z', closedEarly: false, isOpen: true },
     categoryCount: 6,
     heatCount: 6,
+    logoVersion: null,
     createdAt: '2026-11-21T10:00:00.000Z',
     updatedAt: '2026-11-21T10:00:00.000Z',
     ...patch,

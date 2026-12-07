@@ -9,7 +9,7 @@ import { MyRegistrations } from './my-registrations';
 
 const base: RegistrationDto = {
   id: 'r1',
-  event: { id: 'e1', name: 'Copa Verão de Motocross - Etapa 2', startDate: '2027-03-13', timeZone: 'America/Sao_Paulo' },
+  event: { id: 'e1', name: 'Copa Verão de Motocross - Etapa 2', startDate: '2027-03-13', timeZone: 'America/Sao_Paulo', logoVersion: null },
   category: { id: 'c1', name: 'MX2' },
   raceNumber: '27',
   bike: 'Honda CRF 250F',

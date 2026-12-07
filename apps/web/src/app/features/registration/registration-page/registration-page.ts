@@ -11,7 +11,7 @@ import { Button } from '../../../shared/ui/button/button';
 import { Control, FormField } from '../../../shared/ui/form-field/form-field';
 import { LEGAL_PROVISIONAL, LIABILITY_WAIVER, PRIVACY_POLICY } from '../legal-texts';
 import { PilotFrame } from '../pilot-frame/pilot-frame';
-import { RegistrationsApi, publicEventUrl } from '../registration-api';
+import { RegistrationsApi, publicEventLogoSrc, publicEventUrl } from '../registration-api';
 
 interface RegistrationFormModel {
   // Conta (só na primeira inscrição; quem já entrou não vê estes campos).
@@ -86,6 +86,11 @@ export class RegistrationPage {
   protected readonly needsAccount = computed(() => !this.user());
   protected readonly loginLink = computed(() => ({ voltar: `/inscricao/${this.eventId()}` }));
 
+  /** Logo do evento no topo; null = sem logo (nada aparece). */
+  protected readonly logoSrc = computed(() => {
+    const e = this.loaded();
+    return e?.logoVersion ? publicEventLogoSrc(e.id, e.logoVersion) : null;
+  });
   protected readonly heading = computed(() => (this.loaded() ? `${this.loaded()!.name} - Inscrição` : 'Inscrição'));
   protected readonly period = computed(() => {
     const e = this.loaded();

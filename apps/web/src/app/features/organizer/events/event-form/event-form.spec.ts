@@ -208,13 +208,49 @@ describe('EventForm (/painel/eventos/novo e /painel/eventos/:id)', () => {
       const actions = (root: HTMLElement) =>
         Array.from(root.querySelectorAll('[role="group"] button')).map((b) => b.textContent?.trim());
       const draft = await open(`/painel/eventos/${DRAFT_STAGE_3.id}`, { event: DRAFT_STAGE_3 });
-      expect(actions(draft.root)).toEqual(['Publicar evento', 'Cancelar evento', 'Excluir evento']);
+      expect(actions(draft.root)).toEqual(['Publicar evento', 'Link de inscrição', 'Cancelar evento', 'Excluir evento']);
       TestBed.resetTestingModule();
       const published = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
-      expect(actions(published.root)).toEqual(['Encerrar inscrições agora', 'Cancelar evento', 'Excluir evento']);
+      expect(actions(published.root)).toEqual(['Encerrar inscrições agora', 'Link de inscrição', 'Cancelar evento', 'Excluir evento']);
       TestBed.resetTestingModule();
       const finished = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto({ status: 'FINISHED' }) });
       expect(actions(finished.root)).toEqual(['Excluir evento']);
+    });
+
+    it('"Link de inscrição" some em evento cancelado e abre o diálogo com o link em publicado', async () => {
+      const canceled = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto({ status: 'CANCELED' }) });
+      expect(canceled.button('Link de inscrição')).toBeUndefined();
+      TestBed.resetTestingModule();
+      const published = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
+      await published.click('Link de inscrição');
+      const dialog = published.root.querySelector('app-registration-link-dialog dialog') as HTMLDialogElement;
+      expect(dialog.open).toBe(true);
+      expect(dialog.querySelector<HTMLInputElement>('#registration-link')!.value).toContain(`/inscricao/${eventDto().id}`);
+    });
+
+    it('bloco da logo: organizador vê os botões; secretaria só a prévia', async () => {
+      const organizer = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto({ logoVersion: 'abc123' }) });
+      expect(organizer.root.querySelector('app-event-logo img')?.getAttribute('src')).toBe(`${EVENTS_URL}/${eventDto().id}/logo?v=abc123`);
+      expect(organizer.button('Enviar logo')).toBeDefined();
+      expect(organizer.button('Remover logo')).toBeDefined();
+      TestBed.resetTestingModule();
+      const secretary = await open(`/painel/eventos/${eventDto().id}`, { role: 'SECRETARY', event: eventDto({ logoVersion: 'abc123' }) });
+      expect(secretary.root.querySelector('app-event-logo img')).not.toBeNull();
+      expect(secretary.button('Enviar logo')).toBeUndefined();
+      expect(secretary.button('Remover logo')).toBeUndefined();
+    });
+
+    it('depois de enviar a logo, recarrega o evento (novo logoVersion na prévia)', async () => {
+      const page = await open(`/painel/eventos/${eventDto().id}`, { event: eventDto() });
+      const logo = page.root.querySelector('app-event-logo')!;
+      expect(logo.querySelector('img')).toBeNull();
+      // O envio real passa pelo canvas (coberto no spec do redutor); aqui basta o pai reagir ao aviso "changed".
+      const instance = page.harness.fixture.debugElement.query(By.css('app-event-logo')).componentInstance as { changed: { emit(): void } };
+      instance.changed.emit();
+      await settle(); // sem whenStable: ele esperaria a resposta do GET pendente
+      http.expectOne({ method: 'GET', url: `${EVENTS_URL}/${eventDto().id}` }).flush(eventDto({ logoVersion: 'nova0000000001' }));
+      await page.stable();
+      expect(logo.querySelector('img')?.getAttribute('src')).toBe(`${EVENTS_URL}/${eventDto().id}/logo?v=nova0000000001`);
     });
 
     describe('excluir evento', () => {

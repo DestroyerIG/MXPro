@@ -24,6 +24,7 @@
   @if (event.value(); as e) {
     @if (canEdit()) {
       <app-delete-event-dialog #deleteDialog [eventId]="e.id" (deleted)="onDeleted()" />
+      <app-registration-link-dialog #linkDialog [event]="e" />
       <div class="mt-4 flex flex-wrap gap-2" aria-label="Ações do evento" role="group">
         @if (e.status === 'DRAFT') {
           <button uiButton type="button" [disabled]="busy()" (click)="publish()">Publicar evento</button>
@@ -38,6 +39,10 @@
               Encerrar inscrições agora
             </button>
           }
+        }
+        <!-- O link só faz sentido enquanto o evento ainda pode receber inscrições (rascunho ou publicado). -->
+        @if (e.status === 'DRAFT' || e.status === 'PUBLISHED') {
+          <button uiButton type="button" variant="secondary" (click)="linkDialog.open($event.currentTarget)">Link de inscrição</button>
         }
         @if (!locked()) {
           <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="cancelDialog.open()">Cancelar evento</button>
@@ -86,6 +91,19 @@
         <app-event-sponsors [eventId]="e.id" [editable]="!readOnly()" />
       }
     }
+  }
+
+  @if (event.value(); as e) {
+    <!-- Logo: salva na hora (fora do formulário). [hidden] pelo mesmo motivo do formulário abaixo. -->
+    <app-event-logo
+      class="mb-4 block max-w-3xl"
+      [hidden]="tab() !== 'dados'"
+      [eventId]="e.id"
+      [eventName]="e.name"
+      [logoVersion]="e.logoVersion"
+      [editable]="canEdit()"
+      (changed)="onChildChanged()"
+    />
   }
 
   <!-- [hidden] em vez de @if: a aba "Dados" mantém o formulário (e o que foi digitado) ao trocar de aba. -->

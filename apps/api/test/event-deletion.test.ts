@@ -100,6 +100,9 @@ async function fullEvent() {
     data: { eventId: event.id, eventCategoryId: ec.id, day: '2027-03-13', revision: 1, officializedAt: now, officializedById: orgUser.id, eventCount: 2, snapshot: {} },
   });
   await db.eventSponsor.create({ data: { eventId: event.id, name: 'Loja', logoUrl: 'https://x.test/logo.png', position: 1 } });
+  await db.eventLogo.create({
+    data: { eventId: event.id, contentType: 'image/png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), sizeBytes: 8, sha256: 'a'.repeat(64), updatedById: orgUser.id },
+  });
   return { champ, event, cat, ec, heat, registrationId, pilotId };
 }
 
@@ -139,7 +142,7 @@ describe('DELETE /api/events/:id', () => {
     expect(await db.event.count()).toBe(0);
   });
 
-  it('exclui evento publicado com tudo; consentimento e usuários ficam; campeonato e catálogo também', async () => {
+  it('exclui evento publicado com tudo (inclusive a logo); consentimento e usuários ficam; campeonato e catálogo também', async () => {
     const { champ, event, cat, pilotId } = await fullEvent();
     expect((await org('POST', `/api/events/${event.id}/publish`)).statusCode).toBe(200);
 
@@ -161,6 +164,7 @@ describe('DELETE /api/events/:id', () => {
       db.officialResult.count(),
       db.raceConfigVersion.count(),
       db.eventSponsor.count(),
+      db.eventLogo.count(),
     ]);
     expect(counts.every((n) => n === 0)).toBe(true);
 

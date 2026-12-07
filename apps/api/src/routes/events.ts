@@ -10,11 +10,16 @@ import {
 } from '../events/events.service.ts';
 import { getEventDashboard } from '../events/dashboard.service.ts';
 import { deleteEventCompletely, getDeletionSummary } from '../events/event-deletion.service.ts';
+import { removeEventLogo, saveEventLogo } from '../events/event-logo.service.ts';
 import { existingEvent } from '../events/event-guard.ts';
 import { listSponsors, replaceSponsors } from '../events/sponsors.service.ts';
+import { sendEventLogo } from './event-logo-response.ts';
 import { idParam } from './params.ts';
 
 const eventId = (params: unknown) => idParam(params, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+
+/** Logo: base64 de 1 MB tem ~1,4 MB; 1,5 MB de corpo corta o resto antes de gastar memória. */
+const LOGO_BODY_LIMIT = 1_500_000;
 
 /**
  * Eventos (etapas). Organizador e secretaria consultam; só o organizador cria, edita, publica,
@@ -46,6 +51,20 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.put('/events/:id/sponsors', { preHandler: organizer }, async (request) => ({
     sponsors: await replaceSponsors(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
   }));
+
+  // Logo do evento (ADR 0012): staff vê a prévia; só o organizador envia e remove.
+  app.get('/events/:id/logo', { preHandler: staff }, async (request, reply) =>
+    sendEventLogo(app, request, reply, eventId(request.params), { publicOnly: false }),
+  );
+
+  app.put('/events/:id/logo', { preHandler: organizer, bodyLimit: LOGO_BODY_LIMIT }, async (request) =>
+    saveEventLogo(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
+  );
+
+  app.delete('/events/:id/logo', { preHandler: organizer }, async (request, reply) => {
+    await removeEventLogo(app.db, eventId(request.params), request.user!.id);
+    return reply.status(204).send();
+  });
 
   app.post('/events', { preHandler: organizer }, async (request, reply) => {
     const event = await createEvent(app.db, request.body ?? {}, app.now());

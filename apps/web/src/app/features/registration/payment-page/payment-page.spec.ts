@@ -13,7 +13,7 @@ const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 function registration(patch: Partial<RegistrationDto> = {}): RegistrationDto {
   return {
     id: ID,
-    event: { id: 'ev-1', name: 'Copa Verão de Motocross - Etapa 2', startDate: '2027-03-13', timeZone: 'America/Sao_Paulo' },
+    event: { id: 'ev-1', name: 'Copa Verão de Motocross - Etapa 2', startDate: '2027-03-13', timeZone: 'America/Sao_Paulo', logoVersion: null },
     category: { id: 'ec-mx2', name: 'MX2' },
     raceNumber: '27',
     bike: 'Honda CRF 250F',
@@ -62,6 +62,17 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
     expect(el.textContent).toMatch(/faltam 2\d:\d{2}/);
     expect(el.textContent).toContain('Nº de largada');
     expect(el.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('00020126580014br.gov.bcb.pix0136chave');
+  });
+
+  it('sem logo, nenhuma imagem; com logo, <img> com ?v= e alt do evento', async () => {
+    await setup(registration());
+    expect(el.querySelector('img')).toBeNull();
+    TestBed.resetTestingModule();
+    await setup(registration({ event: { ...registration().event, logoVersion: 'abc123' } }));
+    const img = el.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('/api/public/events/ev-1/logo?v=abc123');
+    expect(img.getAttribute('alt')).toBe('Logo do Copa Verão de Motocross - Etapa 2');
+    expect(img.classList).toContain('max-h-24');
   });
 
   it('copiar código Pix usa a área de transferência', async () => {

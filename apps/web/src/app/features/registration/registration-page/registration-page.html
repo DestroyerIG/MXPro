@@ -1,5 +1,8 @@
 <app-pilot-frame [heading]="heading()">
   @if (event.hasValue() ? event.value() : null; as e) {
+    @if (logoSrc(); as src) {
+      <img [src]="src" [alt]="'Logo do ' + e.name" class="mx-auto mb-3 max-h-24 max-w-full object-contain" />
+    }
     <p class="text-sm text-ink-2">{{ period() }} • {{ e.venue }}, {{ e.city }}/{{ e.state }}</p>
 
     @if (closedMessage(); as message) {

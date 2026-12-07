@@ -10,7 +10,7 @@ import { Button } from '../../../shared/ui/button/button';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { PilotFrame } from '../pilot-frame/pilot-frame';
 import { PixQr } from '../pix-qr/pix-qr';
-import { RegistrationsApi, registrationUrl } from '../registration-api';
+import { RegistrationsApi, publicEventLogoSrc, registrationUrl } from '../registration-api';
 
 /** De quanto em quanto tempo a tela pergunta se o Pix foi pago (a API consulta o Mercado Pago). */
 export const PAYMENT_POLL_MS = 5_000;
@@ -41,6 +41,11 @@ export class PaymentPage {
    * o erro); por isso perguntamos `hasValue()` antes.
    */
   private readonly current = computed(() => (this.registration.hasValue() ? this.registration.value() : undefined));
+  /** Logo do evento no topo; null = sem logo (nada aparece). */
+  protected readonly logoSrc = computed(() => {
+    const e = this.current()?.event;
+    return e?.logoVersion ? publicEventLogoSrc(e.id, e.logoVersion) : null;
+  });
   /** Relógio da tela (contagem regressiva do Pix). */
   protected readonly now = signal(Date.now());
 

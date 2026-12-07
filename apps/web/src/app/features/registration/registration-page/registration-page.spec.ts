@@ -26,6 +26,7 @@ const EVENT: PublicEventDto = {
   city: 'Campo Largo',
   state: 'PR',
   registration: { isOpen: true, opensAt: '2026-11-01T12:00:00.000Z', closesAt: '2027-03-11T02:59:00.000Z' },
+  logoVersion: null,
   categories: [
     { id: MX1, name: 'MX1', description: null, modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 0 },
     { id: MX2, name: 'MX2', description: 'Motos até 250cc', modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 3 },
@@ -86,6 +87,20 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     const options = [...field('Categoria').querySelectorAll('option')];
     expect(options.map((o) => o.textContent?.trim())).toEqual(['Escolha…', 'MX1 - R$ 150,00 (esgotada)', 'MX2 - R$ 150,00']);
     expect(options[1]!.disabled).toBe(true);
+  });
+
+  it('sem logo, nenhuma imagem aparece no topo', async () => {
+    await setup();
+    expect(el.querySelector('img')).toBeNull();
+  });
+
+  it('com logo: <img> com ?v=, alt com o nome do evento, tamanho limitado', async () => {
+    await setup({ event: { ...EVENT, logoVersion: 'abc123' } });
+    const img = el.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe(`${publicEventUrl(EVENT_ID)}/logo?v=abc123`);
+    expect(img.getAttribute('alt')).toBe('Logo do Copa Verão de Motocross - Etapa 2');
+    expect(img.classList).toContain('max-h-24'); // 96 px
+    expect(img.classList).toContain('object-contain');
   });
 
   it('sem conta: cria a conta junto, abre a sessão e segue para o pagamento', async () => {

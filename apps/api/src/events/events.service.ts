@@ -8,6 +8,7 @@ import {
   isRegistrationOpen,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
+import { logoVersionOf } from './event-logo.service.ts';
 
 /**
  * Regras de negócio de eventos (etapas). As rotas só validam o formato e chamam estas funções.
@@ -20,6 +21,8 @@ import { AppError } from '../errors.ts';
 const include = {
   championship: { select: { id: true, name: true, season: true } },
   _count: { select: { categories: true, heats: true } },
+  // Só o hash: os bytes da logo nunca entram nas listas.
+  logo: { select: { sha256: true } },
 } satisfies Prisma.EventInclude;
 type EventRow = Prisma.EventGetPayload<{ include: typeof include }>;
 
@@ -49,6 +52,7 @@ export function toEventDto(e: EventRow, now: Date): EventDto {
     },
     categoryCount: e._count.categories,
     heatCount: e._count.heats,
+    logoVersion: logoVersionOf(e.logo),
     createdAt: e.createdAt.toISOString(),
     updatedAt: e.updatedAt.toISOString(),
   };

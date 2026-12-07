@@ -180,3 +180,20 @@ export interface EventSponsorDto {
   logoUrl: string;
   position: number;
 }
+
+// ─── Logo do evento (ADR 0012) ──────────────────────────────────────────────────────────────
+
+/** Tamanho máximo da imagem já decodificada (1 MB). */
+export const EVENT_LOGO_MAX_BYTES = 1_048_576;
+/** Formatos aceitos. SVG fica de fora de propósito (pode carregar script). */
+export const EVENT_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export type EventLogoType = (typeof EVENT_LOGO_TYPES)[number];
+
+export const EVENT_LOGO_ERROR_MESSAGE = 'Envie uma imagem PNG, JPG ou WebP de até 1 MB.';
+
+/** Corpo de PUT /api/events/:id/logo: a imagem em base64 (sem o prefixo `data:`). */
+export const uploadEventLogoSchema = z.object({
+  contentType: z.enum(EVENT_LOGO_TYPES, EVENT_LOGO_ERROR_MESSAGE),
+  dataBase64: z.string(EVENT_LOGO_ERROR_MESSAGE).min(1, EVENT_LOGO_ERROR_MESSAGE),
+});
+export type UploadEventLogoRequest = z.input<typeof uploadEventLogoSchema>;
