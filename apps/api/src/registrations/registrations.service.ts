@@ -11,6 +11,7 @@ import {
 } from '@mxpro/shared';
 import type { AuthService, LoginResult } from '../auth/auth.service.ts';
 import { AppError } from '../errors.ts';
+import { logoVersionOf } from '../events/event-logo.service.ts';
 import { fieldError } from '../events/event-guard.ts';
 import { PIX_TTL_MINUTES, type PixDeps, createPixCharge, refreshPaymentIfStale } from '../payments/pix.service.ts';
 
@@ -42,7 +43,10 @@ export const activeWhere = (now: Date): Prisma.RegistrationWhereInput => ({
 export async function getPublicEvent(db: PrismaClient, eventId: string, now: Date): Promise<PublicEventDto> {
   const event = await db.event.findFirst({
     where: { id: eventId, status: 'PUBLISHED' },
-    include: { categories: { include: { category: { select: { name: true, description: true } } } } },
+    include: {
+      categories: { include: { category: { select: { name: true, description: true } } } },
+      logo: { select: { sha256: true } },
+    },
   });
   if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado ou ainda não publicado.');
 
@@ -68,6 +72,7 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
       opensAt: event.registrationOpensAt?.toISOString() ?? null,
       closesAt: event.registrationClosesAt?.toISOString() ?? null,
     },
+    logoVersion: logoVersionOf(event.logo),
     categories: event.categories
       .map((ec) => ({
         id: ec.id,

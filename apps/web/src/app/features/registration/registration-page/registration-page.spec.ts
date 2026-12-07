@@ -26,6 +26,7 @@ const EVENT: PublicEventDto = {
   city: 'Campo Largo',
   state: 'PR',
   registration: { isOpen: true, opensAt: '2026-11-01T12:00:00.000Z', closesAt: '2027-03-11T02:59:00.000Z' },
+  logoVersion: null,
   categories: [
     { id: MX1, name: 'MX1', description: null, modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 0 },
     { id: MX2, name: 'MX2', description: 'Motos até 250cc', modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 3 },

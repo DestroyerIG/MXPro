@@ -383,6 +383,9 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `POST /api/timekeeping/heats/:heatId/events` | Lote de até 200 lançamentos, idempotente pelo `id` gerado no aparelho. Responde aceitos, recusados (com código) e avisos; atualiza o status da bateria com auditoria. Limite por sessão — cronometrista e organizador |
 | `GET /api/timekeeping/heats/:heatId/events?since=` | Lançamentos da bateria recebidos depois do cursor, para mesclar aparelhos — cronometrista e organizador |
 | `GET`/`PUT /api/events/:id/sponsors` | Patrocinadores do evento (nome, URL `https` do logo, ordem; até 20). O `PUT` troca a lista inteira — leitura: organizador e secretaria; alteração: **somente organizador** |
+| `PUT`/`DELETE /api/events/:id/logo` | Logo do evento enviada como arquivo (`{ contentType, dataBase64 }`; PNG, JPEG ou WebP, até 1 MB; SVG recusado; bytes conferidos no servidor, `400 INVALID_LOGO`). Guardada no Postgres; o `DELETE` responde 204 mesmo sem logo e ambos vão para a auditoria — **somente organizador** |
+| `GET /api/events/:id/logo` | Bytes da logo para a prévia no painel, em qualquer status (`404 LOGO_NOT_FOUND` sem logo) — organizador e secretaria |
+| `GET /api/public/events/:id/logo` | Logo do evento **publicado** (cache longo; a URL leva `?v=<logoVersion>`); rascunho, encerrado, cancelado ou sem logo: `404` — público |
 | `GET /api/public/live/current` | Evento publicado mais próximo de hoje (`{ eventId }`), para `/ao-vivo` sem evento — público |
 | `GET /api/public/live/events/:eventId` | Evento ao vivo: datas, local, fuso, categorias, dias, baterias com status e horário, patrocinadores e a bateria no ar. Só `PUBLISHED`/`FINISHED`; senão `404` — público |
 | `GET /api/public/live/heats/:heatId` | Classificação da bateria calculada pelo motor (também é o polling de reserva). Só nº, nome de exibição e equipe — público |

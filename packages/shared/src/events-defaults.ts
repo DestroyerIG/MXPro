@@ -72,6 +72,8 @@ export interface EventDto {
   registration: RegistrationWindowDto;
   categoryCount: number;
   heatCount: number;
+  /** Versão da logo (16 primeiros hex do sha256) para montar `…/logo?v=`; null = sem logo. */
+  logoVersion: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -31,6 +31,8 @@ export interface PublicEventDto {
   city: string;
   state: string;
   registration: { isOpen: boolean; opensAt: string | null; closesAt: string | null };
+  /** Versão da logo (16 primeiros hex do sha256) para montar `…/logo?v=`; null = sem logo. */
+  logoVersion: string | null;
   categories: PublicEventCategoryDto[];
 }
 
