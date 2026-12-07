@@ -84,6 +84,11 @@ model Session {
 
 /// Configurações do contratante (sistema single-tenant: existe UMA linha, id = 1).
 /// Identidade visual aplicada em telas públicas, telão e PDFs (§2.7).
+enum PaymentMode {
+  MERCADO_PAGO
+  MANUAL_PIX
+}
+
 model Settings {
   id                Int               @id @default(1)
   brandName         String            @map("brand_name")
@@ -93,6 +98,13 @@ model Settings {
   primaryColor      String            @map("primary_color")
   logoUrl           String?           @map("logo_url")
   publicNameDisplay PublicNameDisplay @default(FULL_NAME) @map("public_name_display")
+  /// Como as inscrições são recebidas: Mercado Pago (confirma sozinho) ou Pix manual (a secretaria confirma).
+  paymentMode       PaymentMode       @default(MERCADO_PAGO) @map("payment_mode")
+  manualPixKey      String?           @map("manual_pix_key")
+  manualPixName     String?           @map("manual_pix_name")
+  manualPixCity     String?           @map("manual_pix_city")
+  /// Só dígitos, com DDI (ex.: 5583999990000).
+  manualPixWhatsapp String?           @map("manual_pix_whatsapp")
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("settings")

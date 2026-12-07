@@ -1,5 +1,12 @@
 import { SETTINGS_ID } from '@mxpro/db';
-import { type Branding, DEFAULT_BRANDING, updateBrandingSchema } from '@mxpro/shared';
+import {
+  type Branding,
+  DEFAULT_BRANDING,
+  DEFAULT_PAYMENT_SETTINGS,
+  type PaymentSettingsDto,
+  paymentSettingsSchema,
+  updateBrandingSchema,
+} from '@mxpro/shared';
 import type { FastifyInstance } from 'fastify';
 
 /** Converte a linha do banco no contrato público (só os campos de identidade visual). */
@@ -16,6 +23,19 @@ function toBranding(s: {
     primaryColor: s.primaryColor,
     logoUrl: s.logoUrl,
     publicNameDisplay: s.publicNameDisplay,
+  };
+}
+
+/** AuditLog.entityId é UUID e a linha de configurações tem id inteiro: usa um UUID fixo para ela. */
+const SETTINGS_AUDIT_ID = '00000000-0000-0000-0000-000000000001';
+
+function toPaymentSettings(s: PaymentSettingsDto): PaymentSettingsDto {
+  return {
+    paymentMode: s.paymentMode,
+    manualPixKey: s.manualPixKey,
+    manualPixName: s.manualPixName,
+    manualPixCity: s.manualPixCity,
+    manualPixWhatsapp: s.manualPixWhatsapp,
   };
 }
 
@@ -38,5 +58,37 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     });
     request.log.info({ userId: request.user?.id, branding: data }, 'marca do contratante alterada');
     return toBranding(settings);
+  });
+
+  // Forma de recebimento das inscrições (Financeiro): só o organizador vê e altera.
+  app.get('/settings/payment', { preHandler: app.requireRole('ORGANIZER') }, async () => {
+    const settings = await app.db.settings.findUnique({ where: { id: SETTINGS_ID } });
+    return settings ? toPaymentSettings(settings) : DEFAULT_PAYMENT_SETTINGS;
+  });
+
+  app.put('/settings/payment', { preHandler: app.requireRole('ORGANIZER') }, async (request) => {
+    const data = paymentSettingsSchema.parse(request.body ?? {});
+    return app.db.$transaction(async (tx) => {
+      const current = await tx.settings.findUnique({ where: { id: SETTINGS_ID } });
+      const before = current ? toPaymentSettings(current) : DEFAULT_PAYMENT_SETTINGS;
+      const saved = await tx.settings.upsert({
+        where: { id: SETTINGS_ID },
+        // brandName/primaryColor não têm padrão no banco: na primeira gravação usa a marca padrão.
+        create: { id: SETTINGS_ID, brandName: DEFAULT_BRANDING.brandName, brandNameAccent: DEFAULT_BRANDING.brandNameAccent, primaryColor: DEFAULT_BRANDING.primaryColor, ...data },
+        update: data,
+      });
+      const after = toPaymentSettings(saved);
+      await tx.auditLog.create({
+        data: {
+          entityType: 'settings',
+          entityId: SETTINGS_AUDIT_ID,
+          action: 'settings.payment.update',
+          before: { ...before },
+          after: { ...after },
+          userId: request.user?.id ?? null,
+        },
+      });
+      return after;
+    });
   });
 }
