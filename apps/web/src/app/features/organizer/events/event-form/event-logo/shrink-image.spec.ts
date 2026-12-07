@@ -82,6 +82,14 @@ describe('shrinkImage', () => {
     expect(calls.fills).toBe(1);
   });
 
+  it('falha ao desenhar (DOMException do navegador) vira a mensagem em português', async () => {
+    const { env, canvas } = fakeEnv({ width: 100, height: 100 }, { png: 10, jpeg: 10 });
+    canvas.toDataURL = () => {
+      throw new DOMException('The canvas has been tainted', 'SecurityError');
+    };
+    await expect(shrinkImage(file('image/png'), env)).rejects.toThrow(EVENT_LOGO_ERROR_MESSAGE);
+  });
+
   it('se nem o JPEG cabe em 1 MB, recusa', async () => {
     const { env } = fakeEnv({ width: 512, height: 512 }, { png: EVENT_LOGO_MAX_BYTES + 3000, jpeg: EVENT_LOGO_MAX_BYTES + 3000 });
     await expect(shrinkImage(file('image/png'), env)).rejects.toThrow(EVENT_LOGO_ERROR_MESSAGE);

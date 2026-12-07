@@ -7,7 +7,7 @@ import { RegistrationLinkDialog } from './registration-link-dialog';
 @Component({
   imports: [RegistrationLinkDialog],
   template: `
-    <button id="opener" type="button" (click)="dlg().open()">Link de inscrição</button>
+    <button id="opener" type="button" (click)="dlg().open($event.currentTarget)">Link de inscrição</button>
     <app-registration-link-dialog [event]="event" />
   `,
 })
@@ -37,7 +37,7 @@ describe('RegistrationLinkDialog', () => {
     const opener = el.querySelector<HTMLButtonElement>('#opener')!;
     const dialog = el.querySelector('dialog')!;
     const open = async () => {
-      opener.focus();
+      // Sem opener.focus(): como no Safari, o clique não foca o botão; o gatilho vem do $event.currentTarget.
       opener.click();
       await fixture.whenStable();
     };

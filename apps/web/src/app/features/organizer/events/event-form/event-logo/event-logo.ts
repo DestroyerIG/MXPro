@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, type ElementRef, InjectionToken, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, InjectionToken, computed, inject, input, linkedSignal, output, signal, viewChild } from '@angular/core';
 import { EVENT_LOGO_TYPES } from '@mxpro/shared';
 import { toApiProblem } from '../../../../../core/http/api-problem';
 import { Button } from '../../../../../shared/ui/button/button';
@@ -47,8 +47,13 @@ export class EventLogo {
 
   protected readonly accept = EVENT_LOGO_TYPES.join(',');
   protected readonly busy = signal(false);
+  /**
+   * linkedSignal: começa com o valor do input e é gravável. Depois do PUT/DELETE guardamos aqui a versão
+   * devolvida, para a prévia mudar já; quando o pai recarregar o evento e o input mudar, ele se realinha.
+   */
+  protected readonly version = linkedSignal(() => this.logoVersion());
   protected readonly src = computed(() => {
-    const version = this.logoVersion();
+    const version = this.version();
     return version ? eventLogoSrc(this.eventId(), version) : null;
   });
   private readonly fileInput = viewChild.required<ElementRef<HTMLInputElement>>('fileInput');
@@ -66,7 +71,8 @@ export class EventLogo {
     this.busy.set(true);
     try {
       const body = await this.shrink(file);
-      await this.api.uploadLogo(this.eventId(), body);
+      const { logoVersion } = await this.api.uploadLogo(this.eventId(), body);
+      this.version.set(logoVersion);
       this.toasts.show('Logo atualizada', { tone: 'ok' });
       this.changed.emit();
     } catch (err) {
@@ -81,6 +87,7 @@ export class EventLogo {
     this.busy.set(true);
     try {
       await this.api.removeLogo(this.eventId());
+      this.version.set(null);
       this.toasts.show('Logo removida', { tone: 'ok' });
       this.changed.emit();
     } catch (err) {

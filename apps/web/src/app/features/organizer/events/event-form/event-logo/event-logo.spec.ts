@@ -1,6 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { EVENT_LOGO_ERROR_MESSAGE } from '@mxpro/shared';
+import { OFFLINE_MESSAGE } from '../../../../../core/http/api-problem';
 import { provideTestHttp } from '../../../../../core/auth/session.testing';
 import { ToastService } from '../../../../../shared/ui/toast/toast.service';
 import { eventLogoUrl } from '../../events-api';
@@ -114,6 +115,32 @@ describe('EventLogo (bloco "Logo do evento")', () => {
     const toast = toasts.toasts().at(-1)!;
     expect(toast.message).toBe(EVENT_LOGO_ERROR_MESSAGE);
     expect(toast.tone).toBe('danger');
+  });
+
+  it('falha de rede no envio: mostra a mensagem de sem conexão e não avisa o pai', async () => {
+    const { pick } = await setup();
+    await pick(new File(['x'], 'logo.png', { type: 'image/png' }));
+    http.expectOne({ method: 'PUT', url: LOGO_URL }).error(new ProgressEvent('error'));
+    await settle();
+    expect(toasts.toasts().at(-1)).toMatchObject({ message: OFFLINE_MESSAGE, tone: 'danger' });
+    expect(changed).toBe(0);
+  });
+
+  it('depois do PUT a prévia já usa a versão devolvida, mesmo antes de o pai recarregar; remover volta a "Sem logo"', async () => {
+    const { pick, button, fixture } = await setup();
+    await pick(new File(['x'], 'logo.png', { type: 'image/png' }));
+    http.expectOne({ method: 'PUT', url: LOGO_URL }).flush({ logoVersion: 'novaversao0001' });
+    await settle();
+    await fixture.whenStable();
+    expect(el.querySelector('img')?.getAttribute('src')).toBe(`${LOGO_URL}?v=novaversao0001`);
+    button('Remover logo')!.click();
+    await fixture.whenStable();
+    Array.from(el.querySelectorAll('dialog button')).find((b) => b.getAttribute('type') === 'submit')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    http.expectOne({ method: 'DELETE', url: LOGO_URL }).flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    await fixture.whenStable();
+    expect(el.querySelector('img')).toBeNull();
   });
 
   it('erro da API no envio: mostra a mensagem dela', async () => {

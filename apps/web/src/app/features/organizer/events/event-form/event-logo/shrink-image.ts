@@ -95,6 +95,9 @@ export async function shrinkImage(file: Blob, env: ShrinkEnv = browserEnv): Prom
     const jpeg = render('image/jpeg');
     if (base64Bytes(jpeg.dataBase64) <= EVENT_LOGO_MAX_BYTES) return jpeg;
     throw new Error(EVENT_LOGO_ERROR_MESSAGE);
+  } catch {
+    // Desenho/encode podem lançar DOMException em inglês (bitmap inválido, pouca memória): sempre a mensagem em pt-BR.
+    throw new Error(EVENT_LOGO_ERROR_MESSAGE);
   } finally {
     image.release?.();
   }

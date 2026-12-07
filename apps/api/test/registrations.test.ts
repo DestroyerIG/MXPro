@@ -280,6 +280,22 @@ describe('logo do evento na inscrição', () => {
   });
 });
 
+describe('logo em evento que não está publicado', () => {
+  it.each(['FINISHED', 'CANCELED'] as const)('evento %s com logo: event.logoVersion é null (a rota pública da logo daria 404)', async (status) => {
+    const { event, mx2, url } = await setup();
+    const res = await post(url, form(mx2.id));
+    const id = res.json().registration.id as string;
+    const cookie = cookieOf(res)!;
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
+    const as = await actingAs(app, db, 'ORGANIZER');
+    await as('PUT', `/api/events/${event.id}/logo`, { contentType: 'image/png', dataBase64: png.toString('base64') });
+    expect((await get(`/api/registrations/${id}`, cookie)).json().event.logoVersion).toMatch(/^[0-9a-f]{16}$/);
+    await db.event.update({ where: { id: event.id }, data: { status } });
+    expect((await get(`/api/registrations/${id}`, cookie)).json().event.logoVersion).toBeNull();
+    expect((await get('/api/me/registrations', cookie)).json().registrations[0].event.logoVersion).toBeNull();
+  });
+});
+
 describe('quem vê cada inscrição', () => {
   it('o próprio piloto e a equipe veem; outro piloto recebe 404 (não revela que existe)', async () => {
     const { mx2, url } = await setup();

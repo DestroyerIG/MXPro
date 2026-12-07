@@ -94,7 +94,7 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     expect(el.querySelector('img')).toBeNull();
   });
 
-  it('com logo: <img> com ?v=, alt com o nome do evento, acima do nome', async () => {
+  it('com logo: <img> com ?v=, alt com o nome do evento, tamanho limitado', async () => {
     await setup({ event: { ...EVENT, logoVersion: 'abc123' } });
     const img = el.querySelector('img')!;
     expect(img.getAttribute('src')).toBe(`${publicEventUrl(EVENT_ID)}/logo?v=abc123`);

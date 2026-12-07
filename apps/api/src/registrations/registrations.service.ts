@@ -89,7 +89,7 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
 // ─── Inscrição ─────────────────────────────────────────────────────────────────────────────
 
 const registrationInclude = {
-  event: { select: { id: true, name: true, startDate: true, timeZone: true, logo: { select: { sha256: true } } } },
+  event: { select: { id: true, name: true, startDate: true, timeZone: true, status: true, logo: { select: { sha256: true } } } },
   eventCategory: { select: { id: true, category: { select: { name: true } } } },
   payments: { where: { status: { in: ['PENDING', 'PAID'] } }, orderBy: { createdAt: 'desc' } },
 } satisfies Prisma.RegistrationInclude;
@@ -99,7 +99,9 @@ function toDto(r: RegistrationRow, now: Date): RegistrationDto {
   const open = r.payments.find((p) => p.status === 'PENDING');
   return {
     id: r.id,
-    event: { id: r.event.id, name: r.event.name, startDate: fromDate(r.event.startDate), timeZone: r.event.timeZone, logoVersion: logoVersionOf(r.event.logo) },
+    event: { id: r.event.id, name: r.event.name, startDate: fromDate(r.event.startDate), timeZone: r.event.timeZone, // A rota pública da logo só serve evento PUBLISHED: nos outros, "sem logo" (evita imagem quebrada).
+      logoVersion: r.event.status === 'PUBLISHED' ? logoVersionOf(r.event.logo) : null,
+    },
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     raceNumber: r.raceNumber,
     bike: r.bike,

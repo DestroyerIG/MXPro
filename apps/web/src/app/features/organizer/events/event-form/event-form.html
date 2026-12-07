@@ -42,7 +42,7 @@
         }
         <!-- O link só faz sentido enquanto o evento ainda pode receber inscrições (rascunho ou publicado). -->
         @if (e.status === 'DRAFT' || e.status === 'PUBLISHED') {
-          <button uiButton type="button" variant="secondary" (click)="linkDialog.open()">Link de inscrição</button>
+          <button uiButton type="button" variant="secondary" (click)="linkDialog.open($event.currentTarget)">Link de inscrição</button>
         }
         @if (!locked()) {
           <button uiButton type="button" variant="danger" [disabled]="busy()" (click)="cancelDialog.open()">Cancelar evento</button>

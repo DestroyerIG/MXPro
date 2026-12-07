@@ -46,8 +46,12 @@ export class RegistrationLinkDialog {
   protected readonly opened = signal(false);
   private opener: HTMLElement | null = null;
 
-  open(): void {
-    this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  /**
+   * `trigger`: o botão que abriu. Recebido do template (`$event.currentTarget`) porque no Safari clicar
+   * num botão não o foca, então `document.activeElement` seria o <body>; ele fica só como reserva.
+   */
+  open(trigger?: EventTarget | null): void {
+    this.opener = trigger instanceof HTMLElement ? trigger : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.opened.set(true);
     this.dialog().nativeElement.showModal();
   }

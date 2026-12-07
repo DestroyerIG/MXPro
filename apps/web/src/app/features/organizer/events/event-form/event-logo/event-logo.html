@@ -14,7 +14,7 @@
           <!-- O <input type="file"> nativo é feio e difícil de estilizar: fica escondido e o botão o aciona. -->
           <input #fileInput type="file" hidden [accept]="accept" (change)="onFile($event)" />
           <button uiButton type="button" variant="secondary" size="sm" [disabled]="busy()" (click)="pickFile()">Enviar logo</button>
-          @if (logoVersion()) {
+          @if (version()) {
             <button uiButton type="button" variant="danger" size="sm" [disabled]="busy()" (click)="removeDialog.open()">Remover logo</button>
           }
         </div>
