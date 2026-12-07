@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paymentSettingsPatchSchema, paymentSettingsSchema } from './payment-settings.js';
+import { buildPixBrCode } from './pix-brcode.js';
 
 const FULL = { paymentMode: 'MANUAL_PIX', manualPixKey: 'a@b.com', manualPixName: 'Fulano', manualPixCity: 'Recife' };
 
@@ -35,6 +36,10 @@ describe('paymentSettingsSchema', () => {
       expect(parsed('12345678000190')).toBe('12345678000190');
       expect(parsed('123e4567-e12b-12d1-a456-426655440000')).toBe('123e4567-e12b-12d1-a456-426655440000');
     });
+    it('chave aleatória só com dígitos e hífens continua UUID (não vira CPF/CNPJ) e fica em minúsculas', () => {
+      expect(parsed('12345678-1234-1234-1234-123456789012')).toBe('12345678-1234-1234-1234-123456789012');
+      expect(parsed(' 123E4567-E12B-12D1-A456-426655440000 ')).toBe('123e4567-e12b-12d1-a456-426655440000');
+    });
     it('tira pontos, traço e barra de CPF/CNPJ', () => {
       expect(parsed('123.456.789-01')).toBe('12345678901');
       expect(parsed('12.345.678/0001-90')).toBe('12345678000190');
@@ -53,6 +58,19 @@ describe('paymentSettingsSchema', () => {
     expect(name.success ? '' : name.error.issues[0]!.path[0]).toBe('manualPixName');
     const city = paymentSettingsSchema.safeParse({ ...FULL, manualPixCity: '™™' });
     expect(city.success ? '' : city.error.issues[0]!.path[0]).toBe('manualPixCity');
+  });
+
+  it('mede nome e cidade DEPOIS da normalização ("ß" vira "SS"): o que passa aqui gera BR Code', () => {
+    // 13 caracteres digitados, 26 depois da normalização.
+    const name = paymentSettingsSchema.safeParse({ ...FULL, manualPixName: 'ß'.repeat(13) });
+    expect(name.success ? '' : name.error.issues[0]!.path[0]).toBe('manualPixName');
+    const city = paymentSettingsSchema.safeParse({ ...FULL, manualPixCity: 'ß'.repeat(8) });
+    expect(city.success ? '' : city.error.issues[0]!.path[0]).toBe('manualPixCity');
+
+    const ok = paymentSettingsSchema.parse({ ...FULL, manualPixName: 'ß'.repeat(12) + 'a', manualPixCity: 'ß'.repeat(7) + 'a' });
+    expect(() =>
+      buildPixBrCode({ key: ok.manualPixKey!, name: ok.manualPixName!, city: ok.manualPixCity!, amountCents: 100, txid: 'A' }),
+    ).not.toThrow();
   });
 
   it('patch: campo omitido fica undefined, null e "" limpam', () => {

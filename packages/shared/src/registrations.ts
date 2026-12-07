@@ -70,6 +70,16 @@ export const changeRaceNumberSchema = z.object({
 });
 export type ChangeRaceNumberRequest = z.input<typeof changeRaceNumberSchema>;
 
+/** Baixa manual do pagamento pela equipe: motivo obrigatório (fica na auditoria). */
+export const confirmPaymentSchema = z.object({
+  reason: z
+    .string('Informe o motivo da baixa.')
+    .trim()
+    .min(3, 'Informe o motivo da baixa (ao menos 3 caracteres).')
+    .max(200, 'Use no máximo 200 caracteres.'),
+});
+export type ConfirmPaymentRequest = z.input<typeof confirmPaymentSchema>;
+
 /**
  * Inscrição manual (secretaria): piloto já cadastrado ou novo (e-mail opcional, sem senha) e o termo
  * assinado em papel. Nº, moto e equipe seguem as regras da inscrição pública.

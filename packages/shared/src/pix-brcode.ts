@@ -86,3 +86,46 @@ export function buildPixBrCode(input: PixBrCodeInput): string {
     '6304';
   return payload + crc16Ccitt(payload);
 }
+
+/** Campos lidos de um BR Code gerado por `buildPixBrCode`. */
+export interface PixBrCodeFields {
+  key: string;
+  name: string;
+  city: string;
+  txid: string;
+}
+
+/** Lê os campos ID+tamanho+valor de um trecho do BR Code (null se o trecho estiver malformado). */
+function readFields(payload: string): Map<string, string> | null {
+  const fields = new Map<string, string>();
+  let i = 0;
+  while (i < payload.length) {
+    const id = payload.slice(i, i + 2);
+    const size = Number(payload.slice(i + 2, i + 4));
+    if (id.length < 2 || !/^\d{2}$/.test(payload.slice(i + 2, i + 4)) || i + 4 + size > payload.length) return null;
+    fields.set(id, payload.slice(i + 4, i + 4 + size));
+    i += 4 + size;
+  }
+  return fields;
+}
+
+/**
+ * Lê chave, nome, cidade e txid de um BR Code estático (o que o banco do pagador vai mostrar).
+ * Devolve null se o código estiver malformado ou com CRC errado.
+ */
+export function readPixBrCode(code: string): PixBrCodeFields | null {
+  if (code.length < 8 || crc16Ccitt(code.slice(0, -4)) !== code.slice(-4)) return null;
+  const top = readFields(code);
+  const merchant = top?.get('26');
+  const extra = top?.get('62');
+  if (!top || merchant === undefined || extra === undefined) return null;
+  const account = readFields(merchant);
+  const txid = readFields(extra)?.get('05');
+  const key = account?.get('01');
+  const name = top.get('59');
+  const city = top.get('60');
+  if (account?.get('00') !== 'br.gov.bcb.pix' || key === undefined || name === undefined || city === undefined || txid === undefined) {
+    return null;
+  }
+  return { key, name, city, txid };
+}

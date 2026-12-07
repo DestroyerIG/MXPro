@@ -22,7 +22,7 @@ function registration(patch: Partial<RegistrationDto> = {}): RegistrationDto {
     entryFeeCents: 15000,
     holdExpiresAt: inMinutes(28),
     confirmedAt: null,
-    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28) },
+    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28), mode: 'MERCADO_PAGO', manual: null },
     paymentReceived: false,
     ...patch,
   };

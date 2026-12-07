@@ -1,4 +1,5 @@
 import type { Modality } from './events-defaults.js';
+import type { PaymentMode } from './payment-settings.js';
 
 /**
  * Inscrições (ADR 0004): tipos e constantes SEM Zod (o front importa daqui; a validação da entrada
@@ -55,6 +56,22 @@ export interface PixChargeDto {
   /** Pix "copia e cola"; o QR Code é desenhado a partir dele. */
   pixCopyPaste: string;
   expiresAt: string;
+  /** Como esta cobrança foi gerada (vale o modo da hora em que foi criada, não o atual). */
+  mode: PaymentMode;
+  /** Só no Pix manual: dados para o piloto conferir e enviar o comprovante. */
+  manual: ManualPixDto | null;
+}
+
+/** Pix manual: o piloto paga na chave do organizador e envia o comprovante; a secretaria confirma. */
+export interface ManualPixDto {
+  /** Chave Pix gravada no BR Code desta cobrança. */
+  key: string;
+  /** Nome do recebedor como está no BR Code (maiúsculas, sem acento). */
+  name: string;
+  /** WhatsApp para o comprovante (só dígitos com DDI) ou null se não configurado. */
+  whatsapp: string | null;
+  /** Código da inscrição (também é o txid do BR Code): 25 primeiros hex do id, em maiúsculas. */
+  code: string;
 }
 
 /** Inscrição vista pelo próprio piloto (e pela equipe). */

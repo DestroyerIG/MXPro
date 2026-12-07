@@ -13,18 +13,25 @@ import type { AuthService, LoginResult } from '../auth/auth.service.ts';
 import { AppError } from '../errors.ts';
 import { logoVersionOf } from '../events/event-logo.service.ts';
 import { fieldError } from '../events/event-guard.ts';
-import { PIX_TTL_MINUTES, type PixDeps, createPixCharge, refreshPaymentIfStale } from '../payments/pix.service.ts';
+import {
+  type PixDeps,
+  createPixCharge,
+  holdMsFor,
+  loadPaymentSettings,
+  pixChargeDto,
+  refreshPaymentIfStale,
+} from '../payments/pix.service.ts';
 
 /**
  * Inscrições (ADR 0004). Regras:
  * - a primeira inscrição cria a conta do piloto (e já entra com ela);
  * - uma inscrição por categoria; o piloto escolhe o nº de largada (único entre as ativas);
- * - a vaga e o número ficam reservados por 30 min aguardando o Pix; inscrição gratuita já confirma;
+ * - a vaga e o número ficam reservados aguardando o Pix (30 min no Mercado Pago, 48 h no Pix manual);
+ *   inscrição gratuita já confirma;
  * - conta, inscrição e aceite do termo são gravados JUNTOS (tudo ou nada), sob uma trava por
  *   categoria: duas pessoas não pegam a última vaga ao mesmo tempo.
  */
 
-const HOLD_MS = PIX_TTL_MINUTES * 60_000;
 /** Data do calendário (coluna DATE) → "AAAA-MM-DD". */
 const fromDate = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -95,7 +102,8 @@ const registrationInclude = {
 } satisfies Prisma.RegistrationInclude;
 type RegistrationRow = Prisma.RegistrationGetPayload<{ include: typeof registrationInclude }>;
 
-function toDto(r: RegistrationRow, now: Date): RegistrationDto {
+/** `whatsapp`: número para o comprovante do Pix manual (configuração atual). */
+function toDto(r: RegistrationRow, now: Date, whatsapp: string | null): RegistrationDto {
   const open = r.payments.find((p) => p.status === 'PENDING');
   return {
     id: r.id,
@@ -110,16 +118,14 @@ function toDto(r: RegistrationRow, now: Date): RegistrationDto {
     entryFeeCents: r.entryFeeCents,
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,
     confirmedAt: r.confirmedAt?.toISOString() ?? null,
-    pix:
-      r.status === 'PENDING_PAYMENT' && open && open.expiresAt > now
-        ? { paymentId: open.id, status: open.status, amountCents: open.amountCents, pixCopyPaste: open.pixCopyPaste, expiresAt: open.expiresAt.toISOString() }
-        : null,
+    pix: r.status === 'PENDING_PAYMENT' && open && open.expiresAt > now ? pixChargeDto(open, whatsapp) : null,
     paymentReceived: r.payments.some((p) => p.status === 'PAID'),
   };
 }
 
 async function loadDto(db: PrismaClient, id: string, now: Date): Promise<RegistrationDto> {
-  return toDto(await db.registration.findUniqueOrThrow({ where: { id }, include: registrationInclude }), now);
+  const row = await db.registration.findUniqueOrThrow({ where: { id }, include: registrationInclude });
+  return toDto(row, now, (await loadPaymentSettings(db)).manualPixWhatsapp);
 }
 
 /** Trava por categoria do evento (dura até o fim da transação). */
@@ -230,6 +236,8 @@ export async function createRegistration(
     },
   });
   if (!ec) throw fieldError('eventCategoryId', 'Categoria não encontrada neste evento.');
+  // Reserva conforme a forma de recebimento (o Pix gerado logo abaixo a confirma ou ajusta).
+  const holdMs = holdMsFor((await loadPaymentSettings(db)).paymentMode);
 
   let created: { registrationId: string; user: { id: string; name: string; email: string; role: 'PILOT' } | null };
   try {
@@ -263,7 +271,7 @@ export async function createRegistration(
           entryFeeCents: ec.entryFeeCents,
           status: free ? 'CONFIRMED' : 'PENDING_PAYMENT',
           confirmedAt: free ? now : null,
-          holdExpiresAt: free ? null : new Date(now.getTime() + HOLD_MS),
+          holdExpiresAt: free ? null : new Date(now.getTime() + holdMs),
         },
       });
       await tx.consent.create({
@@ -333,7 +341,8 @@ export async function getRegistration(pix: PixDeps, id: string, user: SessionUse
 
 /**
  * Gera o Pix de novo: o atual, se ainda vale; ou, com a reserva vencida, um novo, desde que ainda
- * haja vaga e o número esteja livre (a vaga é reservada de novo por 30 min).
+ * haja vaga e o número esteja livre (a vaga é reservada de novo: 30 min no Mercado Pago, 48 h no
+ * Pix manual).
  */
 export async function renewPix(pix: PixDeps, id: string, user: SessionUser, now: Date): Promise<CreateRegistrationResponse> {
   const { db } = pix;
@@ -351,12 +360,13 @@ export async function renewPix(pix: PixDeps, id: string, user: SessionUser, now:
 
   const holdValid = reg.status === 'PENDING_PAYMENT' && reg.holdExpiresAt !== null && reg.holdExpiresAt > now;
   if (!holdValid) {
+    const holdMs = holdMsFor((await loadPaymentSettings(db)).paymentMode);
     try {
       await db.$transaction(async (tx) => {
         await lockCategory(tx, reg.eventCategoryId);
         await expireStaleHolds(tx, { id }, now);
         await checkAvailability(tx, reg.eventCategory, { raceNumber: reg.raceNumber, pilotId: reg.pilotId, exceptId: id }, now);
-        await tx.registration.update({ where: { id }, data: { status: 'PENDING_PAYMENT', holdExpiresAt: new Date(now.getTime() + HOLD_MS) } });
+        await tx.registration.update({ where: { id }, data: { status: 'PENDING_PAYMENT', holdExpiresAt: new Date(now.getTime() + holdMs) } });
       });
     } catch (err) {
       mapUniqueError(err, reg.raceNumber);
@@ -378,5 +388,6 @@ export async function listMyRegistrations(db: PrismaClient, userId: string, now:
     include: registrationInclude,
     orderBy: [{ event: { startDate: 'desc' } }, { createdAt: 'desc' }],
   });
-  return rows.map((r) => toDto(r, now));
+  const { manualPixWhatsapp } = await loadPaymentSettings(db);
+  return rows.map((r) => toDto(r, now, manualPixWhatsapp));
 }

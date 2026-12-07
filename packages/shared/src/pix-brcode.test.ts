@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPixBrCode, crc16Ccitt, normalizePixText, normalizePixTxid } from './pix-brcode.js';
+import { buildPixBrCode, crc16Ccitt, normalizePixText, normalizePixTxid, readPixBrCode } from './pix-brcode.js';
 
 /** CRC independente (por código de caractere (payload ASCII), shift à direita invertido) só para conferir a implementação. */
 function referenceCrc(text: string): string {
@@ -118,5 +118,18 @@ describe('normalizadores', () => {
   });
   it('normalizePixTxid', () => {
     expect(normalizePixTxid('é-1')).toBe('1');
+  });
+});
+
+describe('readPixBrCode', () => {
+  it('lê de volta chave, nome, cidade e txid de um código gerado', () => {
+    const code = buildPixBrCode({ key: 'fulano@exemplo.com', name: 'José Ação', city: 'São Paulo', amountCents: 15000, txid: 'ABC123' });
+    expect(readPixBrCode(code)).toEqual({ key: 'fulano@exemplo.com', name: 'JOSE ACAO', city: 'SAO PAULO', txid: 'ABC123' });
+  });
+  it('recusa código malformado ou com CRC errado', () => {
+    const code = buildPixBrCode({ key: '+5583999990000', name: 'Fulano', city: 'Recife', amountCents: 100, txid: 'X' });
+    expect(readPixBrCode(code.slice(0, -1) + (code.endsWith('0') ? '1' : '0'))).toBeNull();
+    expect(readPixBrCode('')).toBeNull();
+    expect(readPixBrCode('00020101PIX-1')).toBeNull();
   });
 });

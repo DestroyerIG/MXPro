@@ -32,14 +32,27 @@ const PHONE = /^\+55\d{10,11}$/;
 const CPF_CNPJ = /^(\d{11}|\d{14})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** "" vira null; e-mail em minúsculas; CPF/CNPJ sem pontos, traço e barra. */
+/**
+ * "" vira null; e-mail e chave aleatória (UUID) em minúsculas; CPF/CNPJ sem pontos, traço e barra.
+ * O UUID é conferido ANTES de tirar a pontuação: um UUID só com dígitos e hífens viraria 32 dígitos.
+ */
 function normalizeKey(v: unknown): unknown {
   if (typeof v !== 'string') return v;
   const t = v.trim();
   if (t === '') return null;
+  if (UUID.test(t)) return t.toLowerCase();
   if (t.includes('@')) return t.toLowerCase();
   if (/^[\d.\-/]+$/.test(t)) return t.replace(/[.\-/]/g, '');
   return t;
+}
+
+/**
+ * Tamanho DEPOIS da normalização do BR Code (ex.: "ß" vira "SS"): é este que precisa caber no
+ * limite; senão a configuração seria salva e o BR Code falharia depois.
+ */
+function fitsPix(text: string, max: number): boolean {
+  const length = normalizePixText(text, Infinity).length;
+  return length >= 1 && length <= max;
 }
 
 const emptyToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -65,7 +78,7 @@ const patchFields = {
       .string()
       .trim()
       .max(25, 'Use no máximo 25 caracteres.')
-      .refine((n) => normalizePixText(n, 25).length > 0, 'Nome do recebedor sem letras ou números válidos para o Pix.')
+      .refine((n) => fitsPix(n, 25), 'Nome do recebedor precisa ter de 1 a 25 letras ou números válidos para o Pix.')
       .nullable()
       .optional(),
   ),
@@ -75,7 +88,7 @@ const patchFields = {
       .string()
       .trim()
       .max(15, 'Use no máximo 15 caracteres.')
-      .refine((c) => normalizePixText(c, 15).length > 0, 'Cidade sem letras ou números válidos para o Pix.')
+      .refine((c) => fitsPix(c, 15), 'Cidade precisa ter de 1 a 15 letras ou números válidos para o Pix.')
       .nullable()
       .optional(),
   ),
