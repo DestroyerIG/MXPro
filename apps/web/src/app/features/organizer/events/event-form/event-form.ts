@@ -25,6 +25,8 @@ import { StatusBadge } from '../../../../shared/ui/status-badge/status-badge';
 import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { DeleteEventDialog } from './delete-event-dialog';
+import { EventLogo } from './event-logo/event-logo';
+import { RegistrationLinkDialog } from './registration-link-dialog';
 import { EventCategories } from '../event-categories/event-categories';
 import { EventHeats } from '../event-heats/event-heats';
 import { EventSponsors } from '../event-sponsors/event-sponsors';
@@ -50,7 +52,7 @@ type EventTab = (typeof TABS)[number];
  */
 @Component({
   selector: 'app-event-form',
-  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, DeleteEventDialog, Tabs, EventCategories, EventHeats, EventSponsors],
+  imports: [RouterLink, SignalFormField, FormField, Control, Button, Card, StatusBadge, ConfirmDialog, DeleteEventDialog, EventLogo, RegistrationLinkDialog, Tabs, EventCategories, EventHeats, EventSponsors],
   templateUrl: './event-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

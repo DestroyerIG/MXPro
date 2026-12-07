@@ -1,0 +1,27 @@
+<ui-card heading="Logo do evento">
+  <div class="flex flex-wrap items-center gap-4">
+    <div class="flex h-24 w-40 shrink-0 items-center justify-center rounded-md border border-line bg-zebra">
+      @if (src(); as url) {
+        <img [src]="url" [alt]="'Logo do ' + eventName()" class="max-h-full max-w-full object-contain" />
+      } @else {
+        <span class="px-2 text-center text-xs text-ink-2">Sem logo</span>
+      }
+    </div>
+    <div class="min-w-0 flex-1 basis-64">
+      <p class="text-sm text-ink-2">Aparece no topo da página de inscrição. PNG, JPG ou WebP; a imagem é reduzida para até 512 px.</p>
+      @if (editable()) {
+        <div class="mt-3 flex flex-wrap gap-2">
+          <!-- O <input type="file"> nativo é feio e difícil de estilizar: fica escondido e o botão o aciona. -->
+          <input #fileInput type="file" hidden [accept]="accept" (change)="onFile($event)" />
+          <button uiButton type="button" variant="secondary" size="sm" [disabled]="busy()" (click)="pickFile()">Enviar logo</button>
+          @if (logoVersion()) {
+            <button uiButton type="button" variant="danger" size="sm" [disabled]="busy()" (click)="removeDialog.open()">Remover logo</button>
+          }
+        </div>
+        <ui-confirm-dialog #removeDialog heading="Remover a logo?" confirmLabel="Remover logo" (confirmed)="remove()">
+          <p>A página de inscrição volta a aparecer sem logo.</p>
+        </ui-confirm-dialog>
+      }
+    </div>
+  </div>
+</ui-card>

@@ -89,6 +89,20 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     expect(options[1]!.disabled).toBe(true);
   });
 
+  it('sem logo, nenhuma imagem aparece no topo', async () => {
+    await setup();
+    expect(el.querySelector('img')).toBeNull();
+  });
+
+  it('com logo: <img> com ?v=, alt com o nome do evento, acima do nome', async () => {
+    await setup({ event: { ...EVENT, logoVersion: 'abc123' } });
+    const img = el.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe(`${publicEventUrl(EVENT_ID)}/logo?v=abc123`);
+    expect(img.getAttribute('alt')).toBe('Logo do Copa Verão de Motocross - Etapa 2');
+    expect(img.classList).toContain('max-h-24'); // 96 px
+    expect(img.classList).toContain('object-contain');
+  });
+
   it('sem conta: cria a conta junto, abre a sessão e segue para o pagamento', async () => {
     const fixture = await setup();
     type('Nome completo', 'Rafael Menezes');

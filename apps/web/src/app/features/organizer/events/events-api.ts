@@ -22,6 +22,7 @@ import type {
   UpdateEventCategoryRequest,
   UpdateEventRequest,
   UpdateHeatRequest,
+  UploadEventLogoRequest,
 } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 import { downloadFile } from '../../../core/http/download';
@@ -34,6 +35,9 @@ export const heatsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/heats`;
 export const heatGridUrl = (eventId: string, heatId: string) => `${heatsUrl(eventId)}/${heatId}/grid`;
 export const enduroStartGridUrl = (eventId: string, eventCategoryId: string, day: string) =>
   `${EVENTS_URL}/${eventId}/enduro/${eventCategoryId}/${day}/grid`;
+export const eventLogoUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/logo`;
+/** Prévia da logo no painel. `?v=` (logoVersion) muda a URL a cada troca: a API manda cache de um ano. */
+export const eventLogoSrc = (eventId: string, logoVersion: string) => `${eventLogoUrl(eventId)}?v=${encodeURIComponent(logoVersion)}`;
 export const eventSponsorsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsors`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
@@ -69,6 +73,14 @@ export class EventsApi {
   }
   createChampionship(body: ChampionshipInput): Promise<ChampionshipDto> {
     return firstValueFrom(this.http.post<ChampionshipDto>(CHAMPIONSHIPS_URL, body));
+  }
+
+  /** Envia (ou troca) a logo do evento; devolve a nova versão. */
+  uploadLogo(id: string, body: UploadEventLogoRequest): Promise<{ logoVersion: string }> {
+    return firstValueFrom(this.http.put<{ logoVersion: string }>(eventLogoUrl(id), body));
+  }
+  removeLogo(id: string): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(eventLogoUrl(id)));
   }
 
   // ─── Catálogo de categorias ───
