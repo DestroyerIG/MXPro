@@ -104,6 +104,32 @@ describe('PUT /api/settings/payment', () => {
     expect(await db.settings.count()).toBe(1);
   });
 
+  it('PUT parcial: campo omitido mantém o salvo; null ou "" limpa', async () => {
+    const token = await sessionAs('ORGANIZER');
+    await put(token, MANUAL);
+    const kept = await put(token, { paymentMode: 'MERCADO_PAGO' });
+    expect(kept.json()).toEqual({ ...MANUAL, paymentMode: 'MERCADO_PAGO' });
+    // Voltar a MANUAL_PIX sem reenviar os dados reaproveita os salvos.
+    expect((await put(token, { paymentMode: 'MANUAL_PIX' })).json()).toEqual(MANUAL);
+    const cleared = await put(token, { paymentMode: 'MERCADO_PAGO', manualPixWhatsapp: '', manualPixName: null });
+    expect(cleared.json()).toMatchObject({ manualPixWhatsapp: null, manualPixName: null, manualPixKey: MANUAL.manualPixKey });
+    // Agora falta o nome: MANUAL_PIX sem reenviá-lo é recusado.
+    const res = await put(token, { paymentMode: 'MANUAL_PIX' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().details).toEqual([{ field: 'manualPixName', message: 'Informe o nome do recebedor.' }]);
+  });
+
+  it('chave inválida e normalização de CPF/e-mail', async () => {
+    const token = await sessionAs('ORGANIZER');
+    const bad = await put(token, { ...MANUAL, manualPixKey: '(83) 99999-0000' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().details[0].field).toBe('manualPixKey');
+    expect(bad.json().details[0].message).toContain('Chave Pix inválida.');
+    const ok = await put(token, { ...MANUAL, manualPixKey: '123.456.789-01' });
+    expect(ok.json().manualPixKey).toBe('12345678901');
+    expect((await put(token, { ...MANUAL, manualPixName: '😀' })).statusCode).toBe(400);
+  });
+
   it('secretaria: 403; anônimo: 401', async () => {
     expect((await put(await sessionAs('SECRETARY'), MANUAL)).statusCode).toBe(403);
     expect((await put(undefined, MANUAL)).statusCode).toBe(401);

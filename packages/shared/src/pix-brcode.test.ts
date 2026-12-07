@@ -14,6 +14,12 @@ function referenceCrc(text: string): string {
 }
 
 describe('crc16Ccitt', () => {
+  it('bate com o exemplo oficial do Banco Central (1D3D)', () => {
+    const bcb =
+      '00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***6304';
+    expect(crc16Ccitt(bcb)).toBe('1D3D');
+  });
+
   it('bate com o valor de verificação padrão do CRC-16/CCITT-FALSE', () => {
     expect(crc16Ccitt('123456789')).toBe('29B1');
   });
@@ -71,10 +77,24 @@ describe('buildPixBrCode', () => {
     expect(code).toContain('6008SAO LUIS');
   });
 
-  it('corta nome em 25 e cidade em 15', () => {
-    const code = buildPixBrCode({ ...input, name: 'N'.repeat(40), city: 'C'.repeat(40) });
+  it('aceita nome com 25 e cidade com 15 caracteres', () => {
+    const code = buildPixBrCode({ ...input, name: 'N'.repeat(25), city: 'C'.repeat(15) });
     expect(code).toContain('5925' + 'N'.repeat(25));
     expect(code).toContain('6015' + 'C'.repeat(15));
+  });
+
+  it('lança erro claro para entrada inválida', () => {
+    expect(() => buildPixBrCode({ ...input, name: 'N'.repeat(26) })).toThrow(/Nome/);
+    expect(() => buildPixBrCode({ ...input, city: 'C'.repeat(16) })).toThrow(/Cidade/);
+    expect(() => buildPixBrCode({ ...input, name: '😀' })).toThrow(/Nome/);
+    expect(() => buildPixBrCode({ ...input, city: '' })).toThrow(/Cidade/);
+    expect(() => buildPixBrCode({ ...input, key: '' })).toThrow(/Chave/);
+    expect(() => buildPixBrCode({ ...input, key: 'a b@x.com' })).toThrow(/Chave/);
+    expect(() => buildPixBrCode({ ...input, key: 'a\u00a0b@x.com' })).toThrow(/Chave/);
+    expect(() => buildPixBrCode({ ...input, key: 'x'.repeat(78) })).toThrow(/Chave/);
+    expect(() => buildPixBrCode({ ...input, amountCents: 1000.5 })).toThrow(/Valor/);
+    expect(() => buildPixBrCode({ ...input, amountCents: -1 })).toThrow(/Valor/);
+    expect(() => buildPixBrCode({ ...input, amountCents: Number.NaN })).toThrow(/Valor/);
   });
 
   it('txid: só alfanuméricos, até 25; vazio vira ***', () => {

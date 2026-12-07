@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizePixText } from './pix-brcode.js';
 
 /** Forma de recebimento das inscrições (Financeiro). */
 export const PAYMENT_MODES = ['MERCADO_PAGO', 'MANUAL_PIX'] as const;
@@ -25,33 +26,85 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettingsDto = {
   manualPixWhatsapp: null,
 };
 
+const INVALID_KEY = 'Chave Pix inválida. Use e-mail, celular com +55, CPF/CNPJ só com números ou chave aleatória.';
+const EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+\.[\x21-\x7e]+$/;
+const PHONE = /^\+55\d{10,11}$/;
+const CPF_CNPJ = /^(\d{11}|\d{14})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** "" vira null; e-mail em minúsculas; CPF/CNPJ sem pontos, traço e barra. */
+function normalizeKey(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  if (t === '') return null;
+  if (t.includes('@')) return t.toLowerCase();
+  if (/^[\d.\-/]+$/.test(t)) return t.replace(/[.\-/]/g, '');
+  return t;
+}
+
 const emptyToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v);
 
-/** Corpo de PUT /api/settings/payment (somente organizador). */
+/**
+ * Campos opcionais: omitido = não altera o valor salvo; null ou "" = limpa.
+ * (Sem `.default(null)`: é isso que diferencia "omitido" de "limpar".)
+ */
+const patchFields = {
+  paymentMode: z.enum(PAYMENT_MODES, 'Escolha a forma de recebimento.'),
+  manualPixKey: z.preprocess(
+    normalizeKey,
+    z
+      .string()
+      .max(77, 'Use no máximo 77 caracteres.')
+      .refine((k) => EMAIL.test(k) || PHONE.test(k) || CPF_CNPJ.test(k) || UUID.test(k), INVALID_KEY)
+      .nullable()
+      .optional(),
+  ),
+  manualPixName: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .trim()
+      .max(25, 'Use no máximo 25 caracteres.')
+      .refine((n) => normalizePixText(n, 25).length > 0, 'Nome do recebedor sem letras ou números válidos para o Pix.')
+      .nullable()
+      .optional(),
+  ),
+  manualPixCity: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .trim()
+      .max(15, 'Use no máximo 15 caracteres.')
+      .refine((c) => normalizePixText(c, 15).length > 0, 'Cidade sem letras ou números válidos para o Pix.')
+      .nullable()
+      .optional(),
+  ),
+  manualPixWhatsapp: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .trim()
+      .regex(/^\d{12,13}$/, 'Use só dígitos, com DDI e DDD, ex.: 5583999990000.')
+      .nullable()
+      .optional(),
+  ),
+};
+
+/** Corpo de PUT /api/settings/payment: parcial (campo omitido mantém o valor salvo). */
+export const paymentSettingsPatchSchema = z.object(patchFields);
+export type UpdatePaymentSettingsRequest = z.input<typeof paymentSettingsPatchSchema>;
+
+/**
+ * Configuração completa (já mesclada com o que está salvo): MANUAL_PIX exige chave, nome e cidade.
+ * Campos ausentes viram null.
+ */
 export const paymentSettingsSchema = z
   .object({
-    paymentMode: z.enum(PAYMENT_MODES, 'Escolha a forma de recebimento.'),
-    manualPixKey: z.preprocess(
-      emptyToNull,
-      z.string().trim().max(77, 'Use no máximo 77 caracteres.').nullable().default(null),
-    ),
-    manualPixName: z.preprocess(
-      emptyToNull,
-      z.string().trim().max(25, 'Use no máximo 25 caracteres.').nullable().default(null),
-    ),
-    manualPixCity: z.preprocess(
-      emptyToNull,
-      z.string().trim().max(15, 'Use no máximo 15 caracteres.').nullable().default(null),
-    ),
-    manualPixWhatsapp: z.preprocess(
-      emptyToNull,
-      z
-        .string()
-        .trim()
-        .regex(/^\d{12,13}$/, 'Use só dígitos, com DDI e DDD, ex.: 5583999990000.')
-        .nullable()
-        .default(null),
-    ),
+    ...patchFields,
+    manualPixKey: patchFields.manualPixKey.transform((v) => v ?? null),
+    manualPixName: patchFields.manualPixName.transform((v) => v ?? null),
+    manualPixCity: patchFields.manualPixCity.transform((v) => v ?? null),
+    manualPixWhatsapp: patchFields.manualPixWhatsapp.transform((v) => v ?? null),
   })
   .superRefine((s, ctx) => {
     if (s.paymentMode !== 'MANUAL_PIX') return;
@@ -64,4 +117,3 @@ export const paymentSettingsSchema = z
       if (!value) ctx.addIssue({ code: 'custom', path: [path], message });
     }
   });
-export type UpdatePaymentSettingsRequest = z.input<typeof paymentSettingsSchema>;

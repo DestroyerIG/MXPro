@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paymentSettingsSchema } from './payment-settings.js';
+import { paymentSettingsPatchSchema, paymentSettingsSchema } from './payment-settings.js';
 
 const FULL = { paymentMode: 'MANUAL_PIX', manualPixKey: 'a@b.com', manualPixName: 'Fulano', manualPixCity: 'Recife' };
 
@@ -21,5 +21,44 @@ describe('paymentSettingsSchema', () => {
     expect(paymentSettingsSchema.safeParse({ ...FULL, manualPixWhatsapp: '(83) 99999-0000' }).success).toBe(false);
     expect(paymentSettingsSchema.safeParse({ ...FULL, manualPixWhatsapp: '55839999' }).success).toBe(false);
     expect(paymentSettingsSchema.parse({ ...FULL, manualPixWhatsapp: '' }).manualPixWhatsapp).toBeNull();
+  });
+
+  describe('chave Pix', () => {
+    const key = (manualPixKey: string) => paymentSettingsSchema.safeParse({ ...FULL, manualPixKey });
+    const parsed = (manualPixKey: string) => paymentSettingsSchema.parse({ ...FULL, manualPixKey }).manualPixKey;
+
+    it('aceita e-mail (minúsculo), celular +55, CPF, CNPJ e UUID', () => {
+      expect(parsed('  Fulano@Exemplo.COM ')).toBe('fulano@exemplo.com');
+      expect(parsed('+5583999990000')).toBe('+5583999990000');
+      expect(parsed('+558333334444')).toBe('+558333334444');
+      expect(parsed('12345678901')).toBe('12345678901');
+      expect(parsed('12345678000190')).toBe('12345678000190');
+      expect(parsed('123e4567-e12b-12d1-a456-426655440000')).toBe('123e4567-e12b-12d1-a456-426655440000');
+    });
+    it('tira pontos, traço e barra de CPF/CNPJ', () => {
+      expect(parsed('123.456.789-01')).toBe('12345678901');
+      expect(parsed('12.345.678/0001-90')).toBe('12345678000190');
+    });
+    it('recusa formatos inválidos com a mensagem em pt-BR', () => {
+      for (const k of ['(83) 99999-0000', '+55839999', '123456', 'a b@x.com', 'a\u00a0b@x.com', 'semarroba', 'não-é-chave']) {
+        const r = key(k);
+        expect(r.success, k).toBe(false);
+        if (!r.success) expect(r.error.issues[0]!.message).toContain('Chave Pix inválida.');
+      }
+    });
+  });
+
+  it('recusa nome e cidade que ficam vazios depois da normalização', () => {
+    const name = paymentSettingsSchema.safeParse({ ...FULL, manualPixName: '😀' });
+    expect(name.success ? '' : name.error.issues[0]!.path[0]).toBe('manualPixName');
+    const city = paymentSettingsSchema.safeParse({ ...FULL, manualPixCity: '™™' });
+    expect(city.success ? '' : city.error.issues[0]!.path[0]).toBe('manualPixCity');
+  });
+
+  it('patch: campo omitido fica undefined, null e "" limpam', () => {
+    const p = paymentSettingsPatchSchema.parse({ paymentMode: 'MERCADO_PAGO', manualPixKey: '', manualPixName: null });
+    expect(p.manualPixKey).toBeNull();
+    expect(p.manualPixName).toBeNull();
+    expect('manualPixCity' in p && p.manualPixCity !== undefined).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   DEFAULT_BRANDING,
   DEFAULT_PAYMENT_SETTINGS,
   type PaymentSettingsDto,
+  paymentSettingsPatchSchema,
   paymentSettingsSchema,
   updateBrandingSchema,
 } from '@mxpro/shared';
@@ -67,14 +68,24 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.put('/settings/payment', { preHandler: app.requireRole('ORGANIZER') }, async (request) => {
-    const data = paymentSettingsSchema.parse(request.body ?? {});
+    // Campo omitido mantém o valor salvo; null ou "" limpa (ver paymentSettingsPatchSchema).
+    const patch = paymentSettingsPatchSchema.parse(request.body ?? {});
     return app.db.$transaction(async (tx) => {
       const current = await tx.settings.findUnique({ where: { id: SETTINGS_ID } });
       const before = current ? toPaymentSettings(current) : DEFAULT_PAYMENT_SETTINGS;
+      const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      // Valida o resultado final (ex.: MANUAL_PIX exige chave, nome e cidade já salvos ou enviados).
+      const data = paymentSettingsSchema.parse({ ...before, ...defined });
       const saved = await tx.settings.upsert({
         where: { id: SETTINGS_ID },
         // brandName/primaryColor não têm padrão no banco: na primeira gravação usa a marca padrão.
-        create: { id: SETTINGS_ID, brandName: DEFAULT_BRANDING.brandName, brandNameAccent: DEFAULT_BRANDING.brandNameAccent, primaryColor: DEFAULT_BRANDING.primaryColor, ...data },
+        create: {
+          id: SETTINGS_ID,
+          brandName: DEFAULT_BRANDING.brandName,
+          brandNameAccent: DEFAULT_BRANDING.brandNameAccent,
+          primaryColor: DEFAULT_BRANDING.primaryColor,
+          ...data,
+        },
         update: data,
       });
       const after = toPaymentSettings(saved);

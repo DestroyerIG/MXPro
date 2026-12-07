@@ -49,9 +49,29 @@ function field(id: string, value: string): string {
   return `${id}${value.length.toString().padStart(2, '0')}${value}`;
 }
 
+/**
+ * Gera o BR Code. Lança Error se a entrada produziria um código inválido (melhor falhar aqui do que
+ * entregar ao piloto um QR que o banco recusa): chave não ASCII/com espaço ou acima de 77,
+ * nome/cidade vazios após a normalização ou acima de 25/15, valor não inteiro ou negativo.
+ */
 export function buildPixBrCode(input: PixBrCodeInput): string {
+  const key = input.key.trim();
+  if (key.length === 0 || key.length > 77 || !/^[\x21-\x7e]+$/.test(key)) {
+    throw new Error('Chave Pix inválida para o BR Code: use até 77 caracteres ASCII, sem espaços.');
+  }
+  const name = normalizePixText(input.name, Number.MAX_SAFE_INTEGER);
+  if (name.length === 0 || name.length > 25) {
+    throw new Error('Nome do recebedor inválido para o BR Code: use de 1 a 25 caracteres ASCII.');
+  }
+  const city = normalizePixText(input.city, Number.MAX_SAFE_INTEGER);
+  if (city.length === 0 || city.length > 15) {
+    throw new Error('Cidade inválida para o BR Code: use de 1 a 15 caracteres ASCII.');
+  }
+  if (!Number.isInteger(input.amountCents) || input.amountCents < 0) {
+    throw new Error('Valor inválido para o BR Code: informe centavos inteiros, não negativos.');
+  }
   const txid = normalizePixTxid(input.txid) || '***';
-  const merchant = field('00', 'br.gov.bcb.pix') + field('01', input.key.trim());
+  const merchant = field('00', 'br.gov.bcb.pix') + field('01', key);
   const amount = input.amountCents > 0 ? field('54', (input.amountCents / 100).toFixed(2)) : '';
   const payload =
     field('00', '01') +
@@ -60,8 +80,8 @@ export function buildPixBrCode(input: PixBrCodeInput): string {
     field('53', '986') +
     amount +
     field('58', 'BR') +
-    field('59', normalizePixText(input.name, 25)) +
-    field('60', normalizePixText(input.city, 15)) +
+    field('59', name) +
+    field('60', city) +
     field('62', field('05', txid)) +
     '6304';
   return payload + crc16Ccitt(payload);

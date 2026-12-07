@@ -82,13 +82,14 @@ model Session {
   @@map("sessions")
 }
 
-/// Configurações do contratante (sistema single-tenant: existe UMA linha, id = 1).
-/// Identidade visual aplicada em telas públicas, telão e PDFs (§2.7).
+/// Como as inscrições são recebidas (Financeiro).
 enum PaymentMode {
   MERCADO_PAGO
   MANUAL_PIX
 }
 
+/// Configurações do contratante (sistema single-tenant: existe UMA linha, id = 1).
+/// Identidade visual aplicada em telas públicas, telão e PDFs (§2.7).
 model Settings {
   id                Int               @id @default(1)
   brandName         String            @map("brand_name")
