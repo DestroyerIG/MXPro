@@ -60,7 +60,7 @@ export interface PixChargeDto {
 /** Inscrição vista pelo próprio piloto (e pela equipe). */
 export interface RegistrationDto {
   id: string;
-  event: { id: string; name: string; startDate: string; timeZone: string };
+  event: { id: string; name: string; startDate: string; timeZone: string; logoVersion: string | null };
   category: { id: string; name: string };
   raceNumber: string;
   bike: string;

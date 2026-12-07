@@ -1,5 +1,8 @@
 <app-pilot-frame heading="Pagamento via Pix">
   @if (view(); as r) {
+    @if (logoSrc(); as src) {
+      <img [src]="src" [alt]="'Logo do ' + r.event.name" class="mx-auto mb-3 max-h-24 max-w-full object-contain" />
+    }
     @switch (r.status) {
       @case ('PENDING_PAYMENT') {
         @if (r.pix; as pix) {
