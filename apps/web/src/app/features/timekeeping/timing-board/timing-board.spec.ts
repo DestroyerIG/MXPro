@@ -8,6 +8,7 @@ import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
 import { LOGOUT_URL, SessionService } from '../../../core/auth/session.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { AppUpdate } from '../../../core/pwa/app-update.service';
+import { ToastOutlet } from '../../../shared/ui/toast/toast-outlet';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { ClockSync } from '../storage/clock-sync.service';
 import { TIMING_DB_NAME } from '../storage/timing-db';
@@ -233,6 +234,71 @@ describe('TimingBoard (tela de pista)', () => {
     service.runAction(service.toasts().at(-1)!.id);
     await until(() => expect(card('19').getAttribute('aria-label')).toContain('7 voltas'));
     expect(card('19').textContent).not.toContain('REPETIDO?');
+  });
+
+  describe('avisos rápidos (toasts) na faixa reservada, nunca por cima dos cartões', () => {
+    /** Toca duas vezes seguidas no mesmo cartão: a 2ª volta fica abaixo da mínima e gera o aviso com Desfazer. */
+    async function repeatedTap(ctx: Awaited<ReturnType<typeof setup>>, n: string, laps: [string, string]) {
+      ctx.card(n).click();
+      await ctx.until(() => expect(ctx.card(n).getAttribute('aria-label')).toContain(laps[0]));
+      ctx.card(n).click();
+      await ctx.until(() => expect(ctx.card(n).getAttribute('aria-label')).toContain(laps[1]));
+    }
+
+    it('toque repetido: o aviso aparece DENTRO da faixa, com Desfazer; o outlet global fica vazio e volta ao sair da tela', async () => {
+      const ctx = await setup();
+      const outlet = TestBed.createComponent(ToastOutlet);
+      const outletEl = outlet.nativeElement as HTMLElement;
+      await repeatedTap(ctx, '72', ['8 voltas', '9 voltas']);
+      const strip = ctx.el.querySelector('[data-notices]')!;
+      await ctx.until(() => expect(strip.querySelector('[data-toast]')).not.toBeNull());
+      const toast = strip.querySelector('[data-toast]')!;
+      expect(toast.textContent).toMatch(/Volta de 0:0\d\.\d no #72, abaixo da mínima \(0:45\.000\)\. Toque repetido\?/);
+      expect(Array.from(toast.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Desfazer')).toBe(true);
+      // fora da área dos cartões, e não flutuando
+      expect(ctx.el.querySelector('main')!.contains(toast)).toBe(false);
+      expect(toast.className).not.toMatch(/\b(fixed|absolute|shadow-float)\b/);
+      // um anúncio só para o leitor de tela: a região aria-live da faixa; a do outlet continua na página, vazia
+      expect(strip.querySelector('[data-toasts]')!.getAttribute('aria-live')).toBe('polite');
+      await outlet.whenStable();
+      expect(outletEl.querySelector('[aria-live]')).not.toBeNull();
+      expect(outletEl.querySelector('ui-toast-card')).toBeNull();
+
+      ctx.fixture.destroy(); // saiu da tela de pista: os toasts voltam a flutuar no resto do app
+      await outlet.whenStable();
+      expect(outletEl.querySelectorAll('ui-toast-card')).toHaveLength(1);
+      outlet.destroy();
+    });
+
+    it('Desfazer do aviso dentro da faixa desfaz a passagem repetida', async () => {
+      const ctx = await setup();
+      await repeatedTap(ctx, '19', ['7 voltas', '8 voltas']);
+      const strip = ctx.el.querySelector('[data-notices]')!;
+      await ctx.until(() => expect(strip.querySelector('[data-toast]')).not.toBeNull());
+      Array.from(strip.querySelectorAll<HTMLButtonElement>('[data-toast] button')).find((b) => b.textContent?.trim() === 'Desfazer')!.click();
+      await ctx.until(() => expect(ctx.card('19').getAttribute('aria-label')).toContain('7 voltas'));
+      expect(ctx.card('19').textContent).not.toContain('REPETIDO?');
+      await ctx.until(() => expect(strip.querySelector('[data-toast]')).toBeNull());
+    });
+
+    it('o aviso mais novo fica em cima e cada toast conta no "+N avisos abaixo"', async () => {
+      const ctx = await setup();
+      const toasts = TestBed.inject(ToastService);
+      toasts.show('Penalidade de +10 s aplicada ao #05');
+      toasts.show('Bandeirada registrada');
+      const strip = ctx.el.querySelector<HTMLElement>('[data-notices]')!;
+      await ctx.until(() => expect(strip.querySelectorAll('[data-toast]')).toHaveLength(2));
+      const shown = Array.from(strip.querySelectorAll('[data-toast]')).map((t) => t.textContent);
+      expect(shown[0]).toContain('Bandeirada registrada');
+      expect(shown[1]).toContain('Penalidade de +10 s aplicada ao #05');
+      // jsdom não faz layout: cada toast tem 40 px e a faixa mostra 40 px (1 toast)
+      const define = (target: object, values: Record<string, number>) =>
+        Object.entries(values).forEach(([k, v]) => Object.defineProperty(target, k, { value: v, configurable: true }));
+      strip.querySelectorAll('[data-toast]').forEach((n, i) => define(n, { offsetTop: 4 + i * 48, offsetHeight: 40 }));
+      define(strip, { clientHeight: 48, scrollHeight: 96, scrollTop: 0 });
+      strip.dispatchEvent(new Event('scroll'));
+      await ctx.until(() => expect(strip.querySelector('[data-notices-more]')?.textContent?.trim()).toBe('+1 aviso abaixo'));
+    });
   });
 
   it('ao reconectar, a fila é enviada e o aviso vira ONLINE', async () => {
@@ -605,7 +671,7 @@ describe('TimingBoard (tela de pista)', () => {
       ]);
       await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(3));
       const strip = el.querySelector<HTMLElement>('[data-notices]')!;
-      expect(strip.className).toContain('h-24'); // altura fixa continua (Ruling K/L)
+      expect(strip.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24'])); // altura fixa continua (Ruling K/L)
       // jsdom não faz layout: cada aviso tem 48 px e a faixa mostra 96 px (2 avisos).
       const define = (target: object, values: Record<string, number>) =>
         Object.entries(values).forEach(([k, v]) => Object.defineProperty(target, k, { value: v, configurable: true }));
@@ -621,7 +687,7 @@ describe('TimingBoard (tela de pista)', () => {
     it('avisos ficam numa faixa reservada de altura fixa: vazia ou cheia, os cartões não mexem nem são cobertos', async () => {
       const empty = await setup();
       const stripEmpty = empty.el.querySelector('[data-notices]')!;
-      expect(stripEmpty.className).toContain('h-24');
+      expect(stripEmpty.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24']));
       expect(stripEmpty.className).not.toContain('fixed');
       TestBed.resetTestingModule();
       await Dexie.delete(TIMING_DB_NAME);
@@ -630,8 +696,7 @@ describe('TimingBoard (tela de pista)', () => {
       });
       await until(() => expect(el.querySelector('[data-duplicate]')).not.toBeNull());
       const strip = el.querySelector('[data-notices]')!;
-      expect(strip.className).toContain('h-24');
-      expect(strip.className).toContain('overflow-y-auto');
+      expect(strip.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24', 'overflow-y-auto']));
       expect(strip.contains(el.querySelector('[data-duplicate]'))).toBe(true);
       expect(strip.nextElementSibling!.tagName).toBe('MAIN'); // na ordem do documento, antes dos cartões
     });
@@ -705,78 +770,16 @@ describe('TimingBoard (tela de pista)', () => {
         expect(tokens(footer)).toContain('shrink-0');
       });
 
-      it('--toast-offset acompanha a altura da barra de ações (avisos não cobrem BANDEIRADA/Desfazer/Penalidade)', async () => {
-        const observed: { target: Element; cb: ResizeObserverCallback }[] = [];
-        class FakeResizeObserver {
-          constructor(private readonly cb: ResizeObserverCallback) {}
-          observe(target: Element) {
-            observed.push({ target, cb: this.cb });
-          }
-          unobserve() {}
-          disconnect() {}
-        }
-        vi.stubGlobal('ResizeObserver', FakeResizeObserver);
-        try {
-          const { el, fixture, stable } = await setup();
-          await stable();
-          const footer = el.querySelector('footer')!;
-          const watch = observed.find((o) => o.target === footer);
-          expect(watch).toBeDefined();
-          Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 153 });
-          watch!.cb([], {} as ResizeObserver);
-          expect(document.body.style.getPropertyValue('--toast-offset')).toBe('153px');
-          fixture.destroy();
-          expect(document.body.style.getPropertyValue('--toast-offset')).toBe('');
-        } finally {
-          vi.unstubAllGlobals();
-        }
-      });
-
-      it('em pé, com o teclado fora da lista aberto, --toast-offset soma a altura do teclado (aviso não cobre os dígitos)', async () => {
-        const observed: { target: Element; cb: ResizeObserverCallback }[] = [];
-        class FakeResizeObserver {
-          constructor(private readonly cb: ResizeObserverCallback) {}
-          observe(target: Element) {
-            observed.push({ target, cb: this.cb });
-          }
-          unobserve() {}
-          disconnect() {}
-        }
-        let portrait = true;
-        vi.stubGlobal('ResizeObserver', FakeResizeObserver);
-        vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('portrait') ? portrait : false }));
-        try {
-          const { el, stable, until, button } = await setup();
-          await stable();
-          const footer = el.querySelector('footer')!;
-          Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 153 });
-          const offset = () => document.body.style.getPropertyValue('--toast-offset');
-          observed.find((o) => o.target === footer)!.cb([], {} as ResizeObserver);
-          expect(offset()).toBe('153px');
-
-          button('Piloto fora da lista').click();
-          await until(() => expect(el.querySelector('app-off-list-keypad')).not.toBeNull());
-          const keypad = el.querySelector('app-off-list-keypad')!;
-          Object.defineProperty(keypad, 'offsetHeight', { configurable: true, value: 220 });
-          const watch = observed.find((o) => o.target === keypad);
-          expect(watch).toBeDefined(); // o tamanho do teclado também é medido
-          watch!.cb([], {} as ResizeObserver);
-          expect(offset()).toBe('373px');
-
-          portrait = false; // deitado: o teclado vai para o lado; os avisos encolhem para a esquerda dele
-          Object.defineProperty(keypad, 'offsetWidth', { configurable: true, value: 320 });
-          watch!.cb([], {} as ResizeObserver);
-          expect(offset()).toBe('153px');
-          expect(document.body.style.getPropertyValue('--toast-inset-right')).toBe('320px');
-
-          portrait = true;
-          Array.from(el.querySelectorAll<HTMLButtonElement>('app-off-list-keypad button')).find((b) => b.textContent?.trim() === 'Cancelar')!.click();
-          await until(() => expect(el.querySelector('app-off-list-keypad')).toBeNull());
-          expect(offset()).toBe('153px');
-          expect(document.body.style.getPropertyValue('--toast-inset-right')).toBe('0px');
-        } finally {
-          vi.unstubAllGlobals();
-        }
+      it('tela baixa: cabeçalho compacto, faixa h-12 e folga no fim; no tablet alto (`tall:`) fica como antes', async () => {
+        const { el } = await setup();
+        const strip = el.querySelector('[data-notices]')!;
+        expect(tokens(strip)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24', 'overflow-y-auto', 'shrink-0']));
+        const main = el.querySelector('main')!;
+        // folga no fim = altura de um botão de pista (64 px): a última fileira não fica rente à barra de ações
+        expect(tokens(main)).toEqual(expect.arrayContaining(['pt-4', 'pb-16', 'tall:p-6']));
+        const header = el.querySelector('header')!;
+        expect(tokens(header)).toEqual(expect.arrayContaining(['py-2', 'tall:py-3', 'tall:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]']));
+        expect(tokens(el.querySelector('[role="timer"] p')!)).toEqual(expect.arrayContaining(['text-4xl', 'tall:text-6xl']));
       });
     });
 

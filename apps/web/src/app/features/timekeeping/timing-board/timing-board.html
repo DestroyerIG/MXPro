@@ -13,23 +13,28 @@
   - celular e tela baixa (deitado): cabeçalho e avisos ROLAM junto com os cartões ([data-scroll]); ficam
     fixos só os erros vermelhos e a ação armada (sticky), o teclado e a barra de ações.
   Deitado (`landscape:`), o teclado vai para o lado dos cartões em vez de roubar altura.
+  Tela baixa (fora de `tall:`, ex.: notebook 1366×577): cabeçalho compacto (uma linha) e faixa de avisos mais
+  baixa, para caberem duas fileiras de cartões sem rolar. No `tall:` tudo fica como antes.
 -->
 <div class="flex h-dvh flex-col bg-canvas">
   <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-y-auto landscape:grid-cols-[minmax(0,1fr)_auto] tall:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
     <!-- `tall:contents`: no tablet este contêiner "some" e os filhos viram linhas da grade de cima. -->
     <div data-scroll class="min-h-44 overflow-y-auto tall:contents">
       <!-- Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão -->
-      <header class="grid gap-3 bg-chrome px-4 py-3 text-on-chrome sm:px-6 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center tall:col-span-full">
+      <!-- Fora do `tall:` (tela baixa): uma linha só, com o nome e o Sair lado a lado e os avisos de conexão em linha. -->
+      <header class="grid gap-x-4 gap-y-2 bg-chrome px-4 py-2 text-on-chrome sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-center tall:col-span-full tall:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] tall:gap-3 tall:py-3">
         <div class="min-w-0">
-          <h1 class="text-xl font-bold">{{ heatTitle() }}</h1>
-          <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.timekeeperName() }}</p>
-          <button uiButton type="button" variant="secondary" size="sm" class="mt-2" (click)="requestLogout()">Sair</button>
+          <h1 class="text-lg font-bold tall:text-xl">{{ heatTitle() }}</h1>
+          <div class="flex flex-wrap items-center gap-x-3 tall:block">
+            <p class="text-sm text-on-chrome-muted">Cronometrista: {{ session.timekeeperName() }}</p>
+            <button uiButton type="button" variant="secondary" size="sm" class="tall:mt-2" (click)="requestLogout()">Sair</button>
+          </div>
         </div>
 
         @if (session.started()) {
           <div class="flex items-center gap-3" role="timer" aria-label="Relógio da bateria">
             <div>
-              <p class="text-5xl leading-none font-bold text-brand md:text-6xl">{{ clock() }}</p>
+              <p class="text-4xl leading-none font-bold text-brand tall:text-6xl">{{ clock() }}</p>
               <p class="text-sm text-on-chrome-muted">{{ clockHint() }}</p>
             </div>
             @if (session.finished()) {
@@ -47,21 +52,21 @@
         }
 
         <!-- aria-live: leitor de tela anuncia quando cai/volta a conexão e quando a fila esvazia -->
-        <div class="flex flex-wrap gap-2 md:flex-col md:items-end" role="status" aria-live="polite">
+        <div class="flex flex-wrap items-center gap-2 md:justify-end tall:flex-col tall:items-end" role="status" aria-live="polite">
           @if (!outbox.online()) {
-            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
+            <ui-status-badge tone="warn" size="lg" class="tall:min-w-56">
               OFFLINE - {{ outbox.pendingCount() }} pendente{{ outbox.pendingCount() === 1 ? '' : 's' }}
             </ui-status-badge>
-            <ui-status-badge tone="idle" size="lg" class="md:min-w-56">Sincroniza ao reconectar</ui-status-badge>
+            <ui-status-badge tone="idle" size="lg" class="tall:min-w-56">Sincroniza ao reconectar</ui-status-badge>
           } @else if (outbox.pendingCount() > 0) {
-            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">
+            <ui-status-badge tone="warn" size="lg" class="tall:min-w-56">
               SINCRONIZANDO - {{ outbox.pendingCount() }}
             </ui-status-badge>
           } @else {
-            <ui-status-badge tone="ok" size="lg" class="md:min-w-56">ONLINE - tudo enviado</ui-status-badge>
+            <ui-status-badge tone="ok" size="lg" class="tall:min-w-56">ONLINE - tudo enviado</ui-status-badge>
           }
           @if (!session.clockSynced()) {
-            <ui-status-badge tone="warn" size="lg" class="md:min-w-56">Relógio não sincronizado</ui-status-badge>
+            <ui-status-badge tone="warn" size="lg" class="tall:min-w-56">Relógio não sincronizado</ui-status-badge>
           }
           @if (outbox.rejectedCount() > 0) {
             <button uiButton type="button" variant="danger" size="lg" [attr.aria-expanded]="rejectedOpen()" (click)="rejectedOpen.set(!rejectedOpen())">
@@ -69,12 +74,12 @@
             </button>
           }
           @if (outbox.waitingForUser(); as waiting) {
-            <p class="text-sm font-bold text-warn md:text-right">
+            <p class="text-sm font-bold text-warn tall:text-right">
               {{ waiting.count }} lançamento{{ waiting.count === 1 ? '' : 's' }} aguardando {{ waiting.name }} entrar para sincronizar
             </p>
           }
           @if (outbox.needsLogin()) {
-            <p class="text-sm font-bold md:text-right">
+            <p class="text-sm font-bold tall:text-right">
               <button type="button" class="text-brand underline" (click)="reauthenticate()">Entre de novo para sincronizar</button>
             </p>
           }
@@ -113,8 +118,20 @@
       <!--
         Faixa de avisos RESERVADA: sempre presente, altura fixa e rolagem própria. Aviso novo aparece aqui
         dentro; os cartões não mudam de lugar e nada fica por cima deles. (Erros graves, acima, são exceção.)
+        Tela baixa: h-12 (cabe um aviso de uma linha); `tall:` h-24.
       -->
-      <div #notices data-notices class="relative grid h-24 shrink-0 content-start gap-2 overflow-y-auto px-4 py-2 sm:px-6 tall:col-span-full" aria-label="Avisos" (scroll)="measureNotices()">
+      <div #notices data-notices class="relative grid h-12 shrink-0 content-start gap-2 overflow-y-auto px-4 py-1 sm:px-6 tall:col-span-full tall:h-24 tall:py-2" aria-label="Avisos" (scroll)="measureNotices()">
+        <!--
+          Toasts do app (toque repetido, penalidade, DSQ, bandeirada, desfeito...), o mais novo em cima, com o
+          mesmo "Desfazer" e a mesma duração. A região aria-live fica sempre na página (vazia ou não): é ela
+          que o leitor de tela anuncia, porque o outlet global fica vazio enquanto esta tela está aberta.
+          `empty:-mb-2`: vazia, não deixa o espaço (gap) de um item fantasma no topo da faixa.
+        -->
+        <div data-toasts class="grid gap-2 empty:-mb-2" role="status" aria-live="polite">
+          @for (toast of stripToasts(); track toast.id) {
+            <ui-toast-card [toast]="toast" inline />
+          }
+        </div>
         @if (rejectedOpen() && rejected().length) {
           <section class="border-b-2 border-danger bg-surface px-4 py-3 sm:px-6" aria-label="Lançamentos recusados">
             <h2 class="font-bold text-danger-text">Recusados pelo servidor (continuam salvos neste aparelho)</h2>
@@ -162,7 +179,11 @@
       </div>
 
       <!-- No tablet só o <main> rola; altura mínima de uma fileira de cartões (se não couber, a região inteira rola). -->
-      <main class="grid content-start gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] tall:min-h-44 tall:overflow-y-auto">
+      <!--
+        Fora do `tall:`, folga no fim (pb-16, a altura de um botão de pista): rolando até o fim, a última fileira
+        fica longe da barra de ações. Em cima, p-4 em vez de p-6, para a 2ª fileira caber em tela baixa.
+      -->
+      <main class="grid content-start gap-4 px-4 pt-4 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_20rem] tall:min-h-44 tall:overflow-y-auto tall:p-6">
         <section aria-label="Pilotos da bateria" class="grid content-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
           <button #offListButton uiButton type="button" size="track" variant="secondary" class="col-span-full" [disabled]="!session.started()" (click)="openKeypad()">
             Piloto fora da lista
@@ -213,9 +234,8 @@
 
   <!--
     Ações. BANDEIRADA fica na ponta oposta, longe das outras, para evitar toque acidental.
-    #actions: a altura medida desta barra vira o --toast-offset (avisos aparecem acima dela).
   -->
-  <footer #actions class="grid shrink-0 grid-cols-2 gap-2 border-t border-line bg-canvas p-2 sm:px-6 landscape:grid-cols-4 md:grid-cols-4 tall:gap-3 tall:py-4">
+  <footer class="grid shrink-0 grid-cols-2 gap-2 border-t border-line bg-canvas p-2 sm:px-6 landscape:grid-cols-4 md:grid-cols-4 tall:gap-3 tall:py-4">
     <!-- Sem penalidade padrão em nenhuma categoria (0), não há o que aplicar: o servidor recusaria o evento. -->
     <button uiButton size="track" variant="secondary" [attr.aria-pressed]="mode() === 'penalty'"
             [class.outline-3]="mode() === 'penalty'" [class.outline-warn]="mode() === 'penalty'"

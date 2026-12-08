@@ -20,6 +20,7 @@ import { AppUpdate } from '../../../core/pwa/app-update.service';
 import { formatCountdown, formatPenalty, msToDisplay } from '../../../shared/format/race-time';
 import { Button } from '../../../shared/ui/button/button';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
+import { ToastCard } from '../../../shared/ui/toast/toast-card';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { OffListKeypad } from './off-list-keypad';
 import { PilotCard, type TapMode } from '../pilot-card/pilot-card';
@@ -68,10 +69,12 @@ const SUSPECT_HIGHLIGHT_MS = 5_000;
  *   Tocar de novo no botão ou Esc desarma.
  * - Penalidade, DSQ e bandeirada mostram aviso com "Desfazer". Passagem não mostra aviso:
  *   a confirmação é o cartão laranja + a lista de últimas passagens (aviso a cada volta cobriria a tela).
+ * - Os avisos (toasts) aparecem na faixa de avisos reservada, nunca flutuando por cima dos cartões:
+ *   um aviso que chega ou fecha no meio de uma sequência de toques não muda nenhum cartão de lugar.
  */
 @Component({
   selector: 'app-timing-board',
-  imports: [Button, StatusBadge, PilotCard, OffListKeypad, RouterLink],
+  imports: [Button, StatusBadge, PilotCard, OffListKeypad, RouterLink, ToastCard],
   templateUrl: './timing-board.html',
   // providers no componente: estas instâncias pertencem a ESTA tela e somem com ela.
   providers: [TimingSession, TimingOutbox],
@@ -103,13 +106,12 @@ export class TimingBoard {
   protected readonly noPack = signal(false);
   protected readonly keypadOpen = signal(false);
   protected readonly rejectedOpen = signal(false);
-  /** Barra de ações (BANDEIRADA, Desfazer...): a altura dela empurra os avisos (toasts) para cima. */
-  private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actions');
   private readonly offListButton = viewChild('offListButton', { read: ElementRef<HTMLButtonElement> });
   private readonly noticesStrip = viewChild<ElementRef<HTMLElement>>('notices');
-  private readonly keypadElement = viewChild(OffListKeypad, { read: ElementRef<HTMLElement> });
   /** Avisos que não cabem na faixa (altura fixa) e ficaram abaixo da parte visível. */
   protected readonly hiddenNotices = signal(0);
+  /** Toasts do app, desenhados dentro da faixa de avisos: o mais novo em cima. */
+  protected readonly stripToasts = computed(() => [...this.toasts.toasts()].reverse());
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -168,49 +170,46 @@ export class TimingBoard {
     // Abre a bateria do endereço (/cronometragem/:heatId): pacote e eventos vêm do IndexedDB, não da rede.
     const heatId = this.heatId;
     // Sem pacote salvo (endereço digitado, bateria nunca baixada) não há o que cronometrar: avisa e leva à lista.
+    // Esta tela desenha os toasts na faixa de avisos; o outlet global (flutuante) fica vazio até ela fechar.
+    // Sem pacote não há faixa (só o aviso de tela cheia): devolve os toasts ao outlet global.
+    const releaseToasts = this.toasts.hostLocally();
     if (heatId) {
       void this.session.open(heatId).then((result) => {
         this.noPack.set(result === 'NO_PACK');
+        if (result === 'NO_PACK') releaseToasts();
         if (result === 'OK') void this.keepScreenOn();
       });
     }
     const doc = inject(DOCUMENT);
-    const body = doc.body;
     this.doc = doc;
+    // Conceito: afterNextRender roda uma vez depois que o DOM existe (e só no navegador).
+    // MutationObserver avisa quando um aviso entra ou sai da faixa; ResizeObserver, quando ela muda de
+    // tamanho (girar o aparelho muda a quebra de linha dos avisos). Os dois recalculam o "+N avisos abaixo".
     let resize: ResizeObserver | undefined;
-    // Avisos (toasts) aparecem acima da barra de ações, para não cobrir BANDEIRADA/Desfazer/Penalidade.
-    // A altura é MEDIDA (muda com a largura e a orientação), não estimada.
-    // Conceito: afterNextRender roda uma vez depois que o DOM existe (e só no navegador); e o
-    // ResizeObserver avisa a cada mudança de tamanho da barra (girar o aparelho, quebra de linha).
     let notices: MutationObserver | undefined;
     afterNextRender(() => {
-      // Faixa de avisos: recalcula o "+N avisos abaixo" quando um aviso entra ou sai (MutationObserver).
       const strip = this.noticesStrip()?.nativeElement;
-      if (strip && typeof MutationObserver !== 'undefined') {
+      if (!strip) return;
+      if (typeof MutationObserver !== 'undefined') {
         notices = new MutationObserver(() => this.measureNotices());
         notices.observe(strip, { childList: true, subtree: true });
       }
-      const bar = this.actionBar()?.nativeElement;
-      if (!bar || typeof ResizeObserver === 'undefined') return;
-      resize = new ResizeObserver(() => {
-        this.updateToastOffset(body);
-        this.measureNotices(); // girar o aparelho muda a quebra de linha dos avisos
-      });
-      resize.observe(bar);
-      if (strip) resize.observe(strip);
-      const keypad = this.keypadElement()?.nativeElement;
-      if (keypad) resize.observe(keypad);
+      if (typeof ResizeObserver !== 'undefined') {
+        resize = new ResizeObserver(() => this.measureNotices());
+        resize.observe(strip);
+      }
     });
-    // Teclado fora da lista abriu/fechou: passa a medir (ou deixa de somar) a altura dele no --toast-offset.
-    // `untracked`: só o teclado é dependência deste effect; o resto é leitura de DOM.
+    // Toast novo entra no topo da faixa: se ela estava rolada para baixo, volta ao topo para ele aparecer.
+    // `untracked`: só a quantidade de toasts é dependência deste effect; o resto é leitura de DOM.
+    let shown = 0;
     effect(() => {
-      const keypad = this.keypadElement()?.nativeElement;
+      const count = this.stripToasts().length;
       untracked(() => {
-        if (keypad) resize?.observe(keypad);
-        this.updateToastOffset(body);
+        if (count > shown) this.noticesStrip()?.nativeElement.scrollTo?.({ top: 0 });
+        shown = count;
       });
     });
-    // Ao sair da tela: a simulação é global (ConnectivityService é root) e o --toast-offset é do <body>.
+    // Ao sair da tela: a simulação é global (ConnectivityService é root) e os toasts voltam para o outlet global.
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       void this.wakeLock?.release().catch(() => undefined);
@@ -218,8 +217,7 @@ export class TimingBoard {
       this.connectivity.simulateOffline.set(false);
       resize?.disconnect();
       notices?.disconnect();
-      body.style.removeProperty('--toast-offset');
-      body.style.removeProperty('--toast-inset-right');
+      releaseToasts();
     });
   }
 
@@ -251,26 +249,15 @@ export class TimingBoard {
   }
 
   /**
-   * Avisos (toasts) aparecem acima de tudo que está docado no rodapé: a barra de ações e, em pé, o teclado
-   * fora da lista (que fica logo acima dela). Deitado, o teclado vai para o lado: entra na margem direita.
+   * Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). Os toasts ficam
+   * num contêiner próprio ([data-toasts]): cada toast conta como um aviso.
    */
-  private updateToastOffset(body: HTMLElement): void {
-    const bar = this.actionBar()?.nativeElement;
-    if (!bar) return;
-    const keypad = this.keypadElement()?.nativeElement;
-    const portrait = typeof matchMedia === 'function' && matchMedia('(orientation: portrait)').matches;
-    const keypadHeight = keypad && portrait ? keypad.offsetHeight : 0;
-    body.style.setProperty('--toast-offset', `${bar.offsetHeight + keypadHeight}px`);
-    // Deitado, o teclado é uma coluna à direita: os avisos ficam na área à esquerda dele.
-    body.style.setProperty('--toast-inset-right', `${keypad && !portrait ? keypad.offsetWidth : 0}px`);
-  }
-
-  /** Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). */
   protected measureNotices(): void {
     const strip = this.noticesStrip()?.nativeElement;
     if (!strip) return;
     const visibleBottom = strip.scrollTop + strip.clientHeight;
-    const hidden = Array.from(strip.children).filter(
+    const items = Array.from(strip.children).flatMap((c) => (c.hasAttribute('data-toasts') ? Array.from(c.children) : [c]));
+    const hidden = items.filter(
       (c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute('data-notices-more') && c.offsetTop + c.offsetHeight > visibleBottom + 1,
     ).length;
     this.hiddenNotices.set(hidden);

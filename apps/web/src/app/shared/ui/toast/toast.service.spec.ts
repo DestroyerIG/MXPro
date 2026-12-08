@@ -38,4 +38,15 @@ describe('ToastService', () => {
     vi.advanceTimersByTime(10_000);
     expect(service.toasts()).toHaveLength(0);
   });
+
+  it('anfitrião local: enquanto uma tela desenha os toasts, hostedLocally fica ligado; a liberação vale uma vez só', () => {
+    expect(service.hostedLocally()).toBe(false);
+    const releaseA = service.hostLocally();
+    const releaseB = service.hostLocally(); // nova tela abriu antes de a anterior fechar (troca de rota)
+    releaseA();
+    releaseA(); // repetida: não desconta a outra tela
+    expect(service.hostedLocally()).toBe(true);
+    releaseB();
+    expect(service.hostedLocally()).toBe(false);
+  });
 });
