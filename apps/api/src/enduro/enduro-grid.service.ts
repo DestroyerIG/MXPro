@@ -27,7 +27,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 type EventRow = Awaited<ReturnType<typeof existingEvent>>;
 
 const LOCKED_CONTROLS = 'Já há passagens de CH lançadas neste dia; o grid não pode mais ser gerado de novo.';
-const LOCKED_OFFICIAL = 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.';
+const LOCKED_OFFICIAL = 'Este dia já foi oficializado; o grid não pode mais ser alterado.';
 const LOCKED_EVENT = 'Evento encerrado ou cancelado não pode ser alterado.';
 
 const confirmedSelect = {
@@ -287,7 +287,7 @@ export async function appendToEnduroStartGrid(
       data: {
         entityType: 'enduro_start_list',
         entityId: list.id,
-        action: 'enduro.grid.append',
+        action: 'enduro_grid.append',
         after: { eventCategoryId, day, registrationId, position, startAt: startAt.toISOString() },
         userId: user.id,
         createdAt: now,

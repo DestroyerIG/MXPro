@@ -138,8 +138,8 @@ export class EnduroGrid {
       dayLabel: formatCalendarDay(g.day),
       confirmedLabel: plural(g.confirmedCount, 'inscrito confirmado', 'inscritos confirmados'),
       generated,
-      // O horário vem em UTC (ISO); a tela mostra no fuso do evento.
-      positions: g.positions.map((p) => ({ ...p, time: formatEventTime(p.startAt, tz), note: inspectionNote(p) })),
+      // O horário vem em UTC (ISO); a tela mostra no fuso do evento, com a mesma precisão da confirmação.
+      positions: g.positions.map((p) => ({ ...p, time: exactStartTime(p.startAt, tz), note: inspectionNote(p) })),
       pendingInspection: g.positions.filter((p) => p.active && p.inspectionStatus !== 'APPROVED').length,
     };
   });
@@ -218,7 +218,10 @@ export class EnduroGrid {
       const grid = await this.api.appendToEnduroGrid(this.id(), this.eventCategoryId(), day, { registrationId: pilot.registrationId });
       if (this.day() !== day) return;
       this.grid.set(grid);
-      this.toasts.show(`#${pilot.raceNumber} ${pilot.pilotName} incluído no fim do grid.`, { tone: 'ok' });
+      // O horário do aviso é o que a API gravou (linha do piloto na resposta), não a prévia da confirmação.
+      const saved = grid.positions.find((p) => p.registrationId === pilot.registrationId);
+      const at = saved ? `, larga às ${exactStartTime(saved.startAt, grid.timeZone)}` : '';
+      this.toasts.show(`#${pilot.raceNumber} ${pilot.pilotName} incluído no fim do grid${at}.`, { tone: 'ok' });
     } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
     } finally {

@@ -73,7 +73,7 @@ recomendação aceita pelo usuário é **incluir no fim do grid**, o costume do 
     - roda sob o mesmo advisory lock do gerar e da gravação de tempos;
     - posição = maior + 1; `startAt` = `enduroStartTimes(firstStartAt, intervalSeconds, ridersPerSlot, n+1)[n]`;
     - devolve o `EnduroStartGridDto` atualizado;
-    - auditoria `enduro.grid.append` com o id da inscrição, a posição e o horário.
+    - auditoria `enduro_grid.append` com o id da inscrição, a posição e o horário.
   - **Efeitos derivados:**
     - o grid deixa de aparecer como "desatualizado" (`stale`) quando todos os confirmados estão nele;
     - o PDF do grid passa a trazer o piloto;

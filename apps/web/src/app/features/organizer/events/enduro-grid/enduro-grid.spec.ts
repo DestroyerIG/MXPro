@@ -209,17 +209,19 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       const req = http.expectOne(appendUrl);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({ registrationId: 'r88' });
+      // A API gravou 08:04:30 (outro piloto entrou antes): o aviso e a tabela mostram o horário gravado.
       req.flush({
         ...GENERATED,
-        positions: [...GENERATED.positions, pos(3, '88', '2027-03-13T11:04:00.000Z', { pilotName: 'Lucas Andrade', inspectionStatus: 'PENDING' })],
+        positions: [...GENERATED.positions, pos(3, '88', '2027-03-13T11:04:30.000Z', { pilotName: 'Lucas Andrade', inspectionStatus: 'PENDING' })],
         nextStartAt: '2027-03-13T11:06:00.000Z',
       });
       await settle();
       await fixture.whenStable();
       expect(el.querySelector('[data-testid="missing"]')).toBeNull();
-      expect(rows()[2]).toEqual(['08:04', '88', 'Lucas Andrade', '-', 'Sem vistoria']);
+      expect(rows()[2]).toEqual(['08:04:30', '88', 'Lucas Andrade', '-', 'Sem vistoria']);
+      expect(rows()[1][0]).toBe('08:02');
       expect(el.textContent).toContain('Pronto');
-      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['#88 Lucas Andrade incluído no fim do grid.', 'ok']);
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['#88 Lucas Andrade incluído no fim do grid, larga às 08:04:30.', 'ok']);
     });
 
     it('erro da API aparece em toast', async () => {
@@ -231,15 +233,15 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       await settle();
       http
         .expectOne(appendUrl)
-        .flush({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.' }, { status: 409, statusText: 'Conflict' });
+        .flush({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser alterado.' }, { status: 409, statusText: 'Conflict' });
       await settle();
       await fixture.whenStable();
-      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['Este dia já foi oficializado; o grid não pode mais ser gerado de novo.', 'danger']);
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['Este dia já foi oficializado; o grid não pode mais ser alterado.', 'danger']);
       expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
     });
 
     it('sem poder incluir (dia oficializado): a lista aparece sem o botão', async () => {
-      await setup({ ...LATE, canAppend: false, canGenerate: false, lockedReason: 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.' });
+      await setup({ ...LATE, canAppend: false, canGenerate: false, lockedReason: 'Este dia já foi oficializado; o grid não pode mais ser alterado.' });
       expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
       expect(missingButton()).toBeNull();
     });

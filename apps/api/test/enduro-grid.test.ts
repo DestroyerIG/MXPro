@@ -192,7 +192,7 @@ describe('bloqueio', () => {
     const a = await reg('Ana', '1');
     for (const s of ENDURO_TEMPLATE.specials) await sec('POST', `/api/events/${event.id}/enduro/${ec.id}/${DAY}/times`, { times: [{ registrationId: a, specialKey: s.key, timeMs: 60_000 }] });
     expect((await org('POST', `/api/events/${event.id}/results/${ec.id}/${DAY}/officialize`)).statusCode).toBe(201);
-    expect((await generate()).json().code).toBe('ENDURO_GRID_LOCKED');
+    expect((await generate()).json()).toMatchObject({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser alterado.' });
   });
 
   it('evento encerrado: 409 EVENT_LOCKED', async () => {
@@ -239,7 +239,7 @@ describe('incluir no fim do grid (piloto atrasado)', () => {
     // Incluir não muda os parâmetros da geração.
     expect(g3.generated).toMatchObject({ firstStart: '08:00', intervalSeconds: 30, ridersPerSlot: 2 });
 
-    const logs = await db.auditLog.findMany({ where: { action: 'enduro.grid.append' }, orderBy: { createdAt: 'asc' } });
+    const logs = await db.auditLog.findMany({ where: { action: 'enduro_grid.append' }, orderBy: { createdAt: 'asc' } });
     expect(logs).toHaveLength(3);
     expect(logs[0]).toMatchObject({ entityType: 'enduro_start_list' });
     expect(logs[0]!.after).toMatchObject({ registrationId: c, position: 3, startAt: '2027-03-13T11:00:30.000Z' });
@@ -302,7 +302,7 @@ describe('incluir no fim do grid (piloto atrasado)', () => {
     expect((await org('POST', `/api/events/${s.event.id}/results/${s.ec.id}/${DAY}/officialize`)).statusCode).toBe(201);
     const official = await append(s, late);
     expect(official.statusCode).toBe(409);
-    expect(official.json()).toMatchObject({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.' });
+    expect(official.json()).toMatchObject({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser alterado.' });
     expect((await sec('GET', s.url())).json() as EnduroStartGridDto).toMatchObject({ canAppend: false });
 
     // Outro dia, evento encerrado.
@@ -321,7 +321,7 @@ describe('incluir no fim do grid (piloto atrasado)', () => {
     expect((await append(s, late, pilot)).statusCode).toBe(403);
     expect((await sec('POST', `${s.url()}/append`, { registrationId: 'x' })).statusCode).toBe(400);
     expect((await sec('POST', `${s.url()}/append`, {})).statusCode).toBe(400);
-    expect(await db.auditLog.count({ where: { action: 'enduro.grid.append' } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: 'enduro_grid.append' } })).toBe(0);
   });
 
   it('dois "incluir" ao mesmo tempo ganham posições e horários distintos; o mesmo piloto duas vezes entra uma só', async () => {
