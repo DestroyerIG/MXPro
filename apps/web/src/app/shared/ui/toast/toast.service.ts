@@ -41,6 +41,8 @@ export class ToastService {
   readonly toasts = this._toasts.asReadonly();
   /** Quantas telas abertas desenham os toasts por conta própria (contador: na troca de rota, a nova pode abrir antes de a velha fechar). */
   private readonly localHosts = signal(0);
+  /** Toasts criados enquanto havia anfitrião local (desenhados por ele, não pelo outlet global). */
+  private readonly shownLocally = new Set<number>();
   /** computed(): derivado do contador; o outlet global lê este sinal e se esvazia sozinho. */
   readonly hostedLocally = computed(() => this.localHosts() > 0);
 
@@ -55,6 +57,11 @@ export class ToastService {
       if (released) return;
       released = true;
       this.localHosts.update((n) => n - 1);
+      // Último anfitrião saiu: fecha o que ele mostrou. Assim o outlet global não anuncia de novo avisos já
+      // lidos, e nenhum "Desfazer" da tela que fechou sobra apontando para ela.
+      if (this.localHosts() === 0) {
+        for (const id of [...this.shownLocally]) this.dismiss(id);
+      }
     };
   }
 
@@ -62,6 +69,7 @@ export class ToastService {
     const id = ++this.seq;
     const toast: Toast = { id, message, tone: options.tone ?? 'info', action: options.action };
     this._toasts.update((list) => [...list, toast].slice(-MAX_VISIBLE));
+    if (this.hostedLocally()) this.shownLocally.add(id);
     this.timers.set(id, setTimeout(() => this.dismiss(id), options.durationMs ?? 5000));
     return id;
   }
@@ -69,6 +77,7 @@ export class ToastService {
   dismiss(id: number): void {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
+    this.shownLocally.delete(id);
     this._toasts.update((list) => list.filter((t) => t.id !== id));
   }
 

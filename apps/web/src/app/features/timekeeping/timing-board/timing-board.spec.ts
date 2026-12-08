@@ -66,6 +66,16 @@ async function seedHeat(store: TimingStore, now: number, options: SeedOptions = 
   for (const e of events) await store.add(e);
 }
 
+/**
+ * Os botões da faixa de avisos ignoram o toque por 500 ms depois de a faixa mudar (TapGuard). Para tocar neles
+ * sem esperar de verdade, o relógio (Date.now) "anda" `ms` à frente. Devolve a função que desfaz o spy.
+ */
+function clockAhead(ms: number): () => void {
+  const realNow = Date.now.bind(Date);
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ms);
+  return () => spy.mockRestore();
+}
+
 describe('TimingBoard (tela de pista)', () => {
   beforeAll(() => {
     // jsdom não implementa o <dialog> modal; basta abrir/fechar para testar a confirmação.
@@ -244,8 +254,10 @@ describe('TimingBoard (tela de pista)', () => {
       ctx.card(n).click();
       await ctx.until(() => expect(ctx.card(n).getAttribute('aria-label')).toContain(laps[1]));
     }
+    const undoIn = (root: Element) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>('[data-toast] button')).find((b) => b.textContent?.trim() === 'Desfazer')!;
 
-    it('toque repetido: o aviso aparece DENTRO da faixa, com Desfazer; o outlet global fica vazio e volta ao sair da tela', async () => {
+    it('toque repetido: o aviso aparece DENTRO da faixa, com Desfazer; o outlet global fica vazio enquanto a tela está aberta', async () => {
       const ctx = await setup();
       const outlet = TestBed.createComponent(ToastOutlet);
       const outletEl = outlet.nativeElement as HTMLElement;
@@ -254,7 +266,7 @@ describe('TimingBoard (tela de pista)', () => {
       await ctx.until(() => expect(strip.querySelector('[data-toast]')).not.toBeNull());
       const toast = strip.querySelector('[data-toast]')!;
       expect(toast.textContent).toMatch(/Volta de 0:0\d\.\d no #72, abaixo da mínima \(0:45\.000\)\. Toque repetido\?/);
-      expect(Array.from(toast.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Desfazer')).toBe(true);
+      expect(undoIn(strip)).toBeTruthy();
       // fora da área dos cartões, e não flutuando
       expect(ctx.el.querySelector('main')!.contains(toast)).toBe(false);
       expect(toast.className).not.toMatch(/\b(fixed|absolute|shadow-float)\b/);
@@ -263,10 +275,47 @@ describe('TimingBoard (tela de pista)', () => {
       await outlet.whenStable();
       expect(outletEl.querySelector('[aria-live]')).not.toBeNull();
       expect(outletEl.querySelector('ui-toast-card')).toBeNull();
+      outlet.destroy();
+    });
 
-      ctx.fixture.destroy(); // saiu da tela de pista: os toasts voltam a flutuar no resto do app
+    it('ao sair da tela, os avisos dela fecham (nada é anunciado de novo, nenhum Desfazer sobra) e o outlet volta a funcionar', async () => {
+      const ctx = await setup();
+      const outlet = TestBed.createComponent(ToastOutlet);
+      const outletEl = outlet.nativeElement as HTMLElement;
+      const toasts = TestBed.inject(ToastService);
+      await repeatedTap(ctx, '72', ['8 voltas', '9 voltas']);
+      await ctx.until(() => expect(toasts.toasts().some((t) => t.action)).toBe(true));
+      ctx.fixture.destroy();
+      expect(toasts.toasts()).toHaveLength(0); // o Desfazer da pista não sobrevive à saída
+      await outlet.whenStable();
+      expect(outletEl.querySelector('ui-toast-card')).toBeNull();
+      toasts.show('Inscrição salva'); // aviso de outra tela: flutua normalmente
       await outlet.whenStable();
       expect(outletEl.querySelectorAll('ui-toast-card')).toHaveLength(1);
+      outlet.destroy();
+    });
+
+    it('bateria não salva no aparelho (sem faixa): os toasts voltam para o outlet global', async () => {
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([{ path: 'entrar', children: [] }]),
+          provideTestHttp(),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ heatId: TEST_HEAT_ID }) } } },
+        ],
+      });
+      await signInAs('TIMEKEEPER');
+      const fixture = TestBed.createComponent(TimingBoard); // nada salvo no IndexedDB
+      const outlet = TestBed.createComponent(ToastOutlet);
+      const toasts = TestBed.inject(ToastService);
+      expect(toasts.hostedLocally()).toBe(true); // enquanto abre, a pista é a anfitriã
+      await vi.waitFor(async () => {
+        await fixture.whenStable();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('Esta bateria não está salva neste aparelho');
+      });
+      expect(toasts.hostedLocally()).toBe(false);
+      toasts.show('Conecte-se para baixar a bateria');
+      await outlet.whenStable();
+      expect((outlet.nativeElement as HTMLElement).querySelectorAll('ui-toast-card')).toHaveLength(1);
       outlet.destroy();
     });
 
@@ -275,29 +324,107 @@ describe('TimingBoard (tela de pista)', () => {
       await repeatedTap(ctx, '19', ['7 voltas', '8 voltas']);
       const strip = ctx.el.querySelector('[data-notices]')!;
       await ctx.until(() => expect(strip.querySelector('[data-toast]')).not.toBeNull());
-      Array.from(strip.querySelectorAll<HTMLButtonElement>('[data-toast] button')).find((b) => b.textContent?.trim() === 'Desfazer')!.click();
-      await ctx.until(() => expect(ctx.card('19').getAttribute('aria-label')).toContain('7 voltas'));
-      expect(ctx.card('19').textContent).not.toContain('REPETIDO?');
-      await ctx.until(() => expect(strip.querySelector('[data-toast]')).toBeNull());
+      const restore = clockAhead(600); // passou a trava da faixa
+      try {
+        undoIn(strip).click();
+        await ctx.until(() => expect(ctx.card('19').getAttribute('aria-label')).toContain('7 voltas'));
+        expect(ctx.card('19').textContent).not.toContain('REPETIDO?');
+        await ctx.until(() => expect(strip.querySelector('[data-toast]')).toBeNull());
+      } finally {
+        restore();
+      }
     });
 
-    it('o aviso mais novo fica em cima e cada toast conta no "+N avisos abaixo"', async () => {
+    it('trava: logo depois de a faixa mudar, o toque no Desfazer/✕ de um aviso é ignorado; 500 ms depois vale', async () => {
+      const ctx = await setup();
+      const toasts = TestBed.inject(ToastService);
+      const run = vi.fn();
+      toasts.show('Penalidade de +10 s aplicada ao #05', { action: { label: 'Desfazer', run } });
+      const strip = ctx.el.querySelector('[data-notices]')!;
+      await ctx.until(() => expect(strip.querySelector('[data-toast]')).not.toBeNull());
+      // relógio controlado: a faixa acabou de mudar (o aviso entrou) às 1 000 000 ms
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        toasts.show('Bandeirada registrada'); // chega outro aviso embaixo do dedo
+        await ctx.until(() => expect(strip.querySelectorAll('[data-toast]')).toHaveLength(2));
+        now += 499;
+        undoIn(strip).click();
+        Array.from(strip.querySelectorAll<HTMLButtonElement>('[aria-label="Fechar aviso"]'))[0].click();
+        expect(run).not.toHaveBeenCalled();
+        expect(toasts.toasts()).toHaveLength(2);
+        now += 1;
+        undoIn(strip).click();
+        expect(run).toHaveBeenCalledOnce();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('ordem estável: o aviso novo entra NO FIM (os de cima não mudam de lugar); cada toast conta no "+N avisos abaixo"', async () => {
       const ctx = await setup();
       const toasts = TestBed.inject(ToastService);
       toasts.show('Penalidade de +10 s aplicada ao #05');
-      toasts.show('Bandeirada registrada');
       const strip = ctx.el.querySelector<HTMLElement>('[data-notices]')!;
+      await ctx.until(() => expect(strip.querySelectorAll('[data-toast]')).toHaveLength(1));
+      const first = strip.querySelector('[data-toast]');
+      toasts.show('Bandeirada registrada');
       await ctx.until(() => expect(strip.querySelectorAll('[data-toast]')).toHaveLength(2));
-      const shown = Array.from(strip.querySelectorAll('[data-toast]')).map((t) => t.textContent);
-      expect(shown[0]).toContain('Bandeirada registrada');
-      expect(shown[1]).toContain('Penalidade de +10 s aplicada ao #05');
-      // jsdom não faz layout: cada toast tem 40 px e a faixa mostra 40 px (1 toast)
+      const shown = Array.from(strip.querySelectorAll('[data-toast]'));
+      expect(shown[0]).toBe(first); // o mesmo elemento, no mesmo lugar
+      expect(shown[1].textContent).toContain('Bandeirada registrada');
+      // jsdom não faz layout: cada toast tem 40 px e a faixa mostra 48 px (1 toast)
       const define = (target: object, values: Record<string, number>) =>
         Object.entries(values).forEach(([k, v]) => Object.defineProperty(target, k, { value: v, configurable: true }));
-      strip.querySelectorAll('[data-toast]').forEach((n, i) => define(n, { offsetTop: 4 + i * 48, offsetHeight: 40 }));
+      shown.forEach((n, i) => define(n, { offsetTop: 4 + i * 48, offsetHeight: 40 }));
       define(strip, { clientHeight: 48, scrollHeight: 96, scrollTop: 0 });
       strip.dispatchEvent(new Event('scroll'));
-      await ctx.until(() => expect(strip.querySelector('[data-notices-more]')?.textContent?.trim()).toBe('+1 aviso abaixo'));
+      const more = ctx.el.querySelector('[data-notices-more]')!;
+      await ctx.until(() => expect(more.textContent?.trim()).toBe('+1 aviso abaixo'));
+      expect(more.classList.contains('invisible')).toBe(false);
+    });
+
+    it('aviso novo fora da vista: a faixa rola até ele, a não ser que o cronometrista tenha rolado a faixa há pouco', async () => {
+      const ctx = await setup();
+      const toasts = TestBed.inject(ToastService);
+      const strip = ctx.el.querySelector<HTMLElement>('[data-notices]')!;
+      const scrollTo = vi.fn();
+      Object.defineProperty(strip, 'scrollTo', { value: scrollTo, configurable: true });
+      // jsdom não faz layout: a faixa mostra 48 px; todo toast novo fica em 100–140 px (fora da vista)
+      Object.defineProperty(strip, 'clientHeight', { value: 48, configurable: true });
+      const placeToasts = () =>
+        strip.querySelectorAll('[data-toast]').forEach((n) => {
+          Object.defineProperty(n, 'offsetTop', { value: 100, configurable: true });
+          Object.defineProperty(n, 'offsetHeight', { value: 40, configurable: true });
+        });
+      const realQuery = strip.querySelector.bind(strip);
+      vi.spyOn(strip, 'querySelector').mockImplementation((sel: string) => {
+        placeToasts();
+        return realQuery(sel);
+      });
+
+      // relógio controlado (Date.now): distingue a rolagem do código da rolagem feita à mão
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        toasts.show('Penalidade de +10 s aplicada ao #05');
+        await ctx.until(() => expect(scrollTo).toHaveBeenCalledWith({ top: 92 })); // 100 + 40 − 48
+
+        scrollTo.mockClear();
+        now += 1_000;
+        strip.dispatchEvent(new Event('scroll')); // o cronometrista rolou a faixa à mão
+        now += 500;
+        toasts.show('Bandeirada registrada');
+        await ctx.until(() => expect(strip.querySelectorAll('[data-toast]')).toHaveLength(2));
+        await ctx.stable();
+        expect(scrollTo).not.toHaveBeenCalled(); // não rola contra o cronometrista
+
+        now += 3_000; // passou o tempo: volta a rolar sozinha até o aviso novo
+        toasts.show('#05 desclassificado');
+        await ctx.until(() => expect(scrollTo).toHaveBeenCalledWith({ top: 92 }));
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 
@@ -502,7 +629,7 @@ describe('TimingBoard (tela de pista)', () => {
     it('lançamentos de outra pessoa aguardam ela entrar', async () => {
       const { el, outbox, until } = await setup();
       (outbox as unknown as { _waitingForUser: WritableSignal<unknown> })._waitingForUser.set({ name: 'Carlos Lima', count: 3 });
-      await until(() => expect(el.querySelector('header')?.textContent).toContain('3 lançamentos aguardando Carlos Lima entrar para sincronizar'));
+      await until(() => expect(el.querySelector('[data-notices]')?.textContent).toContain('3 lançamentos aguardando Carlos Lima entrar para sincronizar'));
     });
 
     it('sessão vencida: "Entre de novo" leva MESMO ao login (guard guestOnly real), com retorno para a bateria, mesmo com pendentes', async () => {
@@ -593,7 +720,7 @@ describe('TimingBoard (tela de pista)', () => {
 
   describe('duplicata provável entre aparelhos', () => {
     it('marca REPETIDO? no cartão e oferece Desfazer na passagem mais nova', async () => {
-      const { el, card, until } = await setup({
+      const { el, card, until, stable } = await setup({
         // 27 já tem passagem ~62 s atrás deste aparelho; outro aparelho lançou 1 s depois.
         extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
       });
@@ -601,8 +728,16 @@ describe('TimingBoard (tela de pista)', () => {
       expect(card('27').getAttribute('aria-label')).toContain('8 voltas');
       const undo = Array.from(el.querySelectorAll<HTMLButtonElement>('[data-duplicate] button')).find((b) => b.textContent?.includes('Desfazer'))!;
       expect(undo).toBeTruthy();
-      undo.click();
-      await until(() => expect(card('27').getAttribute('aria-label')).toContain('7 voltas'));
+      undo.click(); // acabou de aparecer na faixa: a trava ignora o toque
+      await stable();
+      expect(card('27').getAttribute('aria-label')).toContain('8 voltas');
+      const restore = clockAhead(600);
+      try {
+        undo.click();
+        await until(() => expect(card('27').getAttribute('aria-label')).toContain('7 voltas'));
+      } finally {
+        restore();
+      }
       expect(card('27').textContent).not.toContain('REPETIDO?');
     });
   });
@@ -662,7 +797,7 @@ describe('TimingBoard (tela de pista)', () => {
       expect(el.querySelector('app-off-list-keypad .inset-0')).toBeNull();
     });
 
-    it('faixa de avisos cheia: indicador "+N avisos abaixo" (a faixa não cresce); some quando rola até o fim', async () => {
+    it('faixa de avisos cheia: indicador "+N avisos abaixo" numa vaga própria, fora da área que rola (nunca cobre um botão)', async () => {
       const { el, outbox, until } = await setup();
       (outbox as unknown as { _syncErrors: WritableSignal<unknown> })._syncErrors.set([
         { heatId: 'b1', code: 'HEAT_NOT_FOUND' },
@@ -670,35 +805,64 @@ describe('TimingBoard (tela de pista)', () => {
         { heatId: 'b3', code: 'HEAT_NOT_FOUND' },
       ]);
       await until(() => expect(el.querySelectorAll('[data-sync-error]')).toHaveLength(3));
+      const band = el.querySelector('[data-band]')!;
       const strip = el.querySelector<HTMLElement>('[data-notices]')!;
-      expect(strip.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24'])); // altura fixa continua (Ruling K/L)
+      const more = el.querySelector('[data-notices-more]')!;
+      expect(band.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-24', 'tall:h-12', 'roomy:h-24'])); // altura fixa (Ruling K/L)
+      // a vaga existe sempre (invisível com 0): a largura da área dos avisos nunca muda
+      expect(strip.contains(more)).toBe(false);
+      expect(band.querySelector('[data-notices-slot]')!.contains(more)).toBe(true);
+      expect(more.classList.contains('invisible')).toBe(true);
       // jsdom não faz layout: cada aviso tem 48 px e a faixa mostra 96 px (2 avisos).
       const define = (target: object, values: Record<string, number>) =>
         Object.entries(values).forEach(([k, v]) => Object.defineProperty(target, k, { value: v, configurable: true }));
       el.querySelectorAll('[data-sync-error]').forEach((n, i) => define(n, { offsetTop: i * 48, offsetHeight: 48 }));
       define(strip, { clientHeight: 96, scrollHeight: 144, scrollTop: 0 });
       strip.dispatchEvent(new Event('scroll'));
-      await until(() => expect(strip.querySelector('[data-notices-more]')?.textContent?.trim()).toBe('+1 aviso abaixo'));
+      await until(() => expect(more.textContent?.trim()).toBe('+1 aviso abaixo'));
+      expect(more.classList.contains('invisible')).toBe(false);
       define(strip, { scrollTop: 48 }); // rolou até o fim
       strip.dispatchEvent(new Event('scroll'));
-      await until(() => expect(strip.querySelector('[data-notices-more]')).toBeNull());
+      await until(() => expect(more.classList.contains('invisible')).toBe(true));
     });
 
     it('avisos ficam numa faixa reservada de altura fixa: vazia ou cheia, os cartões não mexem nem são cobertos', async () => {
       const empty = await setup();
-      const stripEmpty = empty.el.querySelector('[data-notices]')!;
-      expect(stripEmpty.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24']));
-      expect(stripEmpty.className).not.toContain('fixed');
+      const bandEmpty = empty.el.querySelector('[data-band]')!;
+      expect(bandEmpty.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-24', 'tall:h-12', 'shrink-0']));
+      expect(bandEmpty.className).not.toContain('fixed');
       TestBed.resetTestingModule();
       await Dexie.delete(TIMING_DB_NAME);
       const { el, until } = await setup({
         extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
       });
       await until(() => expect(el.querySelector('[data-duplicate]')).not.toBeNull());
+      const band = el.querySelector('[data-band]')!;
+      expect(el.querySelector('[data-notices]')!.className).toContain('overflow-y-auto');
+      expect(band.contains(el.querySelector('[data-duplicate]'))).toBe(true);
+      expect(band.nextElementSibling!.tagName).toBe('MAIN'); // na ordem do documento, antes dos cartões
+    });
+
+    it('recusados, "aguardando..." e "Entre de novo" ficam na faixa, não no cabeçalho (o cabeçalho não cresce)', async () => {
+      const { el, session, outbox, button, until } = await setup();
+      const ids = session.events().filter((e) => e.type === 'LAP_PASS').slice(0, 2).map((e) => e.id);
+      session.markRejected([
+        { id: ids[0], code: 'NOT_IN_HEAT' },
+        { id: ids[1], code: 'WRONG_HEAT' },
+      ]);
+      (outbox as unknown as { _waitingForUser: WritableSignal<unknown> })._waitingForUser.set({ name: 'Carlos Lima', count: 3 });
+      (outbox as unknown as { _needsLogin: WritableSignal<boolean> })._needsLogin.set(true);
+      await until(() => expect(button('2 recusados')).toBeTruthy());
       const strip = el.querySelector('[data-notices]')!;
-      expect(strip.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24', 'overflow-y-auto']));
-      expect(strip.contains(el.querySelector('[data-duplicate]'))).toBe(true);
-      expect(strip.nextElementSibling!.tagName).toBe('MAIN'); // na ordem do documento, antes dos cartões
+      const header = el.querySelector('header')!;
+      for (const sel of ['[data-rejected]', '[data-waiting]', '[data-needs-login]']) {
+        await until(() => expect(strip.querySelector(sel)).not.toBeNull());
+        expect(header.contains(strip.querySelector(sel))).toBe(false);
+      }
+      expect(strip.contains(button('2 recusados'))).toBe(true);
+      // tela larga a partir de lg: cabeçalho de altura fixa, nome cortado, avisos de conexão sem quebrar
+      expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['tall:lg:h-19', 'tall:lg:overflow-hidden', 'roomy:h-auto']));
+      expect(el.querySelector('[data-timekeeper]')!.className).toContain('truncate');
     });
 
     it('erro de gravação fica fora da faixa rolável (nunca escondido por outros avisos)', async () => {
@@ -743,18 +907,29 @@ describe('TimingBoard (tela de pista)', () => {
         expect(tokens(main)).toEqual(expect.arrayContaining(['tall:overflow-y-auto', 'tall:min-h-44']));
       });
 
-      it('erros vermelhos e a ação armada ficam fixos no topo enquanto o resto rola', async () => {
-        const { el, card, action, until, stable } = await setup();
+      it('erros vermelhos ficam fixos no topo enquanto o resto rola', async () => {
+        const { el, card, until } = await setup();
         vi.spyOn(TestBed.inject(TimingStore), 'add').mockRejectedValue(new Error('QuotaExceededError'));
         card('27').click(); // a gravação falha: erro fixo vermelho
         await until(() => expect(el.querySelector('[role="alert"]')).not.toBeNull());
-        action('Penalidade').click();
-        await stable();
         const fixed = el.querySelector('[data-fixed-alerts]')!;
         expect(tokens(fixed)).toEqual(expect.arrayContaining(['sticky', 'top-0', 'tall:static']));
         expect(fixed.contains(el.querySelector('[role="alert"]'))).toBe(true);
-        expect(fixed.textContent).toContain('Toque no piloto que recebe a penalidade');
         expect(el.querySelector('[data-scroll]')!.contains(fixed)).toBe(true);
+      });
+
+      it('ação armada aparece POR CIMA da faixa de avisos (caixa de altura fixa): armar não empurra os cartões', async () => {
+        const { el, action, button, stable } = await setup();
+        action('Penalidade').click();
+        await stable();
+        const armed = el.querySelector('[data-armed]')!;
+        expect(armed.textContent).toContain('Toque no piloto que recebe a penalidade');
+        expect(el.querySelector('[data-band]')!.contains(armed)).toBe(true);
+        expect(tokens(armed)).toEqual(expect.arrayContaining(['absolute', 'inset-0']));
+        expect(el.querySelector('[data-fixed-alerts]')!.contains(armed)).toBe(false);
+        button('Cancelar').click();
+        await stable();
+        expect(el.querySelector('[data-armed]')).toBeNull();
       });
 
       it('a barra de ações fica fora da área que rola e nunca é empurrada para fora da tela', async () => {
@@ -770,16 +945,18 @@ describe('TimingBoard (tela de pista)', () => {
         expect(tokens(footer)).toContain('shrink-0');
       });
 
-      it('tela baixa: cabeçalho compacto, faixa h-12 e folga no fim; no tablet alto (`tall:`) fica como antes', async () => {
+      it('tela larga e baixa: faixa de uma linha, cabeçalho compacto e folga no fim; celular h-24; `roomy:` como antes', async () => {
         const { el } = await setup();
-        const strip = el.querySelector('[data-notices]')!;
-        expect(tokens(strip)).toEqual(expect.arrayContaining(['h-12', 'tall:h-24', 'overflow-y-auto', 'shrink-0']));
+        const band = el.querySelector('[data-band]')!;
+        // celular de pé: h-24 (toast quebrado em linhas cabe com o Desfazer); larga e baixa: h-12; roomy: h-24
+        expect(tokens(band)).toEqual(expect.arrayContaining(['h-24', 'tall:h-12', 'roomy:h-24', 'shrink-0']));
         const main = el.querySelector('main')!;
         // folga no fim = altura de um botão de pista (64 px): a última fileira não fica rente à barra de ações
-        expect(tokens(main)).toEqual(expect.arrayContaining(['pt-4', 'pb-16', 'tall:p-6']));
+        expect(tokens(main)).toEqual(expect.arrayContaining(['pt-4', 'pb-16', 'roomy:p-6']));
         const header = el.querySelector('header')!;
-        expect(tokens(header)).toEqual(expect.arrayContaining(['py-2', 'tall:py-3', 'tall:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]']));
-        expect(tokens(el.querySelector('[role="timer"] p')!)).toEqual(expect.arrayContaining(['text-4xl', 'tall:text-6xl']));
+        expect(tokens(header)).toEqual(expect.arrayContaining(['py-2', 'roomy:py-3', 'roomy:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]']));
+        expect(tokens(el.querySelector('[role="timer"] p')!)).toEqual(expect.arrayContaining(['text-4xl', 'roomy:text-6xl']));
+        expect(tokens(el.querySelector('footer')!)).toEqual(expect.arrayContaining(['p-2', 'roomy:py-4']));
       });
     });
 

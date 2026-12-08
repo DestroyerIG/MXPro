@@ -5,8 +5,8 @@ import {
   DestroyRef,
   ElementRef,
   afterNextRender,
+  afterRenderEffect,
   computed,
-  effect,
   inject,
   isDevMode,
   signal,
@@ -27,6 +27,7 @@ import { PilotCard, type TapMode } from '../pilot-card/pilot-card';
 import { type TimingEvent, type TimingEventType, entryKeyOf } from '../timing.model';
 import { TimingOutbox } from '../timing-outbox.service';
 import { TimingSession } from '../timing-session.service';
+import { TapGuard } from './tap-guard';
 
 /** Motivo da recusa do servidor, em linguagem de pista (ficam visíveis, nunca são apagados). */
 const REJECT_REASON: Record<NonNullable<TimingEvent['rejectCode']>, string> = {
@@ -59,6 +60,10 @@ const SYNC_ERROR_FALLBACK = 'erro inesperado do servidor';
 
 /** Tempo do aviso de toque repetido (mesmo do "Desfazer" padrão). */
 const SUSPECT_HIGHLIGHT_MS = 5_000;
+/** Rolou a faixa à mão há menos que isto: aviso novo não rola a faixa sozinho (o indicador mostra que chegou). */
+const USER_SCROLL_HOLD_MS = 3_000;
+/** Eventos de rolagem até este tempo depois de uma rolagem feita pelo código não contam como do usuário. */
+const CODE_SCROLL_MS = 200;
 
 /**
  * Tela de cronometragem para tablet (docs/arquitetura.md §4.3, PDF página 6).
@@ -110,8 +115,17 @@ export class TimingBoard {
   private readonly noticesStrip = viewChild<ElementRef<HTMLElement>>('notices');
   /** Avisos que não cabem na faixa (altura fixa) e ficaram abaixo da parte visível. */
   protected readonly hiddenNotices = signal(0);
-  /** Toasts do app, desenhados dentro da faixa de avisos: o mais novo em cima. */
-  protected readonly stripToasts = computed(() => [...this.toasts.toasts()].reverse());
+  /**
+   * Toasts do app, desenhados dentro da faixa de avisos na ordem de chegada: o novo entra no fim, então
+   * nenhum aviso que já estava lá muda de lugar quando outro chega.
+   */
+  protected readonly stripToasts = this.toasts.toasts;
+  /** Trava dos botões da faixa logo depois de ela mudar (aviso entrou/saiu, rolagem automática). */
+  private readonly bandGuard = new TapGuard();
+  /** Passada aos cartões de toast da faixa ([canAct]); arrow function para manter o `this`. */
+  protected readonly bandSettled = (): boolean => this.bandGuard.settled();
+  private userScrolledAt = Number.NEGATIVE_INFINITY;
+  private codeScrolledAt = Number.NEGATIVE_INFINITY;
 
   protected readonly heatTitle = computed(() => {
     const h = this.session.heat();
@@ -191,7 +205,10 @@ export class TimingBoard {
       const strip = this.noticesStrip()?.nativeElement;
       if (!strip) return;
       if (typeof MutationObserver !== 'undefined') {
-        notices = new MutationObserver(() => this.measureNotices());
+        notices = new MutationObserver(() => {
+          this.bandGuard.changed(); // um aviso entrou ou saiu: os de baixo podem ter mudado de lugar
+          this.measureNotices();
+        });
         notices.observe(strip, { childList: true, subtree: true });
       }
       if (typeof ResizeObserver !== 'undefined') {
@@ -199,15 +216,16 @@ export class TimingBoard {
         resize.observe(strip);
       }
     });
-    // Toast novo entra no topo da faixa: se ela estava rolada para baixo, volta ao topo para ele aparecer.
-    // `untracked`: só a quantidade de toasts é dependência deste effect; o resto é leitura de DOM.
-    let shown = 0;
-    effect(() => {
-      const count = this.stripToasts().length;
-      untracked(() => {
-        if (count > shown) this.noticesStrip()?.nativeElement.scrollTo?.({ top: 0 });
-        shown = count;
-      });
+    // Toast novo entra no fim da faixa: rola só o necessário para ele aparecer inteiro, a não ser que o
+    // cronometrista tenha rolado a faixa há pouco (aí o "+N avisos abaixo" mostra que chegou).
+    // Conceito: afterRenderEffect é um effect que roda DEPOIS de o Angular atualizar o DOM (o toast novo já
+    // está na faixa e dá para medir). Depende só do id do toast mais novo: dispara mesmo com a lista cheia.
+    let newestShown: number | undefined;
+    afterRenderEffect(() => {
+      const newest = this.stripToasts().at(-1)?.id;
+      if (newest === undefined || newest === newestShown) return;
+      newestShown = newest;
+      untracked(() => this.revealNewestToast(newest));
     });
     // Ao sair da tela: a simulação é global (ConnectivityService é root) e os toasts voltam para o outlet global.
     inject(DestroyRef).onDestroy(() => {
@@ -249,7 +267,7 @@ export class TimingBoard {
   }
 
   /**
-   * Conta os avisos cujo fim fica abaixo da parte visível da faixa (o indicador não conta). Os toasts ficam
+   * Conta os avisos cujo fim fica abaixo da parte visível da faixa. Os toasts ficam
    * num contêiner próprio ([data-toasts]): cada toast conta como um aviso.
    */
   protected measureNotices(): void {
@@ -258,13 +276,38 @@ export class TimingBoard {
     const visibleBottom = strip.scrollTop + strip.clientHeight;
     const items = Array.from(strip.children).flatMap((c) => (c.hasAttribute('data-toasts') ? Array.from(c.children) : [c]));
     const hidden = items.filter(
-      (c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute('data-notices-more') && c.offsetTop + c.offsetHeight > visibleBottom + 1,
+      (c): c is HTMLElement => c instanceof HTMLElement && c.offsetTop + c.offsetHeight > visibleBottom + 1,
     ).length;
     this.hiddenNotices.set(hidden);
   }
 
+  /** Rolagem da faixa: recalcula o indicador e, se não foi o código que rolou, lembra que foi o cronometrista. */
+  protected onNoticesScroll(): void {
+    const now = Date.now();
+    if (now - this.codeScrolledAt > CODE_SCROLL_MS) this.userScrolledAt = now;
+    this.measureNotices();
+  }
+
+  /** Rola a faixa para o toast mais novo aparecer inteiro (só se precisar, e nunca contra a rolagem do usuário). */
+  private revealNewestToast(id: number): void {
+    const strip = this.noticesStrip()?.nativeElement;
+    const item = strip?.querySelector<HTMLElement>(`[data-toast="${id}"]`);
+    if (!strip || !item || Date.now() - this.userScrolledAt < USER_SCROLL_HOLD_MS) return;
+    const bottom = item.offsetTop + item.offsetHeight;
+    const visibleBottom = strip.scrollTop + strip.clientHeight;
+    if (item.offsetTop >= strip.scrollTop && bottom <= visibleBottom) return; // já aparece inteiro
+    // Aviso mais alto que a faixa (celular de pé, texto quebrado): mostra o começo dele.
+    const top = item.offsetHeight > strip.clientHeight ? item.offsetTop : Math.max(0, bottom - strip.clientHeight);
+    this.codeScrolledAt = Date.now();
+    this.bandGuard.changed(); // a faixa vai mexer: trava os botões dela por um instante
+    strip.scrollTo?.({ top });
+  }
+
+  /** Toque no "+N avisos abaixo": rola até o fim (escolha do cronometrista; a rolagem conta como dele). */
   protected showHiddenNotices(): void {
     const strip = this.noticesStrip()?.nativeElement;
+    this.userScrolledAt = Date.now();
+    this.bandGuard.changed(); // os avisos vão passar embaixo do dedo durante a rolagem
     strip?.scrollTo?.({ top: strip.scrollHeight, behavior: 'smooth' });
   }
 
@@ -328,6 +371,7 @@ export class TimingBoard {
   }
 
   protected undoDuplicate(eventId: string): void {
+    if (!this.bandGuard.settled()) return; // o aviso acabou de chegar/mudar de lugar embaixo do dedo
     void this.session.undo(eventId);
   }
 

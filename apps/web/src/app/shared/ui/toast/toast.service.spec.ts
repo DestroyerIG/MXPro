@@ -49,4 +49,12 @@ describe('ToastService', () => {
     releaseB();
     expect(service.hostedLocally()).toBe(false);
   });
+
+  it('quando o último anfitrião sai, fecha os toasts que ele mostrou (os de antes continuam)', () => {
+    service.show('de antes');
+    const release = service.hostLocally();
+    service.show('da pista', { action: { label: 'Desfazer', run: vi.fn() } });
+    release();
+    expect(service.toasts().map((t) => t.message)).toEqual(['de antes']);
+  });
 });
