@@ -97,7 +97,13 @@ export default [
         loadComponent: () => import('./settings/brand-settings').then((m) => m.BrandSettings),
         title: 'Configurações | MXPro',
       },
-      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados', 'campeonato', 'configuracoes'].includes(item.path)).map((item) => ({
+      {
+        path: 'equipe',
+        canMatch: [requireRoles('ORGANIZER')],
+        loadComponent: () => import('./team/team-page').then((m) => m.TeamPage),
+        title: 'Equipe | MXPro',
+      },
+      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados', 'campeonato', 'equipe', 'configuracoes'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,
         title: `${item.label} | MXPro`,

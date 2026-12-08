@@ -17,6 +17,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/login-page/login-page').then((m) => m.LoginPage),
     title: 'Entrar | MXPro',
   },
+  // Link de uso único para a equipe criar a própria senha (pública: quem recebe o link ainda não tem login).
+  {
+    path: 'acesso/:token',
+    loadComponent: () => import('./features/access/access-page/access-page').then((m) => m.AccessPage),
+    title: 'Criar senha | MXPro',
+  },
   {
     path: 'painel',
     canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
