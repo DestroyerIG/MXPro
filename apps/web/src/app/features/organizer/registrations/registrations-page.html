@@ -150,7 +150,9 @@
     </div>
   } @else {
     <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">
-      @if (totals().registered === 0 && quick() === 'all' && !search() && !categoryId()) {
+      @if (totals().registered === 0 && quick() === 'all' && !search() && !categoryId() && totals().expired > 0) {
+        Nenhuma inscrição ativa. Veja a aba Vencidas.
+      } @else if (totals().registered === 0 && quick() === 'all' && !search() && !categoryId()) {
         Nenhuma inscrição neste evento ainda. Os pilotos se inscrevem pelo link público do evento.
       } @else {
         Nenhum inscrito com estes filtros.
@@ -200,5 +202,5 @@
 
 @if (selectedId(); as eventId) {
   <app-manual-registration-dialog [eventId]="eventId" (created)="onManualCreated()" />
-  <app-confirm-payment-dialog [eventId]="eventId" (confirmed)="onPaymentConfirmed()" />
+  <app-confirm-payment-dialog [eventId]="eventId" (confirmed)="onPaymentConfirmed()" (conflicted)="list.reload()" />
 }

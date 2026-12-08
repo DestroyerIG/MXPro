@@ -93,11 +93,12 @@ export class FinancePage {
   protected readonly receivingForm = form(this.model);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
-  /** Erros por campo devolvidos pela API (os nomes são os mesmos do formulário). */
-  protected readonly serverErrors = signal<Record<string, string>>({});
+  /** Erros por campo devolvidos pela API, com o valor recusado: o erro some quando o usuário edita o campo. */
+  protected readonly serverErrors = signal<Record<string, { message: string; value: string }>>({});
 
   protected fieldError(name: keyof ReceivingFormModel): string | null {
-    return this.serverErrors()[name] ?? null;
+    const e = this.serverErrors()[name];
+    return e && e.value === this.model()[name] ? e.message : null;
   }
 
   /**
@@ -123,7 +124,11 @@ export class FinancePage {
         this.toasts.show('Forma de recebimento salva.', { tone: 'ok' });
       } catch (err) {
         const problem = toApiProblem(err);
-        this.serverErrors.set(problem.fields);
+        const rejected: Record<string, { message: string; value: string }> = {};
+        for (const [field, message] of Object.entries(problem.fields)) {
+          if (field in m) rejected[field] = { message, value: m[field as keyof ReceivingFormModel] };
+        }
+        this.serverErrors.set(rejected);
         this.saveError.set(problem.message);
       } finally {
         this.saving.set(false);

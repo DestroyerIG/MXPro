@@ -18,7 +18,7 @@ import { RegistrationsApi, publicEventLogoSrc, registrationUrl } from '../regist
  * (a tela não mostra o botão).
  */
 function whatsappLink(manual: ManualPixDto, eventName: string): string | null {
-  const digits = (manual.whatsapp ?? '').replace(/D/g, '');
+  const digits = (manual.whatsapp ?? '').replace(/[^0-9]/g, '');
   if (!digits) return null;
   return `https://wa.me/${digits}?text=${encodeURIComponent(`Comprovante da inscrição ${manual.code} – ${eventName}`)}`;
 }
@@ -77,7 +77,8 @@ export class PaymentPage {
   /** "27:12" até o Pix vencer (some quando vence; a próxima consulta traz a situação nova). */
   protected readonly remaining = computed(() => {
     const pix = this.current()?.pix;
-    if (!pix) return null;
+    // Pix manual: a reserva dura 48 h e o relógio MM:SS não serve; a tela mostra só a data limite.
+    if (!pix || pix.manual) return null;
     const ms = new Date(pix.expiresAt).getTime() - this.now();
     return ms > 0 ? formatCountdown(ms) : null;
   });
@@ -91,7 +92,9 @@ export class PaymentPage {
     const timer = setInterval(() => {
       this.now.set(Date.now());
       ticks += 1;
-      const waiting = this.current()?.status === 'PENDING_PAYMENT';
+      // Também em EXPIRED: o QR do Pix manual é estático e pode ser pago e confirmado depois do prazo.
+      const status = this.current()?.status;
+      const waiting = status === 'PENDING_PAYMENT' || status === 'EXPIRED';
       if (waiting && ticks % (PAYMENT_POLL_MS / 1000) === 0 && !this.registration.isLoading()) this.registration.reload();
     }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));

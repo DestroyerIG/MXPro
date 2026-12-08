@@ -175,6 +175,8 @@ export class RegistrationsPage {
   protected onPaymentConfirmed(): void {
     this.toasts.show('Pagamento confirmado', { tone: 'ok' });
     this.error.set(null);
+    // O diálogo fechou: leva o foco para a busca (o botão da linha some quando a lista recarrega).
+    document.getElementById('registrations-search')?.focus();
     // Recarrega: a vaga, os totais e o filtro "Vencidas" mudam junto com a linha.
     this.list.reload();
   }

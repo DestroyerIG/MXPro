@@ -27,11 +27,11 @@
         <legend class="mb-1 text-xs font-bold text-ink-2">Como os pilotos pagam a inscrição</legend>
         <label class="flex items-start gap-3 text-sm">
           <input type="radio" value="MERCADO_PAGO" class="mt-0.5 size-5 shrink-0 accent-brand" [formField]="receivingForm.paymentMode" />
-          <span><strong>Mercado Pago</strong> - o Pix é gerado e confirmado sozinho pela conta conectada abaixo.</span>
+          <span><strong>Mercado Pago (confirma sozinho)</strong><span class="block text-ink-2">O Pix é gerado e confirmado pela conta conectada abaixo.</span></span>
         </label>
         <label class="flex items-start gap-3 text-sm">
           <input type="radio" value="MANUAL_PIX" class="mt-0.5 size-5 shrink-0 accent-brand" [formField]="receivingForm.paymentMode" />
-          <span><strong>Pix manual</strong> - o piloto paga na chave Pix da organização, envia o comprovante e a equipe confirma a inscrição.</span>
+          <span><strong>Pix manual (a secretaria confirma)</strong><span class="block text-ink-2">O piloto paga na chave Pix da organização, envia o comprovante e a equipe confirma a inscrição.</span></span>
         </label>
       </fieldset>
       <div class="grid gap-4 sm:grid-cols-2">

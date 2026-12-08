@@ -161,6 +161,8 @@ describe('FinancePage (conta do Mercado Pago)', () => {
       await setup(CONNECTED, {
         settings: { paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: '5583999990000' },
       });
+      expect(el.textContent).toContain('Mercado Pago (confirma sozinho)');
+      expect(el.textContent).toContain('Pix manual (a secretaria confirma)');
       expect(radio('MANUAL_PIX').checked).toBe(true);
       expect(radio('MERCADO_PAGO').checked).toBe(false);
       expect(field('Chave Pix').value).toBe('pix@clube.com.br');
@@ -215,6 +217,12 @@ describe('FinancePage (conta do Mercado Pago)', () => {
       expect(keyError.textContent).toContain('Informe a chave Pix.');
       expect(field('Cidade').closest('ui-form-field')!.textContent).toContain('Informe a cidade.');
       expect(field('Nome do recebedor').closest('ui-form-field')!.textContent).not.toContain('Informe');
+
+      // Editar o campo faz o erro da API daquele campo sumir (o da cidade continua).
+      type(field('Chave Pix'), 'pix@clube.com.br');
+      await fixture.whenStable();
+      expect(field('Chave Pix').closest('ui-form-field')!.textContent).not.toContain('Informe a chave Pix.');
+      expect(field('Cidade').closest('ui-form-field')!.textContent).toContain('Informe a cidade.');
     });
   });
 });

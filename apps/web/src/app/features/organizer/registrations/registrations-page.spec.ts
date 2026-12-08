@@ -300,10 +300,19 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
         { status: 409, statusText: 'Conflict' },
       );
       await settle();
+      // 409: recarrega a lista para mostrar a situação real da inscrição.
+      TestBed.tick();
+      http.expectOne(URL).flush({ registrations: ROWS });
+      await settle();
       await fixture.whenStable();
       expect(dialog().open).toBe(true);
       expect(dialog().querySelector('[role=alert]')?.textContent).toContain('Não há mais vaga ou o número foi ocupado');
       expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
+    });
+
+    it('só vencidas sem pagamento: "Todos" manda ver a aba Vencidas', async () => {
+      await setup({ rows: [ROWS[4]!] });
+      expect(el.textContent).toContain('Nenhuma inscrição ativa. Veja a aba Vencidas.');
     });
   });
 });

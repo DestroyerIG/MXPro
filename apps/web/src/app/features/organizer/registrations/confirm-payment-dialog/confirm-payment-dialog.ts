@@ -1,4 +1,4 @@
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, type ElementRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormField as SignalFormField, form, submit, validate } from '@angular/forms/signals';
 import { type EventCategoryDto, type StaffRegistrationDto } from '@mxpro/shared';
@@ -35,20 +35,20 @@ const fail = (message: string) => ({ kind: 'reason', message });
       class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
       (close)="onClosed()"
     >
-      @if (row(); as r) {
-        <form novalidate class="grid gap-4 p-5" (submit)="onSubmit($event)">
+      <!-- O conteúdo existe antes do showModal(): assim o título nomeia o diálogo e o foco cai no motivo. -->
+      <form novalidate class="grid gap-4 p-5" (submit)="onSubmit($event)">
           <h2 id="confirm-payment-title" class="text-lg font-bold">Confirmar pagamento</h2>
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt class="text-ink-2">Piloto</dt>
-            <dd class="font-bold">{{ r.pilot.name }} (nº {{ r.raceNumber }})</dd>
+            <dd class="font-bold">{{ row()?.pilot.name }} (nº {{ row()?.raceNumber }})</dd>
             <dt class="text-ink-2">Categoria</dt>
-            <dd>{{ r.category.name }}</dd>
+            <dd>{{ row()?.category.name }}</dd>
             <dt class="text-ink-2">Valor</dt>
             <dd class="font-bold">{{ amount() ?? '…' }}</dd>
           </dl>
           <p class="rounded-md border-2 border-warn px-3 py-2 text-sm font-bold">Confira o comprovante antes de confirmar.</p>
           <ui-form-field label="Motivo" required hint="Fica registrado com seu nome e a data." [error]="reasonError()">
-            <textarea uiControl rows="3" [formField]="reasonForm.reason"></textarea>
+            <textarea uiControl autofocus rows="3" [formField]="reasonForm.reason"></textarea>
           </ui-form-field>
           @if (error(); as message) {
             <p role="alert" class="text-sm font-bold text-danger-text">{{ message }}</p>
@@ -57,8 +57,7 @@ const fail = (message: string) => ({ kind: 'reason', message });
             <button uiButton type="button" variant="secondary" (click)="close()">Voltar</button>
             <button uiButton type="submit" [disabled]="busy()">Confirmar pagamento</button>
           </div>
-        </form>
-      }
+      </form>
     </dialog>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -69,6 +68,10 @@ export class ConfirmPaymentDialog {
   readonly eventId = input.required<string>();
   /** Emite a inscrição já confirmada; o pai mostra o aviso e recarrega a lista. */
   readonly confirmed = output<StaffRegistrationDto>();
+  /** A API recusou com 409 (ex.: outra pessoa já confirmou): o pai recarrega para mostrar a situação real. */
+  readonly conflicted = output<void>();
+  /** Identifica a abertura atual: resposta de uma abertura anterior não mexe no diálogo novo. */
+  private openCount = 0;
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   protected readonly row = signal<StaffRegistrationDto | null>(null);
@@ -98,6 +101,8 @@ export class ConfirmPaymentDialog {
   }
 
   open(row: StaffRegistrationDto): void {
+    this.openCount += 1;
+    this.busy.set(false);
     this.row.set(row);
     this.model.set({ reason: DEFAULT_PAYMENT_REASON });
     this.reasonForm().reset();
@@ -120,13 +125,16 @@ export class ConfirmPaymentDialog {
     if (!row) return;
     void submit(this.reasonForm, async () => {
       const reason = this.model().reason;
+      const opening = this.openCount;
       this.busy.set(true);
       this.error.set(null);
       try {
         const updated = await this.api.confirmPayment(this.eventId(), row.id, { reason: reason.trim() });
+        if (opening === this.openCount) this.close(); // fecha antes: o foco volta ao pai, que o move para a busca
         this.confirmed.emit(updated);
-        this.close();
       } catch (err) {
+        if (err instanceof HttpErrorResponse && err.status === 409) this.conflicted.emit();
+        if (opening !== this.openCount) return undefined;
         const problem = toApiProblem(err);
         const fieldMessage = problem.fields['reason'];
         if (fieldMessage) this.serverReason.set({ reason: this.model().reason, message: fieldMessage });

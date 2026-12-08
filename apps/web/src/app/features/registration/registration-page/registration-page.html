@@ -112,7 +112,7 @@
         <button uiButton type="submit" size="lg" class="w-full" [disabled]="busy()">
           {{ busy() ? 'Enviando…' : 'Continuar para pagamento' }}
         </button>
-        <p class="text-center text-xs text-ink-2">A vaga e o número ficam reservados por 30 minutos para você pagar o Pix.</p>
+        <p class="text-center text-xs text-ink-2">A vaga e o número ficam reservados enquanto você paga.</p>
       </form>
     }
   } @else if (event.error()) {

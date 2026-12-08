@@ -172,6 +172,29 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
       expect(decodeURIComponent(link.getAttribute('href')!)).not.toMatch(/Equipe Exemplo|Honda|27$/);
     });
 
+    it('manual: sem contagem MM:SS (a reserva é de 48 h), só a data limite', async () => {
+      await setup(registration({ pix: manualPix('5583999990000') }));
+      expect(el.textContent).toMatch(/Reserva válida até [0-9]{2}:[0-9]{2}/);
+      expect(el.textContent).not.toContain('faltam');
+    });
+
+    it('número com símbolos e espaços (+55 83 …): o link usa só os dígitos', async () => {
+      await setup(registration({ pix: manualPix('+55 83 99999-0000') }));
+      const link = [...el.querySelectorAll('a')].find((a) => a.textContent?.includes('WhatsApp'))!;
+      expect(link.getAttribute('href')!.startsWith('https://wa.me/5583999990000?text=')).toBe(true);
+    });
+
+    it('vencida: continua consultando e muda para "Inscrição confirmada!" quando a secretaria confirma tarde', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const fixture = await setup(registration({ status: 'EXPIRED', pix: null, holdExpiresAt: null }));
+      vi.advanceTimersByTime(PAYMENT_POLL_MS);
+      TestBed.tick();
+      http.expectOne(registrationUrl(ID)).flush(registration({ status: 'CONFIRMED', pix: null, holdExpiresAt: null, paymentReceived: true }));
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('[role="status"]')?.textContent).toContain('Inscrição confirmada!');
+    });
+
     it('sem WhatsApp configurado: sem botão', async () => {
       await setup(registration({ pix: manualPix(null) }));
       expect(el.textContent).toContain(MANUAL_CODE);
