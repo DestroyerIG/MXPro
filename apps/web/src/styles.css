@@ -2,11 +2,16 @@
 @import './styles/tokens.css';
 
 /*
- * `tall:` = tela larga E alta (tablet de pé ou deitado). Abaixo disso (celular, ou qualquer tela baixa
- * deitada) a tela de pista não tem altura para cabeçalho e avisos fixos: eles rolam junto com os cartões.
- * Variante própria porque os breakpoints do Tailwind (sm/md/lg) só olham a largura.
+ * Variantes da tela de pista. Próprias porque os breakpoints do Tailwind (sm/md/lg) só olham a largura.
+ * `tall:` = tela larga com altura mínima (notebook 1366×577, tablet deitado ou de pé): cabeçalho e faixa de
+ *   avisos ficam fixos em cima e só os cartões rolam. Abaixo disso (celular, ou tela larga muito baixa)
+ *   não há altura para isso: cabeçalho e avisos rolam junto com os cartões.
+ * `roomy:` = `tall:` com altura de sobra (tablet de pé, 1280×800+): tamanhos grandes. Entre os dois, a tela
+ *   larga e baixa usa tamanhos compactos (cabeçalho de altura fixa, faixa de uma linha).
+ * A ordem importa: `roomy:` vem depois de `tall:` no CSS e ganha dele quando os dois valem.
  */
-@custom-variant tall (@media (width >= 48rem) and (height >= 40rem));
+@custom-variant tall (@media (width >= 48rem) and (height >= 32rem));
+@custom-variant roomy (@media (width >= 48rem) and (height >= 50rem));
 
 /*
  * Liga os tokens ao Tailwind: `bg-brand`, `text-ink`, `border-line` etc. passam a existir.

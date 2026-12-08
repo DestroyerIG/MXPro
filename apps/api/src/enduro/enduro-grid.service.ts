@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@mxpro/db';
 import { buildGrid, enduroStartTimes, orderByRaceNumber } from '@mxpro/rules-engine';
 import {
+  appendEnduroGridSchema,
   type EnduroGridMethod,
   type EnduroStartGridDto,
   type EnduroStartMissingDto,
@@ -26,7 +27,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 type EventRow = Awaited<ReturnType<typeof existingEvent>>;
 
 const LOCKED_CONTROLS = 'Já há passagens de CH lançadas neste dia; o grid não pode mais ser gerado de novo.';
-const LOCKED_OFFICIAL = 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.';
+const LOCKED_OFFICIAL = 'Este dia já foi oficializado; o grid não pode mais ser alterado.';
 const LOCKED_EVENT = 'Evento encerrado ou cancelado não pode ser alterado.';
 
 const confirmedSelect = {
@@ -73,17 +74,34 @@ async function hasCurrentControlPassage(db: Db, eventCategoryId: string, day: st
   return [...current.values()].some((v) => v !== null);
 }
 
-/** Motivo de não poder gerar agora (null = pode). */
-async function lockedReason(db: Db, event: EventRow, eventCategoryId: string, day: string): Promise<{ code: string; message: string } | null> {
-  if (event.status === 'CANCELED' || event.status === 'FINISHED') return { code: 'EVENT_LOCKED', message: LOCKED_EVENT };
-  if (await hasCurrentControlPassage(db, eventCategoryId, day)) return { code: 'ENDURO_GRID_LOCKED', message: LOCKED_CONTROLS };
-  if (await isCategoryDayOfficial(db as PrismaClient, eventCategoryId, day)) return { code: 'ENDURO_GRID_LOCKED', message: LOCKED_OFFICIAL };
-  return null;
+type Lock = { code: string; message: string };
+
+/**
+ * Motivos de não poder mexer no grid agora (null = pode). Gerar de novo trava também com passagem de CH;
+ * incluir no fim do grid (piloto atrasado) não, porque não muda a largada de quem já está nele.
+ */
+async function gridLocks(db: Db, event: EventRow, eventCategoryId: string, day: string): Promise<{ generate: Lock | null; append: Lock | null }> {
+  if (event.status === 'CANCELED' || event.status === 'FINISHED') {
+    const lock = { code: 'EVENT_LOCKED', message: LOCKED_EVENT };
+    return { generate: lock, append: lock };
+  }
+  const [controls, official] = await Promise.all([
+    hasCurrentControlPassage(db, eventCategoryId, day),
+    isCategoryDayOfficial(db as PrismaClient, eventCategoryId, day),
+  ]);
+  const officialLock = official ? { code: 'ENDURO_GRID_LOCKED', message: LOCKED_OFFICIAL } : null;
+  return { generate: controls ? { code: 'ENDURO_GRID_LOCKED', message: LOCKED_CONTROLS } : officialLock, append: officialLock };
 }
+
+/** Horário (ms) de quem entra depois da posição `lastPosition`, na mesma sequência do grid. */
+const startAfter = (list: { firstStartAt: Date; intervalSeconds: number; ridersPerSlot: number }, lastPosition: number): number =>
+  enduroStartTimes(list.firstStartAt.getTime(), list.intervalSeconds, list.ridersPerSlot, lastPosition + 1)[lastPosition]!;
+
+const lastPosition = (positions: readonly { position: number }[]): number => positions.reduce((max, p) => Math.max(max, p.position), 0);
 
 async function toDto(db: Db, eventId: string, eventCategoryId: string, day: string): Promise<EnduroStartGridDto> {
   const { event, ec, days } = await gridContext(db, eventId, eventCategoryId, day);
-  const [list, confirmed, locked] = await Promise.all([
+  const [list, confirmed, locks] = await Promise.all([
     db.enduroStartList.findUnique({
       where: { eventCategoryId_day: { eventCategoryId, day: new Date(`${day}T00:00:00Z`) } },
       include: {
@@ -92,7 +110,7 @@ async function toDto(db: Db, eventId: string, eventCategoryId: string, day: stri
       },
     }),
     db.registration.findMany({ where: { eventCategoryId, status: 'CONFIRMED' }, select: confirmedSelect }),
-    lockedReason(db, event, eventCategoryId, day),
+    gridLocks(db, event, eventCategoryId, day),
   ]);
   const inGrid = new Set(list?.positions.map((p) => p.registrationId));
   return {
@@ -121,8 +139,10 @@ async function toDto(db: Db, eventId: string, eventCategoryId: string, day: stri
     missing: confirmed.filter((r) => !inGrid.has(r.id)).map(missingOf).sort(byName((r) => r.raceNumber)),
     stale: list !== null && !gridIsCurrent([...inGrid], confirmed.map((r) => r.id)),
     confirmedCount: confirmed.length,
-    canGenerate: locked === null,
-    lockedReason: locked?.message ?? null,
+    canGenerate: locks.generate === null,
+    lockedReason: locks.generate?.message ?? null,
+    canAppend: list !== null && locks.append === null,
+    nextStartAt: list ? new Date(startAfter(list, lastPosition(list.positions))).toISOString() : null,
   };
 }
 
@@ -154,7 +174,7 @@ export async function generateEnduroStartGrid(
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`enduro:${eventCategoryId}:${day}`}))`;
     const { event } = await gridContext(tx, eventId, eventCategoryId, day);
-    const locked = await lockedReason(tx, event, eventCategoryId, day);
+    const locked = (await gridLocks(tx, event, eventCategoryId, day)).generate;
     if (locked) throw new AppError(409, locked.code, locked.message);
 
     const confirmed = await tx.registration.findMany({ where: { eventCategoryId, status: 'CONFIRMED' }, select: confirmedSelect });
@@ -219,6 +239,56 @@ export async function generateEnduroStartGrid(
           ridersPerSlot: params.ridersPerSlot,
           registrationIds: order,
         },
+        userId: user.id,
+        createdAt: now,
+      },
+    });
+  });
+  return toDto(db, eventId, eventCategoryId, day);
+}
+
+/**
+ * Inclui um piloto confirmado (que ficou fora do grid) na última posição: o costume do enduro é quem chega
+ * atrasado largar por último. O horário continua a sequência do grid (mesmo intervalo e pilotos por horário).
+ * Vale com passagem de CH lançada; não vale com o dia oficializado nem com o evento encerrado/cancelado.
+ * Roda sob o mesmo advisory lock de gerar e digitar tempos: dois "incluir" ao mesmo tempo ganham posições distintas.
+ */
+export async function appendToEnduroStartGrid(
+  db: PrismaClient,
+  eventId: string,
+  eventCategoryId: string,
+  day: string,
+  body: unknown,
+  user: SessionUser,
+  now: Date,
+): Promise<EnduroStartGridDto> {
+  const { registrationId } = appendEnduroGridSchema.parse(body);
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`enduro:${eventCategoryId}:${day}`}))`;
+    const { event } = await gridContext(tx, eventId, eventCategoryId, day);
+    const locked = (await gridLocks(tx, event, eventCategoryId, day)).append;
+    if (locked) throw new AppError(409, locked.code, locked.message);
+
+    // Lido dentro da transação e depois do lock: a maior posição é a de agora, não a de antes de esperar.
+    const list = await tx.enduroStartList.findUnique({
+      where: { eventCategoryId_day: { eventCategoryId, day: new Date(`${day}T00:00:00Z`) } },
+      include: { positions: { select: { registrationId: true, position: true } } },
+    });
+    if (!list) throw new AppError(409, 'ENDURO_GRID_NOT_GENERATED', 'Gere o grid antes de incluir pilotos.');
+    if (list.positions.some((p) => p.registrationId === registrationId)) throw new AppError(409, 'ALREADY_IN_GRID', 'Este piloto já está no grid.');
+    const registration = await tx.registration.findFirst({ where: { id: registrationId, eventCategoryId, status: 'CONFIRMED' }, select: { id: true } });
+    if (!registration) throw new AppError(409, 'REGISTRATION_NOT_CONFIRMED', 'Só piloto com inscrição confirmada entra no grid.');
+
+    const last = lastPosition(list.positions);
+    const position = last + 1;
+    const startAt = new Date(startAfter(list, last));
+    await tx.enduroStartPosition.create({ data: { listId: list.id, registrationId, position, startAt } });
+    await tx.auditLog.create({
+      data: {
+        entityType: 'enduro_start_list',
+        entityId: list.id,
+        action: 'enduro_grid.append',
+        after: { eventCategoryId, day, registrationId, position, startAt: startAt.toISOString() },
         userId: user.id,
         createdAt: now,
       },
