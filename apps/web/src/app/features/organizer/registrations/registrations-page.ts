@@ -23,6 +23,7 @@ import {
   paymentBadge,
   totals,
 } from './registrations-filter';
+import { ConfirmPaymentDialog } from './confirm-payment-dialog/confirm-payment-dialog';
 import { ManualRegistrationDialog } from './manual-registration-dialog/manual-registration-dialog';
 import { StaffRegistrationsApi, eventRegistrationsUrl } from './staff-registrations-api';
 
@@ -40,7 +41,7 @@ const fail = (message: string) => ({ kind: 'race-number', message });
  */
 @Component({
   selector: 'app-registrations-page',
-  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table, ManualRegistrationDialog],
+  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table, ManualRegistrationDialog, ConfirmPaymentDialog],
   templateUrl: './registrations-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -82,8 +83,19 @@ export class RegistrationsPage {
     return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
   });
   protected readonly totals = computed(() => totals(this.all()));
-  /** "Pago sem vaga" só aparece como atalho quando existe algum caso. */
-  protected readonly quickFilters = computed(() => QUICK_FILTERS.filter((q) => q.id !== 'paid-no-slot' || this.totals().paidNoSlot > 0));
+  /** "Pago sem vaga" e "Vencidas" só aparecem como atalho quando existe algum caso (ou se estiverem escolhidos). */
+  protected readonly quickFilters = computed(() =>
+    QUICK_FILTERS.filter((q) => {
+      if (q.id === this.quick()) return true;
+      if (q.id === 'paid-no-slot') return this.totals().paidNoSlot > 0;
+      if (q.id === 'expired') return this.totals().expired > 0;
+      return true;
+    }),
+  );
+  /** Número ao lado do rótulo dos atalhos de exceção. */
+  protected quickCount(id: QuickFilter): number | null {
+    return id === 'paid-no-slot' ? this.totals().paidNoSlot : id === 'expired' ? this.totals().expired : null;
+  }
 
   protected readonly rows = computed(() =>
     filterRegistrations(this.all(), { categoryId: this.categoryId(), quick: this.quick(), search: this.search() }).map((r) => ({
@@ -145,6 +157,27 @@ export class RegistrationsPage {
 
   protected onManualCreated(): void {
     this.toasts.show('Inscrição confirmada.', { tone: 'ok' });
+    this.list.reload();
+  }
+
+  // ─── Baixa manual de pagamento (diálogo próprio) ───
+  private readonly paymentDialog = viewChild.required(ConfirmPaymentDialog);
+
+  /** Só quem ainda não pagou pelo sistema: aguardando pagamento ou vencida (inclui "pago sem vaga"). */
+  protected canConfirmPayment(row: StaffRegistrationDto): boolean {
+    return row.status === 'PENDING_PAYMENT' || row.status === 'EXPIRED';
+  }
+
+  protected openPaymentDialog(row: StaffRegistrationDto): void {
+    this.paymentDialog().open(row);
+  }
+
+  protected onPaymentConfirmed(): void {
+    this.toasts.show('Pagamento confirmado', { tone: 'ok' });
+    this.error.set(null);
+    // O diálogo fechou: leva o foco para a busca (o botão da linha some quando a lista recarrega).
+    document.getElementById('registrations-search')?.focus();
+    // Recarrega: a vaga, os totais e o filtro "Vencidas" mudam junto com a linha.
     this.list.reload();
   }
 

@@ -17,3 +17,5 @@ export * from './championship.js';
 export * from './time-input.js';
 export * from './enduro.js';
 export * from './enduro-grid.js';
+export * from './pix-brcode.js';
+export * from './payment-settings.js';

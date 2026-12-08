@@ -7,6 +7,7 @@ import {
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { editableEvent, existingEvent, fieldError } from '../events/event-guard.ts';
+import { MANUAL_PIX_PROVIDER } from '../payments/pix.service.ts';
 import { activeWhere, expireStaleHolds, lockCategory, mapUniqueError, numberTaken } from './registrations.service.ts';
 
 /**
@@ -47,7 +48,9 @@ const byRaceNumber = (a: StaffRegistrationDto, b: StaffRegistrationDto) =>
 
 /**
  * Inscritos do evento. Reservas vencidas SEM pagamento ficam de fora (são só tentativas que não
- * pagaram); "pago sem vaga" (vencida COM pagamento) aparece, para a secretaria resolver.
+ * pagaram); "pago sem vaga" (vencida COM pagamento) aparece, para a secretaria resolver. Vencidas
+ * com cobrança de Pix manual também aparecem: o QR é estático e continua pagável depois das 48 h,
+ * então a secretaria precisa achar a inscrição para dar baixa no comprovante que chegar atrasado.
  */
 export async function listEventRegistrations(db: PrismaClient, eventId: string, now: Date): Promise<StaffRegistrationDto[]> {
   await existingEvent(db, eventId);
@@ -55,7 +58,10 @@ export async function listEventRegistrations(db: PrismaClient, eventId: string, 
   const rows = await db.registration.findMany({
     where: {
       eventId,
-      OR: [{ status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'CANCELED'] } }, { status: 'EXPIRED', payments: { some: { status: 'PAID' } } }],
+      OR: [
+        { status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'CANCELED'] } },
+        { status: 'EXPIRED', payments: { some: { OR: [{ status: 'PAID' }, { provider: MANUAL_PIX_PROVIDER }] } } },
+      ],
     },
     include: staffInclude,
   });

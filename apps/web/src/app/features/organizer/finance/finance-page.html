@@ -1,7 +1,7 @@
 <header>
   <h1 class="text-2xl font-bold">Financeiro</h1>
   <p class="mt-1 max-w-2xl text-sm text-ink-2">
-    Conta que recebe os Pix das inscrições. Conciliação, estornos e baixas manuais chegam nas próximas etapas.
+    Como as inscrições são pagas e a conta que recebe os Pix. A baixa manual de pagamento fica na lista de inscritos; conciliação e estornos chegam nas próximas etapas.
   </p>
 </header>
 
@@ -17,6 +17,53 @@
     {{ r.text }}
   </p>
 }
+
+<ui-card class="mt-4 max-w-3xl" heading="Forma de recebimento">
+  @if (!isOrganizer()) {
+    <p class="text-sm text-ink-2">Só o organizador vê e altera a forma de recebimento das inscrições.</p>
+  } @else if (settings.hasValue()) {
+    <form novalidate class="grid gap-4" (submit)="save($event)">
+      <fieldset class="grid gap-2">
+        <legend class="mb-1 text-xs font-bold text-ink-2">Como os pilotos pagam a inscrição</legend>
+        <label class="flex items-start gap-3 text-sm">
+          <input type="radio" value="MERCADO_PAGO" class="mt-0.5 size-5 shrink-0 accent-brand" [formField]="receivingForm.paymentMode" />
+          <span><strong>Mercado Pago (confirma sozinho)</strong><span class="block text-ink-2">O Pix é gerado e confirmado pela conta conectada abaixo.</span></span>
+        </label>
+        <label class="flex items-start gap-3 text-sm">
+          <input type="radio" value="MANUAL_PIX" class="mt-0.5 size-5 shrink-0 accent-brand" [formField]="receivingForm.paymentMode" />
+          <span><strong>Pix manual (a secretaria confirma)</strong><span class="block text-ink-2">O piloto paga na chave Pix da organização, envia o comprovante e a equipe confirma a inscrição.</span></span>
+        </label>
+      </fieldset>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <ui-form-field label="Chave Pix" hint="E-mail, celular com +55, CPF/CNPJ só com números ou chave aleatória." [error]="fieldError('manualPixKey')">
+          <input uiControl type="text" autocomplete="off" [formField]="receivingForm.manualPixKey" />
+        </ui-form-field>
+        <ui-form-field label="Nome do recebedor" hint="Até 25 caracteres, como aparece no app do banco." [error]="fieldError('manualPixName')">
+          <input uiControl type="text" autocomplete="off" [formField]="receivingForm.manualPixName" />
+        </ui-form-field>
+        <ui-form-field label="Cidade" hint="Até 15 caracteres." [error]="fieldError('manualPixCity')">
+          <input uiControl type="text" autocomplete="off" [formField]="receivingForm.manualPixCity" />
+        </ui-form-field>
+        <ui-form-field label="WhatsApp para comprovante" hint="Com DDI e DDD, só números. Ex.: 5583999990000." [error]="fieldError('manualPixWhatsapp')">
+          <input uiControl type="text" inputmode="numeric" autocomplete="off" [formField]="receivingForm.manualPixWhatsapp" />
+        </ui-form-field>
+      </div>
+      @if (saveError(); as message) {
+        <p role="alert" class="rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
+      }
+      <div>
+        <button uiButton type="submit" [disabled]="saving()">Salvar forma de recebimento</button>
+      </div>
+    </form>
+  } @else if (settings.error()) {
+    <div role="alert">
+      <p class="font-bold">Não foi possível carregar a forma de recebimento.</p>
+      <button uiButton class="mt-4" (click)="settings.reload()">Tentar de novo</button>
+    </div>
+  } @else {
+    <div aria-busy="true" class="h-24 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando…</span></div>
+  }
+</ui-card>
 
 <ui-card class="mt-4 max-w-3xl" heading="Recebimento pelo Mercado Pago">
   @if (!isOrganizer()) {

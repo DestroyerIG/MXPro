@@ -1,6 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { ChangeRaceNumberRequest, CreateManualRegistrationRequest, InspectionStatus, StaffRegistrationDto } from '@mxpro/shared';
+import type {
+  ChangeRaceNumberRequest,
+  ConfirmPaymentRequest,
+  CreateManualRegistrationRequest, InspectionStatus,
+  StaffRegistrationDto,
+} from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 import { EVENTS_URL } from '../events/events-api';
 
@@ -22,5 +27,9 @@ export class StaffRegistrationsApi {
   /** Inscrição feita pela equipe, sem Pix: nasce confirmada. */
   createManual(eventId: string, body: CreateManualRegistrationRequest): Promise<StaffRegistrationDto> {
     return firstValueFrom(this.http.post<StaffRegistrationDto>(`${eventRegistrationsUrl(eventId)}/manual`, body));
+  }
+  /** Baixa manual (pagou por fora ou comprovante de Pix manual): confirma a inscrição, com motivo auditado. */
+  confirmPayment(eventId: string, id: string, body: ConfirmPaymentRequest): Promise<StaffRegistrationDto> {
+    return firstValueFrom(this.http.post<StaffRegistrationDto>(`${eventRegistrationsUrl(eventId)}/${id}/confirm-payment`, body));
   }
 }

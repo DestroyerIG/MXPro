@@ -126,6 +126,35 @@ describe('GET /api/events/:id/deletion-summary', () => {
     });
   });
 
+  it('Pix manual vencido (fica PENDING) não conta como pagamento pendente; o que ainda vale conta', async () => {
+    const event = await createEvent();
+    const cat = (await org('POST', '/api/categories', { name: 'MX2' })).json();
+    const ec = (await org('POST', `/api/events/${event.id}/categories`, { categoryId: cat.id, modality: 'MOTOCROSS', entryFeeCents: 15000 })).json();
+    const registrationIds: string[] = [];
+    for (const raceNumber of ['1', '2']) {
+      const reg = await org('POST', `/api/events/${event.id}/registrations/manual`, {
+        pilot: { name: `Piloto ${raceNumber}` },
+        eventCategoryId: ec.id,
+        raceNumber,
+        bike: 'Honda CRF 250F',
+        paperConsent: true,
+      });
+      registrationIds.push(reg.json().id as string);
+    }
+    const [stale, valid] = registrationIds as [string, string];
+    const charge = (registrationId: string, expiresAt: Date) => ({
+      registrationId,
+      provider: 'manual_pix',
+      providerChargeId: registrationId,
+      amountCents: 15000,
+      pixCopyPaste: 'pix',
+      expiresAt,
+    });
+    await db.payment.create({ data: charge(stale, new Date(now.getTime() - 60_000)) });
+    await db.payment.create({ data: charge(valid, new Date(now.getTime() + 60_000)) });
+    expect((await org('GET', `/api/events/${event.id}/deletion-summary`)).json()).toMatchObject({ payments: 2, pendingPayments: 1 });
+  });
+
   it('evento vazio e avulso: zeros e sem campeonato; inexistente: 404; secretaria: 403', async () => {
     const event = await createEvent();
     expect((await org('GET', `/api/events/${event.id}/deletion-summary`)).json()).toMatchObject({ categories: 0, payments: 0, championshipName: null });

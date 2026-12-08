@@ -25,6 +25,7 @@ const ROWS = [
   row({ raceNumber: '88', pilot: { id: '3', name: 'Lucas Andrade', email: 'c' }, status: 'PENDING_PAYMENT', paymentReceived: false }),
   row({ raceNumber: '72', pilot: { id: '4', name: 'Marcos Veloso', email: 'd' }, status: 'EXPIRED', paymentReceived: true }),
   row({ raceNumber: '57', pilot: { id: '5', name: 'Diego Fontes', email: 'e' }, status: 'CANCELED', paymentReceived: false }),
+  row({ raceNumber: '90', pilot: { id: '6', name: 'Caio Lopes', email: 'f' }, status: 'EXPIRED', paymentReceived: false }),
 ];
 const numbers = (rows: StaffRegistrationDto[]) => rows.map((r) => r.raceNumber);
 const f = (patch: Partial<Parameters<typeof filterRegistrations>[1]>) => numbers(filterRegistrations(ROWS, { categoryId: '', quick: 'all', search: '', ...patch }));
@@ -37,6 +38,11 @@ describe('filtros da lista de inscritos', () => {
     expect(f({ quick: 'paid-no-slot' })).toEqual(['72']);
   });
 
+  it('vencidas sem pagamento só aparecem no atalho "Vencidas"; "Todos" mantém o pago sem vaga', () => {
+    expect(f({ quick: 'expired' })).toEqual(['90']);
+    expect(f({ quick: 'all' })).toEqual(['27', '05', '88', '72', '57']);
+  });
+
   it('categoria e atalho combinam', () => {
     expect(f({ categoryId: 'fem' })).toEqual(['05']);
     expect(f({ categoryId: 'mx2', quick: 'paid' })).toEqual(['27']);
@@ -47,17 +53,17 @@ describe('filtros da lista de inscritos', () => {
     expect(f({ search: 'MENEZ' })).toEqual(['27']);
     expect(f({ search: '5' })).toEqual(['05']); // não acha o 57
     expect(f({ search: '57' })).toEqual(['57']);
-    expect(f({ search: '  ' })).toHaveLength(5);
+    expect(f({ search: '  ' })).toHaveLength(5); // sem a vencida sem pagamento
   });
 });
 
 describe('totais e selos', () => {
   it('rodapé: inscritos ativos, pagos, vistorias aprovadas e pagos sem vaga', () => {
-    expect(totals(ROWS)).toEqual({ registered: 3, paid: 2, inspected: 1, paidNoSlot: 1 });
+    expect(totals(ROWS)).toEqual({ registered: 3, paid: 2, inspected: 1, paidNoSlot: 1, expired: 1 });
   });
 
   it('selos de pagamento e de vistoria', () => {
-    expect(ROWS.map((r) => paymentBadge(r).label)).toEqual(['Pago', 'Pago', 'Pendente', 'Pago sem vaga', 'Cancelada']);
-    expect(ROWS.map((r) => inspectionBadge(r)?.label ?? null)).toEqual(['Aprovada', 'Pendente', 'Pendente', null, null]);
+    expect(ROWS.map((r) => paymentBadge(r).label)).toEqual(['Pago', 'Pago', 'Pendente', 'Pago sem vaga', 'Cancelada', 'Vencida']);
+    expect(ROWS.map((r) => inspectionBadge(r)?.label ?? null)).toEqual(['Aprovada', 'Pendente', 'Pendente', null, null, null]);
   });
 });

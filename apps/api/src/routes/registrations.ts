@@ -6,6 +6,7 @@ import {
   listMyRegistrations,
   renewPix,
 } from '../registrations/registrations.service.ts';
+import { confirmPaymentManually } from '../registrations/manual-payment.service.ts';
 import { createManualRegistration, searchPilots } from '../registrations/manual-registration.service.ts';
 import { changeRaceNumber, listEventRegistrations, setInspection } from '../registrations/staff-registrations.service.ts';
 import { sendEventLogo } from './event-logo-response.ts';
@@ -88,6 +89,12 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/events/:id/registrations/:registrationId/race-number', { preHandler: staff }, async (request) => {
     const row = await changeRaceNumber(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
     request.log.info({ userId: request.user!.id, registrationId: row.id, raceNumber: row.raceNumber }, 'nº de largada trocado');
+    return row;
+  });
+  // Baixa manual do pagamento (comprovante conferido, dinheiro, Pix direto): motivo obrigatório, auditada.
+  app.post('/events/:id/registrations/:registrationId/confirm-payment', { preHandler: staff }, async (request) => {
+    const row = await confirmPaymentManually(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id }, 'pagamento confirmado manualmente');
     return row;
   });
 

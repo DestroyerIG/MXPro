@@ -1,9 +1,9 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { REGISTRATION_STATUS_LABELS, type RegistrationDto } from '@mxpro/shared';
+import { type ManualPixDto, REGISTRATION_STATUS_LABELS, type RegistrationDto } from '@mxpro/shared';
 import { toApiProblem } from '../../../core/http/api-problem';
-import { formatEventTime } from '../../../shared/format/date-time';
+import { formatEventDayTime, formatEventTime } from '../../../shared/format/date-time';
 import { formatBrl } from '../../../shared/format/money';
 import { formatCountdown } from '../../../shared/format/race-time';
 import { Button } from '../../../shared/ui/button/button';
@@ -11,6 +11,17 @@ import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { PilotFrame } from '../pilot-frame/pilot-frame';
 import { PixQr } from '../pix-qr/pix-qr';
 import { RegistrationsApi, publicEventLogoSrc, registrationUrl } from '../registration-api';
+
+/**
+ * Link do WhatsApp da organização com a mensagem do comprovante. Só o código da inscrição e o nome do
+ * evento vão no texto: nada de nome, CPF ou e-mail do piloto na URL. Sem número configurado, sem link
+ * (a tela não mostra o botão).
+ */
+function whatsappLink(manual: ManualPixDto, eventName: string): string | null {
+  const digits = (manual.whatsapp ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(`Comprovante da inscrição ${manual.code} – ${eventName}`)}`;
+}
 
 /** De quanto em quanto tempo a tela pergunta se o Pix foi pago (a API consulta o Mercado Pago). */
 export const PAYMENT_POLL_MS = 5_000;
@@ -58,14 +69,21 @@ export class PaymentPage {
       paidNoSlot,
       statusLabel: paidNoSlot ? 'Pagamento recebido, vaga em análise' : REGISTRATION_STATUS_LABELS[r.status],
       fee: formatBrl(r.entryFeeCents),
-      pixUntil: r.pix ? formatEventTime(r.pix.expiresAt, r.event.timeZone) : null,
+      // Reserva de 48 h (Pix manual): só a hora enganaria; mostra "09/12 às 16:00" no fuso do evento.
+      pixUntil: r.pix
+        ? r.pix.manual
+          ? formatEventDayTime(r.pix.expiresAt, r.event.timeZone).replace(' ', ' às ')
+          : formatEventTime(r.pix.expiresAt, r.event.timeZone)
+        : null,
+      whatsappUrl: r.pix?.manual ? whatsappLink(r.pix.manual, r.event.name) : null,
     };
   });
 
   /** "27:12" até o Pix vencer (some quando vence; a próxima consulta traz a situação nova). */
   protected readonly remaining = computed(() => {
     const pix = this.current()?.pix;
-    if (!pix) return null;
+    // Pix manual: a reserva dura 48 h e o relógio MM:SS não serve; a tela mostra só a data limite.
+    if (!pix || pix.manual) return null;
     const ms = new Date(pix.expiresAt).getTime() - this.now();
     return ms > 0 ? formatCountdown(ms) : null;
   });
@@ -79,7 +97,9 @@ export class PaymentPage {
     const timer = setInterval(() => {
       this.now.set(Date.now());
       ticks += 1;
-      const waiting = this.current()?.status === 'PENDING_PAYMENT';
+      // Também em EXPIRED: o QR do Pix manual é estático e pode ser pago e confirmado depois do prazo.
+      const status = this.current()?.status;
+      const waiting = status === 'PENDING_PAYMENT' || status === 'EXPIRED';
       if (waiting && ticks % (PAYMENT_POLL_MS / 1000) === 0 && !this.registration.isLoading()) this.registration.reload();
     }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));

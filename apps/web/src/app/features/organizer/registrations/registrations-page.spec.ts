@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { EventDto, Role, StaffRegistrationDto } from '@mxpro/shared';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
-import { EVENTS_URL } from '../events/events-api';
+import { EVENTS_URL, eventCategoriesUrl } from '../events/events-api';
 import { eventDto, settle } from '../events/events.testing';
 import { RegistrationsPage } from './registrations-page';
 import { eventRegistrationsUrl } from './staff-registrations-api';
@@ -35,6 +35,7 @@ const ROWS: StaffRegistrationDto[] = [
   row({ raceNumber: '27', pilot: { id: '1', name: 'Rafael Menezes', email: 'r@mxpro.test' }, team: 'Equipe Exemplo', inspectionStatus: 'APPROVED' }),
   row({ raceNumber: '72', pilot: { id: '4', name: 'Marcos Veloso', email: 'm@mxpro.test' }, category: { id: 'mx1', name: 'MX1' }, status: 'EXPIRED' }),
   row({ raceNumber: '88', pilot: { id: '3', name: 'Lucas Andrade', email: 'l@mxpro.test' }, status: 'PENDING_PAYMENT', paymentReceived: false }),
+  row({ raceNumber: '90', pilot: { id: '6', name: 'Caio Lopes', email: 'c@mxpro.test' }, category: { id: 'mx1', name: 'MX1' }, status: 'EXPIRED', paymentReceived: false }),
 ];
 
 describe('RegistrationsPage (/painel/inscricoes)', () => {
@@ -210,5 +211,130 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
     await setup({ rows: [] });
     expect(el.textContent).toContain('Nenhuma inscrição neste evento ainda.');
     expect(el.textContent).toContain('0 inscritos • 0 pagos • 0 vistorias aprovadas');
+  });
+
+  describe('baixa manual de pagamento', () => {
+    const payButtons = () => [...el.querySelectorAll('button')].filter((b) => b.getAttribute('aria-label')?.startsWith('Confirmar pagamento'));
+    const dialog = () => el.querySelector<HTMLDialogElement>('dialog[aria-labelledby=confirm-payment-title]')!;
+    const FEE = { id: 'mx2', eventId: EVENT.id, category: { id: 'c', name: 'MX2' }, modality: 'MOTOCROSS', entryFeeCents: 15000, maxEntries: null, heatCount: 2 };
+
+    /** Abre o diálogo da linha e responde a busca do valor (categorias do evento). */
+    async function openFor(raceNumber: string) {
+      const fixture = await setup();
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `Confirmar pagamento do nº ${raceNumber}`)!.click();
+      await settle();
+      TestBed.tick();
+      http.expectOne(eventCategoriesUrl(EVENT.id)).flush({ categories: [FEE] });
+      await settle();
+      await fixture.whenStable();
+      return fixture;
+    }
+
+    it('botão só em "Pendente" e "Vencida" (inclui pago sem vaga); pago não tem', async () => {
+      const fixture = await setup();
+      expect(payButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['Confirmar pagamento do nº 72', 'Confirmar pagamento do nº 88']);
+      button('Vencidas')!.click();
+      await fixture.whenStable();
+      expect(payButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['Confirmar pagamento do nº 90']);
+    });
+
+    it('organizador também vê o botão; evento cancelado e piloto não', async () => {
+      await setup({ role: 'ORGANIZER' });
+      expect(payButtons()).toHaveLength(2);
+      TestBed.resetTestingModule();
+      await setup({ event: { ...EVENT, status: 'CANCELED' } });
+      expect(payButtons()).toHaveLength(0);
+    });
+
+    it('"Todos" não mostra vencidas sem pagamento; o atalho "Vencidas" mostra, com a contagem', async () => {
+      const fixture = await setup();
+      expect(numbers()).toEqual(['05', '27', '72', '88']);
+      expect(button('Vencidas (1)')).toBeTruthy();
+      button('Vencidas')!.click();
+      await fixture.whenStable();
+      expect(numbers()).toEqual(['90']);
+      expect(bodyRows()[0]![4]).toBe('Vencida');
+    });
+
+    it('diálogo: piloto, categoria, valor em reais, aviso e motivo padrão; envia, avisa e recarrega', async () => {
+      const fixture = await openFor('88');
+      expect(dialog().open).toBe(true);
+      expect(dialog().textContent).toContain('Lucas Andrade');
+      expect(dialog().textContent).toContain('MX2');
+      expect(dialog().textContent).toContain('R$ 150,00');
+      expect(dialog().textContent).toContain('Confira o comprovante antes de confirmar.');
+      expect(dialog().querySelector('textarea')!.value).toBe('Comprovante conferido');
+
+      button('Confirmar pagamento', dialog())!.click();
+      await settle();
+      const req = http.expectOne(`${URL}/r88/confirm-payment`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ reason: 'Comprovante conferido' });
+      req.flush({ ...ROWS[3]!, status: 'CONFIRMED', paymentReceived: true });
+      await settle();
+      TestBed.tick();
+      http.expectOne(URL).flush({ registrations: ROWS });
+      await settle();
+      await fixture.whenStable();
+      expect(dialog().open).toBe(false);
+      expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Pagamento confirmado');
+    });
+
+    it('motivo curto demais: não envia e mostra o motivo', async () => {
+      const fixture = await openFor('88');
+      const reason = dialog().querySelector('textarea')!;
+      reason.value = 'ok';
+      reason.dispatchEvent(new Event('input'));
+      button('Confirmar pagamento', dialog())!.click();
+      await fixture.whenStable();
+      expect(dialog().textContent).toContain('ao menos 3 caracteres');
+      http.expectNone(`${URL}/r88/confirm-payment`);
+    });
+
+    it('409 da API (sem vaga): mostra a mensagem no diálogo e não fecha', async () => {
+      const fixture = await openFor('72');
+      button('Confirmar pagamento', dialog())!.click();
+      await settle();
+      http.expectOne(`${URL}/r72/confirm-payment`).flush(
+        { code: 'NO_SLOT', message: 'Não há mais vaga ou o número foi ocupado nesta categoria.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await settle();
+      // 409: recarrega a lista para mostrar a situação real da inscrição.
+      TestBed.tick();
+      http.expectOne(URL).flush({ registrations: ROWS });
+      await settle();
+      await fixture.whenStable();
+      expect(dialog().open).toBe(true);
+      expect(dialog().querySelector('[role=alert]')?.textContent).toContain('Não há mais vaga ou o número foi ocupado');
+      expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
+    });
+
+    it('pedido anterior ainda em andamento: o botão do diálogo novo fica desabilitado', async () => {
+      const fixture = await openFor('72');
+      button('Confirmar pagamento', dialog())!.click();
+      await settle();
+      const pending = http.expectOne(`${URL}/r72/confirm-payment`);
+      dialog().close(); // Esc durante o pedido
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Confirmar pagamento do nº 88')!.click();
+      await settle();
+      TestBed.tick();
+      http.expectOne(eventCategoriesUrl(EVENT.id)).flush({ categories: [FEE] });
+      await settle();
+      await fixture.whenStable();
+      expect(dialog().open).toBe(true);
+      expect(button('Confirmar pagamento', dialog())!.disabled).toBe(true);
+      pending.flush({ ...ROWS[2]!, status: 'CONFIRMED' });
+      await settle();
+      TestBed.tick();
+      http.expectOne(URL).flush({ registrations: ROWS });
+      await settle();
+      await fixture.whenStable();
+    });
+
+    it('só vencidas sem pagamento: "Todos" manda ver a aba Vencidas', async () => {
+      await setup({ rows: [ROWS[4]!] });
+      expect(el.textContent).toContain('Nenhuma inscrição ativa. Veja a aba Vencidas.');
+    });
   });
 });

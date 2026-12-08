@@ -1,11 +1,12 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { MercadoPagoConnectionDto, Role } from '@mxpro/shared';
+import type { MercadoPagoConnectionDto, PaymentSettingsDto, Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
+import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { settle } from '../events/events.testing';
 import { FinancePage } from './finance-page';
-import { EXTERNAL_NAVIGATION, MERCADO_PAGO_URL } from './payments-api';
+import { EXTERNAL_NAVIGATION, MERCADO_PAGO_URL, PAYMENT_SETTINGS_URL } from './payments-api';
 
 const CONNECTED: MercadoPagoConnectionDto = {
   configured: true,
@@ -16,6 +17,14 @@ const CONNECTED: MercadoPagoConnectionDto = {
     connectedBy: { id: 'u1', name: 'Marina Duarte' },
     expiresAt: '2027-05-20T13:00:00.000Z',
   },
+};
+
+const MP_SETTINGS: PaymentSettingsDto = {
+  paymentMode: 'MERCADO_PAGO',
+  manualPixKey: null,
+  manualPixName: null,
+  manualPixCity: null,
+  manualPixWhatsapp: null,
 };
 
 describe('FinancePage (conta do Mercado Pago)', () => {
@@ -33,7 +42,10 @@ describe('FinancePage (conta do Mercado Pago)', () => {
     };
   });
 
-  async function setup(connection: MercadoPagoConnectionDto | null, { role = 'ORGANIZER' as Role, result = undefined as string | undefined } = {}) {
+  async function setup(
+    connection: MercadoPagoConnectionDto | null,
+    { role = 'ORGANIZER' as Role, result = undefined as string | undefined, settings = MP_SETTINGS as PaymentSettingsDto } = {},
+  ) {
     navigate.mockReset();
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideTestHttp(), { provide: EXTERNAL_NAVIGATION, useValue: navigate }],
@@ -45,6 +57,7 @@ describe('FinancePage (conta do Mercado Pago)', () => {
     fixture.detectChanges();
     await settle();
     if (connection) http.expectOne(MERCADO_PAGO_URL).flush(connection);
+    if (role === 'ORGANIZER') http.expectOne(PAYMENT_SETTINGS_URL).flush(settings);
     await settle();
     await fixture.whenStable();
     el = fixture.nativeElement as HTMLElement;
@@ -129,6 +142,87 @@ describe('FinancePage (conta do Mercado Pago)', () => {
   it('secretaria: aviso, sem buscar a conta', async () => {
     await setup(null, { role: 'SECRETARY' });
     http.expectNone(MERCADO_PAGO_URL);
+    http.expectNone(PAYMENT_SETTINGS_URL);
     expect(el.textContent).toContain('Só o organizador');
+  });
+
+  describe('forma de recebimento', () => {
+    const field = (label: string) => {
+      const l = [...el.querySelectorAll('label')].find((x) => x.textContent?.replace(/\s+/g, ' ').trim().startsWith(label))!;
+      return el.querySelector<HTMLInputElement>('#' + l.getAttribute('for'))!;
+    };
+    const type = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    const radio = (value: string) => el.querySelector<HTMLInputElement>(`input[type=radio][value=${value}]`)!;
+
+    it('mostra o modo salvo, os dados e as dicas', async () => {
+      await setup(CONNECTED, {
+        settings: { paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: '5583999990000' },
+      });
+      expect(el.textContent).toContain('Mercado Pago (confirma sozinho)');
+      expect(el.textContent).toContain('Pix manual (a secretaria confirma)');
+      expect(radio('MANUAL_PIX').checked).toBe(true);
+      expect(radio('MERCADO_PAGO').checked).toBe(false);
+      expect(field('Chave Pix').value).toBe('pix@clube.com.br');
+      expect(field('WhatsApp').value).toBe('5583999990000');
+      expect(el.textContent).toContain('E-mail, celular com +55, CPF/CNPJ só com números ou chave aleatória.');
+      expect(el.textContent).toContain('Com DDI e DDD, só números. Ex.: 5583999990000.');
+    });
+
+    it('salva o modo e TODOS os campos (vazios incluídos) e avisa', async () => {
+      const fixture = await setup(CONNECTED);
+      radio('MANUAL_PIX').click();
+      type(field('Chave Pix'), ' pix@clube.com.br ');
+      type(field('Nome do recebedor'), 'Clube MX');
+      type(field('Cidade'), 'Campina Grande');
+      button('Salvar forma de recebimento')!.click();
+      await settle();
+      const req = http.expectOne(PAYMENT_SETTINGS_URL);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({
+        paymentMode: 'MANUAL_PIX',
+        manualPixKey: 'pix@clube.com.br',
+        manualPixName: 'Clube MX',
+        manualPixCity: 'Campina Grande',
+        manualPixWhatsapp: '',
+      });
+      req.flush({ paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: null });
+      await settle();
+      await fixture.whenStable();
+      expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Forma de recebimento salva.');
+    });
+
+    it('erro da API: mensagem geral e erro ao lado do campo', async () => {
+      const fixture = await setup(CONNECTED);
+      radio('MANUAL_PIX').click();
+      button('Salvar forma de recebimento')!.click();
+      await settle();
+      http.expectOne(PAYMENT_SETTINGS_URL).flush(
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Dados inválidos.',
+          details: [
+            { field: 'manualPixKey', message: 'Informe a chave Pix.' },
+            { field: 'manualPixCity', message: 'Informe a cidade.' },
+          ],
+        },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('form [role="alert"]')?.textContent).toContain('Dados inválidos.');
+      const keyError = field('Chave Pix').closest('ui-form-field')!;
+      expect(keyError.textContent).toContain('Informe a chave Pix.');
+      expect(field('Cidade').closest('ui-form-field')!.textContent).toContain('Informe a cidade.');
+      expect(field('Nome do recebedor').closest('ui-form-field')!.textContent).not.toContain('Informe');
+
+      // Editar o campo faz o erro da API daquele campo sumir (o da cidade continua).
+      type(field('Chave Pix'), 'pix@clube.com.br');
+      await fixture.whenStable();
+      expect(field('Chave Pix').closest('ui-form-field')!.textContent).not.toContain('Informe a chave Pix.');
+      expect(field('Cidade').closest('ui-form-field')!.textContent).toContain('Informe a cidade.');
+    });
   });
 });

@@ -22,7 +22,7 @@ function registration(patch: Partial<RegistrationDto> = {}): RegistrationDto {
     entryFeeCents: 15000,
     holdExpiresAt: inMinutes(28),
     confirmedAt: null,
-    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28) },
+    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28), mode: 'MERCADO_PAGO', manual: null },
     paymentReceived: false,
     ...patch,
   };
@@ -140,6 +140,94 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
     expect(el.textContent).toContain('Não pague de novo.');
     expect(button('Gerar novo Pix')).toBeUndefined();
     expect(el.textContent).toContain('Pagamento recebido, vaga em análise');
+  });
+
+  describe('Pix manual', () => {
+    const MANUAL_CODE = '3F2A9C1B7D4E58A06B91C2D3E';
+    const manualPix = (whatsapp: string | null) => ({
+      paymentId: 'pay-2',
+      status: 'PENDING' as const,
+      amountCents: 15000,
+      pixCopyPaste: '00020126360014br.gov.bcb.pix0114pix@clube.com.br',
+      expiresAt: inMinutes(48 * 60),
+      mode: 'MANUAL_PIX' as const,
+      manual: { key: 'pix@clube.com.br', name: 'CLUBE MX', whatsapp, code: MANUAL_CODE },
+    });
+
+    it('mostra QR, chave, recebedor, código e o aviso; link do WhatsApp só com código e nome do evento', async () => {
+      await setup(registration({ pix: manualPix('5583999990000') }));
+      expect(el.querySelector('app-pix-qr path')).toBeTruthy();
+      expect(el.querySelector<HTMLTextAreaElement>('textarea')?.value).toContain('br.gov.bcb.pix');
+      expect(el.textContent).toContain('pix@clube.com.br');
+      expect(el.textContent).toContain('CLUBE MX');
+      expect(el.textContent).toContain(MANUAL_CODE);
+      expect(el.textContent).toContain('Depois de pagar, envie o comprovante. A organização confirma sua inscrição.');
+      expect(el.querySelector('[role="status"]')?.textContent).toContain('Aguardando pagamento…');
+      const link = [...el.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Enviar comprovante pelo WhatsApp')!;
+      const expected = 'https://wa.me/5583999990000?text=' + encodeURIComponent(`Comprovante da inscrição ${MANUAL_CODE} – Copa Verão de Motocross - Etapa 2`);
+      expect(link.getAttribute('href')).toBe(expected);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener');
+      // Nada do piloto na URL: só o código da inscrição e o evento.
+      expect(decodeURIComponent(link.getAttribute('href')!)).not.toMatch(/Equipe Exemplo|Honda|27$/);
+    });
+
+    it('manual: sem contagem MM:SS (a reserva é de 48 h), só a data limite', async () => {
+      await setup(registration({ pix: manualPix('5583999990000') }));
+      expect(el.textContent).toMatch(/Reserva válida até [0-9]{2}[/][0-9]{2} às [0-9]{2}:[0-9]{2}/);
+      expect(el.textContent).not.toContain('faltam');
+    });
+
+    it('número com símbolos e espaços (+55 83 …): o link usa só os dígitos', async () => {
+      await setup(registration({ pix: manualPix('+55 83 99999-0000') }));
+      const link = [...el.querySelectorAll('a')].find((a) => a.textContent?.includes('WhatsApp'))!;
+      expect(link.getAttribute('href')!.startsWith('https://wa.me/5583999990000?text=')).toBe(true);
+    });
+
+    it('vencida: continua consultando e muda para "Inscrição confirmada!" quando a secretaria confirma tarde', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const fixture = await setup(registration({ status: 'EXPIRED', pix: null, holdExpiresAt: null }));
+      vi.advanceTimersByTime(PAYMENT_POLL_MS);
+      TestBed.tick();
+      http.expectOne(registrationUrl(ID)).flush(registration({ status: 'CONFIRMED', pix: null, holdExpiresAt: null, paymentReceived: true }));
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('[role="status"]')?.textContent).toContain('Inscrição confirmada!');
+    });
+
+    it('sem WhatsApp configurado: sem botão', async () => {
+      await setup(registration({ pix: manualPix(null) }));
+      expect(el.textContent).toContain(MANUAL_CODE);
+      expect([...el.querySelectorAll('a')].some((a) => a.textContent?.includes('WhatsApp'))).toBe(false);
+    });
+
+    it('a consulta de status continua e a tela muda para "Inscrição confirmada!" quando a baixa acontece', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const fixture = await setup(registration({ pix: manualPix('5583999990000') }));
+      vi.advanceTimersByTime(PAYMENT_POLL_MS);
+      TestBed.tick();
+      http.expectOne(registrationUrl(ID)).flush(registration({ status: 'CONFIRMED', pix: null, holdExpiresAt: null, paymentReceived: true }));
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('[role="status"]')?.textContent).toContain('Inscrição confirmada!');
+      expect(el.textContent).not.toContain('WhatsApp');
+    });
+
+    it('renovar com os dados do Pix manual inválidos: mostra a mensagem da API', async () => {
+      const fixture = await setup(registration({ status: 'EXPIRED', pix: null, holdExpiresAt: null }));
+      button('Gerar novo Pix')!.click();
+      await settle();
+      http.expectOne(`${registrationUrl(ID)}/pix`).flush(
+        { code: 'MANUAL_PIX_INVALID', message: 'Os dados do Pix manual estão incompletos ou inválidos. Fale com a organização do evento.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await settle();
+      TestBed.tick();
+      http.expectOne(registrationUrl(ID)).flush(registration({ status: 'EXPIRED', pix: null, holdExpiresAt: null }));
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain('Os dados do Pix manual estão incompletos ou inválidos.');
+    });
   });
 
   it('inscrição de outra pessoa ou inexistente: não encontrada', async () => {

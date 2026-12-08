@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@mxpro/db';
 import { type EventDeletionSummaryDto, deleteConfirmationMatches, deleteEventSchema } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
+import { MANUAL_PIX_PROVIDER } from '../payments/pix.service.ts';
 
 /**
  * Exclusão do evento com tudo o que ele tem (ADR 0011). É a ÚNICA exceção consciente às tabelas append-only:
@@ -16,7 +17,7 @@ const notFound = () => new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontr
 /** Evento grande (milhares de passagens) apaga em poucos segundos; a folga evita cortar no meio. */
 const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 60_000 } as const;
 
-async function summarize(db: Db, eventId: string) {
+async function summarize(db: Db, eventId: string, now: Date) {
   const event = await db.event.findUnique({
     where: { id: eventId },
     select: { name: true, status: true, startDate: true, endDate: true, championship: { select: { name: true } } },
@@ -30,7 +31,8 @@ async function summarize(db: Db, eventId: string) {
       db.registration.count({ where: { eventId } }),
       db.payment.count({ where: byEvent }),
       db.payment.count({ where: { ...byEvent, status: 'PAID' } }),
-      db.payment.count({ where: { ...byEvent, status: 'PENDING' } }),
+      // Pix manual vencido fica PENDING (ninguém o expira) e não é "pagamento pendente" de verdade.
+      db.payment.count({ where: { ...byEvent, status: 'PENDING', NOT: { provider: MANUAL_PIX_PROVIDER, expiresAt: { lte: now } } } }),
       db.timingEvent.count({ where: { heat: { eventId } } }),
       db.enduroStageTime.count({ where: { eventCategory: { eventId } } }),
       db.officialResult.count({ where: { eventId } }),
@@ -52,8 +54,8 @@ async function summarize(db: Db, eventId: string) {
 }
 
 /** Prévia para a tela de confirmação: o que vai ser apagado. */
-export async function getDeletionSummary(db: PrismaClient, eventId: string): Promise<EventDeletionSummaryDto> {
-  return (await summarize(db, eventId)).summary;
+export async function getDeletionSummary(db: PrismaClient, eventId: string, now: Date = new Date()): Promise<EventDeletionSummaryDto> {
+  return (await summarize(db, eventId, now)).summary;
 }
 
 /** O que a exclusão apagou (a rota usa para limpar o cache do ao vivo). */
@@ -69,7 +71,13 @@ export interface DeletedEvent {
  * tempos → grids → resultados oficiais → consentimentos soltos → pagamentos → inscrições → baterias → evento
  * (as categorias do evento, versões de regras, grids do enduro e patrocinadores saem em cascata com o evento).
  */
-export async function deleteEventCompletely(db: PrismaClient, rawEventId: string, body: unknown, userId: string): Promise<DeletedEvent> {
+export async function deleteEventCompletely(
+  db: PrismaClient,
+  rawEventId: string,
+  body: unknown,
+  userId: string,
+  now: Date = new Date(),
+): Promise<DeletedEvent> {
   const { confirmName } = deleteEventSchema.parse(body);
   // UUID da URL pode vir em maiúsculas; a chave de purga é comparada como texto.
   const eventId = rawEventId.toLowerCase();
@@ -79,7 +87,7 @@ export async function deleteEventCompletely(db: PrismaClient, rawEventId: string
     const locked = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "events" WHERE "id" = ${eventId}::uuid FOR UPDATE`;
     if (locked.length === 0) throw notFound();
 
-    const { event, summary } = await summarize(tx, eventId);
+    const { event, summary } = await summarize(tx, eventId, now);
     if (!deleteConfirmationMatches(event.name, confirmName)) {
       throw new AppError(400, 'EVENT_NAME_MISMATCH', 'Digite o nome do evento exatamente como aparece para confirmar.');
     }
