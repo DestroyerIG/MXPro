@@ -192,11 +192,17 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       http.expectNone(appendUrl);
     });
 
-    it('horário com segundos (intervalo de 30 s) aparece completo', async () => {
-      const fixture = await setup({ ...LATE, nextStartAt: '2027-03-13T11:04:30.000Z' });
+    it('intervalo de 30 s: tabela e confirmação com segundos em todas as linhas (uma precisão para o grid todo)', async () => {
+      const fixture = await setup({
+        ...LATE,
+        generated: { ...GENERATED.generated!, intervalSeconds: 30 },
+        positions: [pos(1, '12', '2027-03-13T11:00:00.000Z'), pos(2, '27', '2027-03-13T11:00:30.000Z')],
+        nextStartAt: '2027-03-13T11:01:00.000Z',
+      });
+      expect(rows().map((r) => r[0])).toEqual(['08:00:00', '08:00:30']);
       missingButton()!.click();
       await fixture.whenStable();
-      expect(el.textContent).toContain('larga às 08:04:30, no fim do grid.');
+      expect(el.textContent).toContain('larga às 08:01:00, no fim do grid.');
     });
 
     it('confirmar chama a API e a lista atualiza', async () => {
@@ -209,22 +215,26 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       const req = http.expectOne(appendUrl);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({ registrationId: 'r88' });
-      // A API gravou 08:04:30 (outro piloto entrou antes): o aviso e a tabela mostram o horário gravado.
+      // A API gravou 08:06 (outro piloto entrou às 08:04 antes): o aviso e a tabela mostram o horário gravado.
       req.flush({
         ...GENERATED,
-        positions: [...GENERATED.positions, pos(3, '88', '2027-03-13T11:04:30.000Z', { pilotName: 'Lucas Andrade', inspectionStatus: 'PENDING' })],
-        nextStartAt: '2027-03-13T11:06:00.000Z',
+        positions: [
+          ...GENERATED.positions,
+          pos(3, '90', '2027-03-13T11:04:00.000Z'),
+          pos(4, '88', '2027-03-13T11:06:00.000Z', { pilotName: 'Lucas Andrade', inspectionStatus: 'PENDING' }),
+        ],
+        nextStartAt: '2027-03-13T11:08:00.000Z',
       });
       await settle();
       await fixture.whenStable();
       expect(el.querySelector('[data-testid="missing"]')).toBeNull();
-      expect(rows()[2]).toEqual(['08:04:30', '88', 'Lucas Andrade', '-', 'Sem vistoria']);
+      expect(rows()[3]).toEqual(['08:06', '88', 'Lucas Andrade', '-', 'Sem vistoria']);
       expect(rows()[1][0]).toBe('08:02');
       expect(el.textContent).toContain('Pronto');
-      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['#88 Lucas Andrade incluído no fim do grid, larga às 08:04:30.', 'ok']);
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['#88 Lucas Andrade incluído no fim do grid, larga às 08:06.', 'ok']);
     });
 
-    it('erro da API aparece em toast', async () => {
+    it('erro da API aparece em toast; 409 recarrega o grid (outra pessoa já incluiu o piloto)', async () => {
       const fixture = await setup(LATE);
       const toasts = TestBed.inject(ToastService);
       missingButton()!.click();
@@ -234,9 +244,36 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       http
         .expectOne(appendUrl)
         .flush({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser alterado.' }, { status: 409, statusText: 'Conflict' });
+      // Sem whenStable aqui: com o GET da recarga pendente o app nunca fica "estável".
+      await settle();
+      fixture.detectChanges();
+      await settle();
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['Este dia já foi oficializado; o grid não pode mais ser alterado.', 'danger']);
+      const reload = http.expectOne(URL);
+      expect(reload.request.method).toBe('GET');
+      reload.flush({
+        ...GENERATED,
+        positions: [...GENERATED.positions, pos(3, '88', '2027-03-13T11:04:00.000Z', { pilotName: 'Lucas Andrade' })],
+        nextStartAt: '2027-03-13T11:06:00.000Z',
+      });
       await settle();
       await fixture.whenStable();
-      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['Este dia já foi oficializado; o grid não pode mais ser alterado.', 'danger']);
+      expect(el.querySelector('[data-testid="missing"]')).toBeNull();
+      expect(rows()[2]).toEqual(['08:04', '88', 'Lucas Andrade', '-', 'Aprovada']);
+    });
+
+    it('erro que não é 409 aparece em toast e não recarrega', async () => {
+      const fixture = await setup(LATE);
+      const toasts = TestBed.inject(ToastService);
+      missingButton()!.click();
+      await fixture.whenStable();
+      confirmAppend().click();
+      await settle();
+      http.expectOne(appendUrl).flush({ code: 'INTERNAL', message: 'x' }, { status: 500, statusText: 'Server Error' });
+      await settle();
+      await fixture.whenStable();
+      expect(toasts.toasts().map((t) => t.tone)).toContain('danger');
+      http.expectNone(URL);
       expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
     });
 

@@ -1,4 +1,4 @@
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import { FormField as SignalFormField, form, pattern, required, submit, validate } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
@@ -50,10 +50,15 @@ function inspectionNote(p: EnduroStartPositionDto): { label: string; tone: Statu
   return null;
 }
 
-/** "10:42" ou, com intervalo de 30 s, "10:42:30": o horário exato que o piloto recebe. */
-function exactStartTime(iso: string, timeZone: string): string {
-  const clock = formatEventClock(iso, timeZone);
-  return clock.endsWith(':00') ? clock.slice(0, 5) : clock;
+/**
+ * Formatador do horário de largada com uma precisão só para o grid inteiro: "10:42" em todas as linhas, ou
+ * "10:42:00", "10:42:30"… quando algum horário tem segundos (intervalo que não é múltiplo de 60 s). Tabela,
+ * confirmação e aviso usam o mesmo, então mostram o mesmo texto para o mesmo horário.
+ */
+function startTimeFormat(g: EnduroStartGridDto): (iso: string) => string {
+  const instants = [...g.positions.map((p) => p.startAt), ...(g.nextStartAt ? [g.nextStartAt] : [])];
+  const withSeconds = (g.generated !== null && g.generated.intervalSeconds % 60 !== 0) || instants.some((iso) => Date.parse(iso) % 60_000 !== 0);
+  return withSeconds ? (iso) => formatEventClock(iso, g.timeZone) : (iso) => formatEventTime(iso, g.timeZone);
 }
 
 /**
@@ -133,13 +138,14 @@ export class EnduroGrid {
           at: `${formatEventDay(g.generated.generatedAt, tz).toLowerCase()} às ${formatEventTime(g.generated.generatedAt, tz)}`,
         }
       : null;
+    const startTime = startTimeFormat(g);
     return {
       ...g,
       dayLabel: formatCalendarDay(g.day),
       confirmedLabel: plural(g.confirmedCount, 'inscrito confirmado', 'inscritos confirmados'),
       generated,
       // O horário vem em UTC (ISO); a tela mostra no fuso do evento, com a mesma precisão da confirmação.
-      positions: g.positions.map((p) => ({ ...p, time: exactStartTime(p.startAt, tz), note: inspectionNote(p) })),
+      positions: g.positions.map((p) => ({ ...p, time: startTime(p.startAt), note: inspectionNote(p) })),
       pendingInspection: g.positions.filter((p) => p.active && p.inspectionStatus !== 'APPROVED').length,
     };
   });
@@ -149,7 +155,7 @@ export class EnduroGrid {
   /** Horário que ele vai receber: calculado pela API (`nextStartAt`), com a mesma regra do grid. */
   protected readonly appendTime = computed(() => {
     const g = this.grid.hasValue() ? this.grid.value() : null;
-    return g?.nextStartAt ? exactStartTime(g.nextStartAt, g.timeZone) : null;
+    return g?.nextStartAt ? startTimeFormat(g)(g.nextStartAt) : null;
   });
 
   protected readonly busy = signal(false);
@@ -220,10 +226,13 @@ export class EnduroGrid {
       this.grid.set(grid);
       // O horário do aviso é o que a API gravou (linha do piloto na resposta), não a prévia da confirmação.
       const saved = grid.positions.find((p) => p.registrationId === pilot.registrationId);
-      const at = saved ? `, larga às ${exactStartTime(saved.startAt, grid.timeZone)}` : '';
+      const at = saved ? `, larga às ${startTimeFormat(grid)(saved.startAt)}` : '';
       this.toasts.show(`#${pilot.raceNumber} ${pilot.pilotName} incluído no fim do grid${at}.`, { tone: 'ok' });
     } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
+      // 409: outra pessoa mexeu no grid antes (já incluiu este piloto, oficializou o dia…). Recarrega para a
+      // lista "fora do grid" e os botões refletirem o estado de agora.
+      if (err instanceof HttpErrorResponse && err.status === 409 && this.day() === day) this.grid.reload();
     } finally {
       this.busy.set(false);
     }
