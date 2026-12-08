@@ -50,11 +50,22 @@ describe('ToastService', () => {
     expect(service.hostedLocally()).toBe(false);
   });
 
-  it('quando o último anfitrião sai, fecha os toasts que ele mostrou (os de antes continuam)', () => {
-    service.show('de antes');
+  it('quando o último anfitrião sai, fecha os toasts que ele mostrou; os de depois da saída seguem normais', () => {
     const release = service.hostLocally();
     service.show('da pista', { action: { label: 'Desfazer', run: vi.fn() } });
     release();
-    expect(service.toasts().map((t) => t.message)).toEqual(['de antes']);
+    expect(service.toasts()).toHaveLength(0);
+    service.show('do painel');
+    expect(service.toasts().map((t) => t.message)).toEqual(['do painel']);
+    vi.advanceTimersByTime(5000);
+    expect(service.toasts()).toHaveLength(0);
+  });
+
+  it('toast já vivo quando a pista abre é desenhado por ela e não é reanunciado pelo outlet global na saída', () => {
+    service.show('Há 2 lançamentos ainda não enviados');
+    const release = service.hostLocally();
+    expect(service.toasts().map((t) => t.message)).toEqual(['Há 2 lançamentos ainda não enviados']);
+    release();
+    expect(service.toasts()).toHaveLength(0);
   });
 });

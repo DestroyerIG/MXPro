@@ -41,7 +41,7 @@ export class ToastService {
   readonly toasts = this._toasts.asReadonly();
   /** Quantas telas abertas desenham os toasts por conta própria (contador: na troca de rota, a nova pode abrir antes de a velha fechar). */
   private readonly localHosts = signal(0);
-  /** Toasts criados enquanto havia anfitrião local (desenhados por ele, não pelo outlet global). */
+  /** Toasts desenhados por um anfitrião local (os criados enquanto ele existia e os que já estavam vivos quando ele abriu). */
   private readonly shownLocally = new Set<number>();
   /** computed(): derivado do contador; o outlet global lê este sinal e se esvazia sozinho. */
   readonly hostedLocally = computed(() => this.localHosts() > 0);
@@ -52,6 +52,9 @@ export class ToastService {
    */
   hostLocally(): () => void {
     this.localHosts.update((n) => n + 1);
+    // Os toasts já vivos passam a ser desenhados (e anunciados) pela tela: na saída, fecham junto com os dela,
+    // para o outlet global não anunciar de novo o mesmo aviso.
+    for (const t of this._toasts()) this.shownLocally.add(t.id);
     let released = false;
     return () => {
       if (released) return;
