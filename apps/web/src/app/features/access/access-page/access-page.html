@@ -15,6 +15,11 @@
           <h1 id="access-title" class="text-xl font-bold">Link indisponível</h1>
           <p role="alert" class="mt-3 rounded-md border-2 border-danger px-3 py-2 text-sm font-bold text-danger-text">{{ invalidMessage() }}</p>
         }
+        @case ('failed') {
+          <h1 id="access-title" class="text-xl font-bold">Criar senha</h1>
+          <p role="alert" class="mt-3 mb-4 rounded-md border-2 border-danger px-3 py-2 text-sm font-bold text-danger-text">Não foi possível carregar agora.</p>
+          <button uiButton type="button" variant="secondary" class="w-full" (click)="retry()">Tentar de novo</button>
+        }
         @case ('done') {
           <h1 id="access-title" class="text-xl font-bold">Tudo certo</h1>
           <p role="status" class="mt-2 mb-5 text-sm">Senha criada. Agora é só entrar.</p>

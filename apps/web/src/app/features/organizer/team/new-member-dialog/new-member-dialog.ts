@@ -28,6 +28,7 @@ const fail = (message: string) => ({ kind: 'member', message });
       #dialog
       aria-labelledby="new-member-title"
       class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
+      (cancel)="onCancel($event)"
     >
       <form novalidate class="grid gap-4 p-5" (submit)="onSubmit($event)">
         <h2 id="new-member-title" class="text-lg font-bold">Novo membro</h2>
@@ -48,7 +49,7 @@ const fail = (message: string) => ({ kind: 'member', message });
           <p role="alert" class="text-sm font-bold text-danger-text">{{ message }}</p>
         }
         <div class="flex flex-wrap justify-end gap-2">
-          <button uiButton type="button" variant="secondary" (click)="close()">Voltar</button>
+          <button uiButton type="button" variant="secondary" [disabled]="memberForm().submitting()" (click)="close()">Voltar</button>
           <button uiButton type="submit" [disabled]="memberForm().submitting()">Criar membro</button>
         </div>
       </form>
@@ -90,6 +91,11 @@ export class NewMemberDialog {
     this.error.set(null);
     this.serverErrors.set(null);
     this.dialog().nativeElement.showModal();
+  }
+
+  /** Esc (evento `cancel` do <dialog>) durante o envio é ignorado: senão o erro da API ficaria escondido. */
+  protected onCancel(event: Event): void {
+    if (this.memberForm().submitting()) event.preventDefault();
   }
 
   close(): void {

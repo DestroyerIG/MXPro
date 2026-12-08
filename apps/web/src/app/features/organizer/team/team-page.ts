@@ -47,8 +47,8 @@ export class TeamPage {
   protected readonly meId = computed(() => this.session.user()?.id ?? null);
   protected readonly hasSelf = computed(() => this.users().some((u) => u.id === this.meId()));
 
-  /** Id da pessoa com uma ação em andamento (desabilita os botões da linha). */
-  protected readonly busyId = signal<string | null>(null);
+  /** Ids das pessoas com uma ação em andamento (desabilita os botões de cada linha; várias podem rodar juntas). */
+  protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly pendingDeactivate = signal<StaffUserDto | null>(null);
 
   private readonly newMemberDialog = viewChild.required(NewMemberDialog);
@@ -56,6 +56,17 @@ export class TeamPage {
   private readonly confirmDialog = viewChild.required(ConfirmDialog);
 
   protected readonly status = statusOf;
+  protected isBusy(user: StaffUserDto): boolean {
+    return this.busyIds().has(user.id);
+  }
+  private setBusy(id: string, busy: boolean): void {
+    this.busyIds.update((ids) => {
+      const next = new Set(ids);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
   protected isSelf(user: StaffUserDto): boolean {
     return user.id === this.meId();
   }
@@ -78,14 +89,14 @@ export class TeamPage {
   }
 
   protected async createLink(user: StaffUserDto): Promise<void> {
-    this.busyId.set(user.id);
+    this.setBusy(user.id, true);
     try {
       const link = await this.api.createAccessLink(user.id);
       this.linkDialog().open(user.name, link.accessToken);
     } catch (err) {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
     } finally {
-      this.busyId.set(null);
+      this.setBusy(user.id, false);
     }
   }
 
@@ -106,7 +117,7 @@ export class TeamPage {
 
   /** Executa uma ação da linha: sucesso = aviso + recarrega; erro = a mensagem da API num toast. */
   private async run(user: StaffUserDto, action: () => Promise<unknown>, okMessage: string): Promise<boolean> {
-    this.busyId.set(user.id);
+    this.setBusy(user.id, true);
     try {
       await action();
       this.toasts.show(okMessage, { tone: 'ok' });
@@ -116,7 +127,7 @@ export class TeamPage {
       this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
       return false;
     } finally {
-      this.busyId.set(null);
+      this.setBusy(user.id, false);
       this.list.reload();
     }
   }

@@ -44,7 +44,7 @@
               <select
                 class="h-9 rounded-md border border-control bg-surface px-2 text-sm text-ink disabled:cursor-not-allowed disabled:bg-zebra disabled:text-ink-2"
                 [attr.aria-label]="'Perfil de ' + u.name"
-                [disabled]="isSelf(u) || busyId() === u.id"
+                [disabled]="isSelf(u) || isBusy(u)"
                 [attr.title]="isSelf(u) ? selfHelp : null"
                 (change)="changeRole(u, $event)"
               >
@@ -61,8 +61,8 @@
                   type="button"
                   size="sm"
                   variant="secondary"
-                  [disabled]="!u.active || busyId() === u.id"
-                  [attr.title]="u.active ? null : 'Reative a pessoa antes de gerar um link.'"
+                  [disabled]="!u.active || isSelf(u) || isBusy(u)"
+                  [attr.title]="isSelf(u) ? selfHelp : u.active ? null : 'Reative a pessoa antes de gerar um link.'"
                   [attr.aria-label]="'Gerar link de acesso de ' + u.name"
                   (click)="createLink(u)"
                 >
@@ -74,7 +74,7 @@
                     type="button"
                     size="sm"
                     variant="danger"
-                    [disabled]="isSelf(u) || busyId() === u.id"
+                    [disabled]="isSelf(u) || isBusy(u)"
                     [attr.title]="isSelf(u) ? selfHelp : null"
                     [attr.aria-label]="'Desativar ' + u.name"
                     (click)="askDeactivate(u)"
@@ -86,7 +86,7 @@
                     uiButton
                     type="button"
                     size="sm"
-                    [disabled]="busyId() === u.id"
+                    [disabled]="isBusy(u)"
                     [attr.aria-label]="'Reativar ' + u.name"
                     (click)="reactivate(u)"
                   >

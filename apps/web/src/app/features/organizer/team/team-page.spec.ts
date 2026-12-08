@@ -257,6 +257,56 @@ describe('TeamPage (/painel/equipe)', () => {
     expect(toasts()).toContain('Ana Souza foi reativado.');
   });
 
+  it('uma ação em andamento numa linha não trava as outras', async () => {
+    await load();
+    button(rowOf('Paulo Ribeiro'), 'Desativar').click();
+    await fixture.whenStable();
+    button(el.querySelector('ui-confirm-dialog dialog')!, 'Desativar').click();
+    await settle();
+    fixture.detectChanges();
+    const pending = http.expectOne((r) => r.url === `${TEAM_URL}/u-paulo/deactivate`);
+    expect(button(rowOf('Paulo Ribeiro'), 'Gerar link de acesso').disabled).toBe(true);
+    button(rowOf('Ana Souza'), 'Reativar').click();
+    await settle();
+    fixture.detectChanges();
+    expect(button(rowOf('Paulo Ribeiro'), 'Gerar link de acesso').disabled).toBe(true);
+    http.expectOne((r) => r.url === `${TEAM_URL}/u-ana/reactivate`).flush({ ...ANA, active: true });
+    await settle();
+    fixture.detectChanges();
+    expect(button(rowOf('Paulo Ribeiro'), 'Gerar link de acesso').disabled).toBe(true);
+    pending.flush({ ...PAULO, active: false });
+    await settle();
+    http.match((r) => r.url === TEAM_URL).forEach((r) => r.flush({ users: [ME, PAULO, ANA] }));
+  });
+
+  it('Esc durante o envio do novo membro não fecha o diálogo', async () => {
+    await load();
+    button(el, 'Novo membro').click();
+    await fixture.whenStable();
+    const dialog = el.querySelector('app-new-member-dialog dialog')! as HTMLDialogElement;
+    const type = (label: string, value: string) => {
+      const input = Array.from(dialog.querySelectorAll('ui-form-field')).find((f) => f.querySelector('label')?.textContent?.includes(label))!.querySelector('input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    type('Nome', 'Carla Lima');
+    type('E-mail', 'carla@mxpro.test');
+    await fixture.whenStable();
+    button(dialog, 'Criar membro').click();
+    await settle();
+    const post = http.expectOne((r) => r.method === 'POST' && r.url === TEAM_URL);
+    const esc = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    post.flush({ code: 'TRY_AGAIN', message: 'Outra alteração aconteceu ao mesmo tempo. Tente de novo.' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    await fixture.whenStable();
+    const after = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    expect(dialog.textContent).toContain('Outra alteração aconteceu ao mesmo tempo.');
+  });
+
   it('ações sobre si mesmo ficam desabilitadas, com a explicação', async () => {
     await load();
     const row = rowOf('Marina Duarte');
@@ -265,7 +315,8 @@ describe('TeamPage (/painel/equipe)', () => {
     expect(button(row, 'Desativar').disabled).toBe(true);
     expect(button(row, 'Desativar').title).toBe(SELF_HELP);
     expect(el.textContent).toContain(SELF_HELP);
-    expect(button(row, 'Gerar link de acesso').disabled).toBe(false);
+    expect(button(row, 'Gerar link de acesso').disabled).toBe(true);
+    expect(button(row, 'Gerar link de acesso').title).toBe(SELF_HELP);
     expect(rowOf('Paulo Ribeiro').querySelector('select')!.disabled).toBe(false);
   });
 });

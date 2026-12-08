@@ -66,12 +66,30 @@ describe('AccessPage (/acesso/:token)', () => {
     expect(el.querySelector('form')).toBeNull();
   });
 
+  it('erro 5xx no GET mostra "Não foi possível carregar agora." e Tentar de novo recarrega', async () => {
+    await open();
+    http.expectOne(URL).flush({ code: 'INTERNAL', message: 'Erro.' }, { status: 500, statusText: 'Server Error' });
+    await settle();
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Não foi possível carregar agora.');
+    expect(el.textContent).not.toContain('Link indisponível');
+    const retry = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Tentar de novo')!;
+    retry.click();
+    await settle();
+    http.expectOne(URL).flush({ name: 'Paulo Ribeiro', email: 'secretaria@mxpro.test' });
+    await settle();
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Olá, Paulo Ribeiro');
+  });
+
   it('põe <meta name="referrer" content="no-referrer"> enquanto a página existe e remove ao sair', async () => {
     expect(referrerTags()).toHaveLength(0);
     await validLink();
     expect(referrerTags()).toHaveLength(1);
     expect(referrerTags()[0]!.getAttribute('content')).toBe('no-referrer');
+    const tag = referrerTags()[0]!;
     fixture.destroy();
+    expect(tag.getAttribute('content')).toBe('strict-origin-when-cross-origin');
     expect(referrerTags()).toHaveLength(0);
   });
 

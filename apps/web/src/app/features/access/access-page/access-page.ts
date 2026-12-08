@@ -46,7 +46,7 @@ export class AccessPage implements OnInit {
   readonly token = input.required<string>();
 
   protected readonly minLength = PASSWORD_MIN_LENGTH;
-  protected readonly state = signal<'loading' | 'ready' | 'invalid' | 'done'>('loading');
+  protected readonly state = signal<'loading' | 'ready' | 'invalid' | 'failed' | 'done'>('loading');
   protected readonly info = signal<AccessLinkInfoDto | null>(null);
   /** Mensagem da API quando o link não vale (ou quando a consulta falha). */
   protected readonly invalidMessage = signal<string | null>(null);
@@ -65,13 +65,22 @@ export class AccessPage implements OnInit {
     // Um único <meta name="referrer">; removido ao sair da página para não afetar o resto do app.
     const tag = this.meta.addTag({ name: 'referrer', content: 'no-referrer' });
     inject(DestroyRef).onDestroy(() => {
-      if (tag) tag.remove();
-      else this.document.head.querySelector('meta[name="referrer"][content="no-referrer"]')?.remove();
+      // Remover a tag não devolve a política do documento: o navegador guarda a última lida.
+      // Por isso o conteúdo volta ao padrão dos navegadores antes de a tag sair.
+      const element = tag ?? this.document.head.querySelector<HTMLMetaElement>('meta[name="referrer"][content="no-referrer"]');
+      element?.setAttribute('content', 'strict-origin-when-cross-origin');
+      element?.remove();
     });
   }
 
   /** Os inputs (o `token` da rota) só estão disponíveis a partir do ngOnInit, não no construtor. */
   ngOnInit(): void {
+    void this.load();
+  }
+
+  /** "Tentar de novo" depois de uma falha de rede/servidor (não é link inválido). */
+  protected retry(): void {
+    this.state.set('loading');
     void this.load();
   }
 
@@ -81,8 +90,13 @@ export class AccessPage implements OnInit {
       this.info.set(await firstValueFrom(this.http.get<AccessLinkInfoDto>(`${ACCESS_URL}/${encodeURIComponent(this.token())}`, { cache: 'no-store' })));
       this.state.set('ready');
     } catch (err) {
-      this.invalidMessage.set(toApiProblem(err).message);
-      this.state.set('invalid');
+      // Só o 404 diz que o link não vale; rede fora ou 5xx pode ser passageiro.
+      if (err instanceof HttpErrorResponse && err.status === 404) {
+        this.invalidMessage.set(toApiProblem(err).message);
+        this.state.set('invalid');
+      } else {
+        this.state.set('failed');
+      }
     }
   }
 
