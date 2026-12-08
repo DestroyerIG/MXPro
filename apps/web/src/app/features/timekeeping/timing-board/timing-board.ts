@@ -115,6 +115,10 @@ export class TimingBoard {
   private readonly noticesStrip = viewChild<ElementRef<HTMLElement>>('notices');
   /** Avisos que não cabem na faixa (altura fixa) e ficaram abaixo da parte visível. */
   protected readonly hiddenNotices = signal(0);
+  protected readonly hiddenNoticesLabel = computed(() => {
+    const n = this.hiddenNotices();
+    return `+${n} aviso${n === 1 ? '' : 's'} abaixo`;
+  });
   /**
    * Toasts do app, desenhados dentro da faixa de avisos na ordem de chegada: o novo entra no fim, então
    * nenhum aviso que já estava lá muda de lugar quando outro chega.

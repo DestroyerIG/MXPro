@@ -380,7 +380,7 @@ describe('TimingBoard (tela de pista)', () => {
       define(strip, { clientHeight: 48, scrollHeight: 96, scrollTop: 0 });
       strip.dispatchEvent(new Event('scroll'));
       const more = ctx.el.querySelector('[data-notices-more]')!;
-      await ctx.until(() => expect(more.textContent?.trim()).toBe('+1 aviso abaixo'));
+      await ctx.until(() => expect(more.getAttribute('aria-label')).toBe('+1 aviso abaixo'));
       expect(more.classList.contains('invisible')).toBe(false);
     });
 
@@ -819,8 +819,16 @@ describe('TimingBoard (tela de pista)', () => {
       el.querySelectorAll('[data-sync-error]').forEach((n, i) => define(n, { offsetTop: i * 48, offsetHeight: 48 }));
       define(strip, { clientHeight: 96, scrollHeight: 144, scrollTop: 0 });
       strip.dispatchEvent(new Event('scroll'));
-      await until(() => expect(more.textContent?.trim()).toBe('+1 aviso abaixo'));
+      await until(() => expect(more.getAttribute('aria-label')).toBe('+1 aviso abaixo'));
       expect(more.classList.contains('invisible')).toBe(false);
+      // celular: vaga estreita só com "+N"; o texto inteiro aparece na tela larga e vai sempre no aria-label
+      const slot = band.querySelector('[data-notices-slot]')!;
+      expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['w-16', 'tall:w-28']));
+      const [short, full] = Array.from(more.querySelectorAll('span'));
+      expect(short.textContent?.trim()).toBe('+1');
+      expect(short.className).toContain('tall:hidden');
+      expect(full.textContent?.trim()).toBe('+1 aviso abaixo');
+      expect(full.className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', 'tall:inline']));
       define(strip, { scrollTop: 48 }); // rolou até o fim
       strip.dispatchEvent(new Event('scroll'));
       await until(() => expect(more.classList.contains('invisible')).toBe(true));
@@ -861,7 +869,8 @@ describe('TimingBoard (tela de pista)', () => {
       }
       expect(strip.contains(button('2 recusados'))).toBe(true);
       // tela larga a partir de lg: cabeçalho de altura fixa, nome cortado, avisos de conexão sem quebrar
-      expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['tall:lg:h-19', 'tall:lg:overflow-hidden', 'roomy:h-auto']));
+      // tela larga e baixa: cabeçalho de altura fixa (2 linhas entre 768 e 1023 px, 1 linha a partir de lg)
+      expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['tall:h-29', 'tall:lg:h-19', 'tall:overflow-hidden', 'roomy:h-auto']));
       expect(el.querySelector('[data-timekeeper]')!.className).toContain('truncate');
     });
 

@@ -24,15 +24,16 @@
     <div data-scroll class="min-h-44 overflow-y-auto tall:contents">
       <!--
         Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão.
-        Tela larga e baixa a partir de `lg` (notebook): altura FIXA (h-19, uma linha): nome cortado com "…",
-        avisos de conexão sem quebrar. Assim nada que muda no meio da prova (recusa, relógio, nome longo) empurra
-        os cartões para baixo. Mais estreita que `lg`, os avisos de conexão não cabem numa linha: o cabeçalho
-        quebra em vez de cortar um aviso (os cartões rolam no <main>; a faixa continua à vista).
+        Tela larga e baixa: altura FIXA, nome cortado com "…", avisos de conexão sem quebrar. Assim nada que muda
+        no meio da prova (queda de conexão, relógio, nome longo) empurra os cartões para baixo.
+        - a partir de `lg` (notebook): h-19, tudo numa linha;
+        - mais estreita (768–1023 px): h-29, duas linhas: [nome + relógio] em cima, avisos de conexão embaixo,
+          na largura toda (os 3 cabem numa linha a partir de 768 px).
       -->
-      <header class="grid gap-x-4 gap-y-2 bg-chrome px-4 py-2 text-on-chrome sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-center tall:col-span-full tall:lg:h-19 tall:lg:grid-cols-[minmax(0,1fr)_auto_auto] tall:lg:overflow-hidden roomy:h-auto roomy:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] roomy:gap-3 roomy:overflow-visible roomy:py-3">
+      <header class="grid gap-x-4 gap-y-2 bg-chrome px-4 py-2 text-on-chrome sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-center tall:col-span-full tall:h-29 tall:grid-cols-[minmax(0,1fr)_auto] tall:overflow-hidden tall:lg:h-19 tall:lg:grid-cols-[minmax(0,1fr)_auto_auto] roomy:h-auto roomy:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] roomy:gap-3 roomy:overflow-visible roomy:py-3">
         <div class="min-w-0">
           <h1 class="truncate text-lg font-bold roomy:text-xl">{{ heatTitle() }}</h1>
-          <div class="flex flex-wrap items-center gap-x-3 tall:lg:flex-nowrap roomy:block">
+          <div class="flex flex-wrap items-center gap-x-3 tall:flex-nowrap roomy:block">
             <p class="min-w-0 truncate text-sm text-on-chrome-muted" data-timekeeper>Cronometrista: {{ session.timekeeperName() }}</p>
             <button uiButton type="button" variant="secondary" size="sm" class="shrink-0 roomy:mt-2" (click)="requestLogout()">Sair</button>
           </div>
@@ -62,7 +63,7 @@
           aria-live: leitor de tela anuncia quando cai/volta a conexão e quando a fila esvazia.
           Recusados, "aguardando..." e "Entre de novo" ficam na faixa de avisos (não aumentam o cabeçalho).
         -->
-        <div class="flex flex-wrap items-center gap-2 md:justify-end tall:lg:flex-nowrap roomy:flex-col roomy:items-end" role="status" aria-live="polite">
+        <div class="flex flex-wrap items-center gap-2 md:justify-end tall:col-span-full tall:flex-nowrap tall:lg:col-span-1 roomy:col-span-1 roomy:flex-col roomy:items-end" role="status" aria-live="polite">
           @if (!outbox.online()) {
             <ui-status-badge tone="warn" size="lg" class="roomy:min-w-56">
               OFFLINE - {{ outbox.pendingCount() }} pendente{{ outbox.pendingCount() === 1 ? '' : 's' }}
@@ -177,7 +178,11 @@
           </div>
         </div>
         <!-- Vaga reservada do indicador (fora da área que rola): leva até os avisos escondidos abaixo. -->
-        <div data-notices-slot class="flex w-28 shrink-0 items-end justify-center px-2 py-2 tall:py-1 roomy:py-2">
+        <!--
+          Celular: vaga estreita (w-16) com só "+N", para não espremer o texto dos avisos; tela larga: w-28 com o
+          texto inteiro. O aria-label diz sempre o texto inteiro ao leitor de tela.
+        -->
+        <div data-notices-slot class="flex w-16 shrink-0 items-end justify-center px-2 py-2 tall:w-28 tall:py-1 roomy:py-2">
           <button
             type="button"
             data-notices-more
@@ -185,9 +190,11 @@
             [class.invisible]="hiddenNotices() === 0"
             [attr.aria-hidden]="hiddenNotices() === 0 ? 'true' : null"
             [attr.tabindex]="hiddenNotices() === 0 ? -1 : null"
+            [attr.aria-label]="hiddenNoticesLabel()"
             (click)="showHiddenNotices()"
           >
-            +{{ hiddenNotices() }} aviso{{ hiddenNotices() === 1 ? '' : 's' }} abaixo
+            <span class="tall:hidden">+{{ hiddenNotices() }}</span>
+            <span class="hidden tall:inline">{{ hiddenNoticesLabel() }}</span>
           </button>
         </div>
         <!--
