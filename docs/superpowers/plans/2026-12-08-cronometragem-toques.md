@@ -1,7 +1,5 @@
 # Toques seguros na cronometragem e piloto atrasado no grid do Enduro — plano
 
-> **Para agentes:** executar com superpowers:subagent-driven-development, uma tarefa por vez.
-
 **Objetivo:** nenhum aviso cobre cartão na tela de pista; duas fileiras de cartões em tela baixa; botão "Incluir no
 fim do grid" no Enduro.
 
@@ -16,7 +14,7 @@ fim do grid" no Enduro.
   - API: `cd apps/api && pnpm exec vitest run test/<arquivo>.test.ts --hookTimeout=60000`.
   - Depois: `pnpm exec tsc -p tsconfig.spec.json --noEmit` (web), eslint nos arquivos tocados, `pnpm typecheck` na
     raiz e `pnpm exec ng build` (web).
-- Commits em pt-BR (Conventional Commits), sem trailer de coautoria e sem citar IA. `git add` por caminho explícito.
+- Commits em pt-BR (Conventional Commits), sem trailer de coautoria. `git add` por caminho explícito.
 
 ## Foco da revisão
 

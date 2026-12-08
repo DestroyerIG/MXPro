@@ -6,7 +6,7 @@ encontrados foram de **toque**, e entram aqui junto com uma pendência do Enduro
 
 ## Por quê
 
-Cronometragem é a parte crítica (CLAUDE.md §2.1). Um toque que cai no lugar errado vira volta errada na prova. No
+Cronometragem é a parte crítica (`docs/arquitetura.md`, princípio 1: nunca perder um lançamento). Um toque que cai no lugar errado vira volta errada na prova. No
 ensaio isso aconteceu duas vezes:
 
 1. **Avisos por cima dos cartões.** Os avisos rápidos da tela de pista ("Volta de 0:01.1 no #19, abaixo da mínima…
