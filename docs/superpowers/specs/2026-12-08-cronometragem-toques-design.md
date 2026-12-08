@@ -47,7 +47,7 @@ recomendação aceita pelo usuário é **incluir no fim do grid**, o costume do 
 
 ## Decisões
 
-- **A:** a tela de pista mostra a lista do `ToastService` dentro da faixa de avisos, com o aviso mais novo em cima.
+- **A:** a tela de pista mostra a lista do `ToastService` dentro da faixa de avisos, em ordem estável: o aviso novo entra no fim da faixa, e os que já estão na tela não mudam de lugar.
   Enquanto a tela de pista estiver aberta, o `ToastOutlet` global não desenha nada. Proposta: um sinal no
   `ToastService` do tipo "há um anfitrião local", ligado pela tela de pista ao abrir e desligado ao sair. O
   implementador pode escolher outro mecanismo equivalente, desde que o outlet global volte a funcionar ao sair da
