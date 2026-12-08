@@ -174,7 +174,7 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
 
     it('manual: sem contagem MM:SS (a reserva é de 48 h), só a data limite', async () => {
       await setup(registration({ pix: manualPix('5583999990000') }));
-      expect(el.textContent).toMatch(/Reserva válida até [0-9]{2}:[0-9]{2}/);
+      expect(el.textContent).toMatch(/Reserva válida até [0-9]{2}[/][0-9]{2} às [0-9]{2}:[0-9]{2}/);
       expect(el.textContent).not.toContain('faltam');
     });
 

@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input
 import { RouterLink } from '@angular/router';
 import { type ManualPixDto, REGISTRATION_STATUS_LABELS, type RegistrationDto } from '@mxpro/shared';
 import { toApiProblem } from '../../../core/http/api-problem';
-import { formatEventTime } from '../../../shared/format/date-time';
+import { formatEventDayTime, formatEventTime } from '../../../shared/format/date-time';
 import { formatBrl } from '../../../shared/format/money';
 import { formatCountdown } from '../../../shared/format/race-time';
 import { Button } from '../../../shared/ui/button/button';
@@ -69,7 +69,12 @@ export class PaymentPage {
       paidNoSlot,
       statusLabel: paidNoSlot ? 'Pagamento recebido, vaga em análise' : REGISTRATION_STATUS_LABELS[r.status],
       fee: formatBrl(r.entryFeeCents),
-      pixUntil: r.pix ? formatEventTime(r.pix.expiresAt, r.event.timeZone) : null,
+      // Reserva de 48 h (Pix manual): só a hora enganaria; mostra "09/12 às 16:00" no fuso do evento.
+      pixUntil: r.pix
+        ? r.pix.manual
+          ? formatEventDayTime(r.pix.expiresAt, r.event.timeZone).replace(' ', ' às ')
+          : formatEventTime(r.pix.expiresAt, r.event.timeZone)
+        : null,
       whatsappUrl: r.pix?.manual ? whatsappLink(r.pix.manual, r.event.name) : null,
     };
   });

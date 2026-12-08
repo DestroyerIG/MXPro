@@ -310,6 +310,28 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
       expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
     });
 
+    it('pedido anterior ainda em andamento: o botão do diálogo novo fica desabilitado', async () => {
+      const fixture = await openFor('72');
+      button('Confirmar pagamento', dialog())!.click();
+      await settle();
+      const pending = http.expectOne(`${URL}/r72/confirm-payment`);
+      dialog().close(); // Esc durante o pedido
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Confirmar pagamento do nº 88')!.click();
+      await settle();
+      TestBed.tick();
+      http.expectOne(eventCategoriesUrl(EVENT.id)).flush({ categories: [FEE] });
+      await settle();
+      await fixture.whenStable();
+      expect(dialog().open).toBe(true);
+      expect(button('Confirmar pagamento', dialog())!.disabled).toBe(true);
+      pending.flush({ ...ROWS[2]!, status: 'CONFIRMED' });
+      await settle();
+      TestBed.tick();
+      http.expectOne(URL).flush({ registrations: ROWS });
+      await settle();
+      await fixture.whenStable();
+    });
+
     it('só vencidas sem pagamento: "Todos" manda ver a aba Vencidas', async () => {
       await setup({ rows: [ROWS[4]!] });
       expect(el.textContent).toContain('Nenhuma inscrição ativa. Veja a aba Vencidas.');

@@ -55,7 +55,7 @@ const fail = (message: string) => ({ kind: 'reason', message });
           }
           <div class="flex flex-wrap justify-end gap-2">
             <button uiButton type="button" variant="secondary" (click)="close()">Voltar</button>
-            <button uiButton type="submit" [disabled]="busy()">Confirmar pagamento</button>
+            <button uiButton type="submit" [disabled]="busy() || reasonForm().submitting()">Confirmar pagamento</button>
           </div>
       </form>
     </dialog>
