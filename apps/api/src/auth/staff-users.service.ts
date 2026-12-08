@@ -9,7 +9,7 @@ import {
   updateStaffUserSchema,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
-import { issueAccessLink, revokeAccessLinks } from './access-links.service.ts';
+import { isTransactionConflict, issueAccessLink, revokeAccessLinks } from './access-links.service.ts';
 
 /**
  * Equipe da organização (organizador, secretaria, cronometrista). Só o organizador mexe aqui.
@@ -68,7 +68,9 @@ export async function createStaffUser(db: PrismaClient, body: unknown, actorId: 
   // Inclui pilotos: e-mail é único no sistema inteiro e piloto não vira equipe por aqui.
   if (await db.user.findUnique({ where: { email: input.email }, select: { id: true } })) throw emailTaken();
   try {
-    return await db.$transaction(async (tx) => {
+    return await staffTransaction(db, async (tx) => {
+      await lockStaff(tx);
+      await assertActorIsOrganizer(tx, actorId);
       const user = await tx.user.create({ data: { ...input, passwordHash: null }, select: staffSelect });
       const link = await issueAccessLink(tx, user.id, actorId, now);
       await tx.auditLog.create({
@@ -79,6 +81,21 @@ export async function createStaffUser(db: PrismaClient, body: unknown, actorId: 
   } catch (err) {
     // Corrida: dois cadastros com o mesmo e-mail ao mesmo tempo (o índice único decide).
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw emailTaken();
+    throw err;
+  }
+}
+
+/**
+ * Transação das alterações da equipe. Se o Postgres abortar por conflito/deadlock com outra transação (P2034),
+ * responde 409 pedindo para tentar de novo, em vez de 500.
+ */
+async function staffTransaction<T>(db: PrismaClient, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  try {
+    return await db.$transaction(fn);
+  } catch (err) {
+    if (isTransactionConflict(err)) {
+      throw new AppError(409, 'TRY_AGAIN', 'Outra alteração aconteceu ao mesmo tempo. Tente de novo.');
+    }
     throw err;
   }
 }
@@ -115,7 +132,7 @@ async function assertNotLastOrganizer(tx: Prisma.TransactionClient, target: Staf
 
 export async function updateStaffUser(db: PrismaClient, id: string, body: unknown, actorId: string): Promise<StaffUserDto> {
   const input = updateStaffUserSchema.parse(body ?? {});
-  return db.$transaction(async (tx) => {
+  return staffTransaction(db, async (tx) => {
     await lockStaff(tx);
     const before = await findStaff(tx, id);
     const roleChanges = input.role !== undefined && input.role !== before.role;
@@ -135,7 +152,7 @@ export async function updateStaffUser(db: PrismaClient, id: string, body: unknow
 
 /** Desativa: encerra TODAS as sessões e invalida os links abertos. Já desativado: nada muda. */
 export async function deactivateStaffUser(db: PrismaClient, id: string, actorId: string, now: Date): Promise<StaffUserDto> {
-  return db.$transaction(async (tx) => {
+  return staffTransaction(db, async (tx) => {
     await lockStaff(tx);
     const before = await findStaff(tx, id);
     if (id === actorId) throw selfChange();
@@ -162,7 +179,7 @@ export async function deactivateStaffUser(db: PrismaClient, id: string, actorId:
 
 /** Reativa. A pessoa entra com a senha que já tinha (ou pede um link novo). Já ativo: nada muda. */
 export async function reactivateStaffUser(db: PrismaClient, id: string, actorId: string): Promise<StaffUserDto> {
-  return db.$transaction(async (tx) => {
+  return staffTransaction(db, async (tx) => {
     await lockStaff(tx);
     const before = await findStaff(tx, id);
     if (before.active) return toDto(before);
@@ -177,12 +194,12 @@ export async function reactivateStaffUser(db: PrismaClient, id: string, actorId:
 
 /** "Gerar link de acesso": invalida os anteriores não usados. Só para pessoa ativa da equipe. */
 export async function createStaffAccessLink(db: PrismaClient, id: string, actorId: string, now: Date): Promise<AccessLinkDto> {
-  return db.$transaction(async (tx) => {
+  return staffTransaction(db, async (tx) => {
     await lockStaff(tx);
     await assertActorIsOrganizer(tx, actorId);
     const user = await findStaff(tx, id);
     if (!user.active) {
-      throw new AppError(409, 'USER_INACTIVE', 'Esta pessoa está desativada. Reative antes de gerar um link de acesso.');
+      throw new AppError(409, 'USER_DEACTIVATED', 'Esta pessoa está desativada. Reative antes de gerar um link.');
     }
     const link = await issueAccessLink(tx, id, actorId, now);
     // Só a validade: o token nunca vai para a auditoria.

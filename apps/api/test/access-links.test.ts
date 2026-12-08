@@ -1,6 +1,8 @@
 import type { PrismaClient } from '@mxpro/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setPasswordWithAccessLink } from '../src/auth/access-links.service.ts';
 import { generateSessionToken, hashSessionToken } from '../src/auth/session-token.ts';
+import { deactivateStaffUser } from '../src/auth/staff-users.service.ts';
 import { maskAccessToken } from '../src/routes/access.ts';
 import { PASSWORD, SESSION_COOKIE, createUser, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
@@ -147,6 +149,61 @@ describe('POST /api/access/:token', () => {
     for (let i = 0; i < 11; i++) statuses.push((await info(generateSessionToken())).statusCode);
     expect(statuses.slice(0, 10).every((s) => s === 404)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+});
+
+describe('desativar × criar senha ao mesmo tempo (ordem das travas)', () => {
+  /** Espera até alguma consulta estar parada esperando um lock de linha (a de setPassword). */
+  async function waitForLockWait(): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const rows = await db.$queryRaw<unknown[]>`
+        SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (rows.length > 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('setPassword não chegou a esperar o lock do usuário');
+  }
+
+  it('com a linha do usuário travada pela desativação, criar senha espera sem travar o token (sem deadlock) e dá 404', async () => {
+    const { token, userId } = await newMemberToken();
+    let pending: Promise<void> | undefined;
+    await db.$transaction(
+      async (tx) => {
+        // Mesma ordem da desativação: trava a pessoa…
+        await tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+        pending = setPasswordWithAccessLink(db, token, { password: 'senha-nova-123' }, START);
+        pending.catch(() => undefined);
+        await waitForLockWait();
+        // Enquanto espera a pessoa, criar senha não segura o token (NOWAIT falharia se segurasse).
+        await db.$queryRaw`SELECT 1 FROM "user_access_tokens" WHERE "user_id" = ${userId}::uuid FOR UPDATE NOWAIT`;
+        // …e depois os links. Se criar senha já tivesse travado o token, isto esperaria por ela: deadlock.
+        const revoked = await tx.userAccessToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: START } });
+        expect(revoked.count).toBe(1);
+        await tx.user.update({ where: { id: userId }, data: { active: false } });
+      },
+      { timeout: 15_000 },
+    );
+    await expect(pending).rejects.toMatchObject({ code: 'ACCESS_LINK_INVALID' });
+    expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash).toBeNull();
+  });
+
+  it('corridas repetidas: nunca erro inesperado; ou a senha é criada antes, ou o link vira inválido', async () => {
+    const org = await createUser(db, { email: 'org@mxpro.test', role: 'ORGANIZER' });
+    for (let i = 0; i < 12; i++) {
+      const user = await createUser(db, { email: `p${i}@mxpro.test`, role: 'SECRETARY' });
+      const token = generateSessionToken();
+      await db.userAccessToken.create({
+        data: { userId: user.id, tokenHash: hashSessionToken(token), expiresAt: new Date(START.getTime() + 3_600_000) },
+      });
+      const [setPw, deactivate] = await Promise.allSettled([
+        setPasswordWithAccessLink(db, token, { password: 'senha-nova-123' }, START),
+        new Promise((r) => setTimeout(r, i * 4)).then(() => deactivateStaffUser(db, user.id, org.id, START)),
+      ]);
+      expect(deactivate.status).toBe('fulfilled');
+      if (setPw.status === 'rejected') expect(setPw.reason).toMatchObject({ code: 'ACCESS_LINK_INVALID' });
+      expect(await db.session.count({ where: { userId: user.id } })).toBe(0);
+      expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).active).toBe(false);
+    }
   });
 });
 

@@ -223,12 +223,12 @@ describe('POST /api/users/:id/access-link', () => {
     expect((await app.inject({ method: 'GET', url: `/api/access/${second.accessToken}` })).statusCode).toBe(200);
   });
 
-  it('pessoa desativada → 409 USER_INACTIVE', async () => {
+  it('pessoa desativada → 409 USER_DEACTIVATED', async () => {
     const org = await organizer();
     const sec = await createUser(db, { email: 'sec@mxpro.test', role: 'SECRETARY', active: false });
     const res = await org.call('POST', `/api/users/${sec.id}/access-link`);
     expect(res.statusCode).toBe(409);
-    expect(res.json().code).toBe('USER_INACTIVE');
+    expect(res.json()).toEqual({ code: 'USER_DEACTIVATED', message: 'Esta pessoa está desativada. Reative antes de gerar um link.' });
   });
 });
 

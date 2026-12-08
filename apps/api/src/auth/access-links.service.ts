@@ -1,5 +1,5 @@
 import { hash } from '@node-rs/argon2';
-import type { Prisma, PrismaClient } from '@mxpro/db';
+import { Prisma, type PrismaClient } from '@mxpro/db';
 import {
   ACCESS_LINK_TTL_HOURS,
   type AccessLinkDto,
@@ -32,6 +32,11 @@ function usableWhere(now: Date) {
     expiresAt: { gt: now },
     user: { active: true, role: { in: [...STAFF_ROLES] } },
   } satisfies Prisma.UserAccessTokenWhereInput;
+}
+
+/** O Postgres abortou a transação por conflito de escrita ou deadlock (Prisma P2034). */
+export function isTransactionConflict(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034';
 }
 
 function tokenHashOf(token: string): string {
@@ -75,30 +80,47 @@ export async function getAccessLinkInfo(db: PrismaClient, token: string, now: Da
 
 /**
  * POST /api/access/:token: grava a senha, marca o link como usado e encerra as sessões abertas.
+ *
+ * Ordem das travas (igual à da desativação, que trava o usuário e depois os links): primeiro a linha do
+ * usuário (`FOR UPDATE`), depois o token. Ordens opostas fariam "Desativar" e "Criar senha" simultâneos
+ * se travarem (deadlock). Se a pessoa foi desativada enquanto esperávamos, o `FOR UPDATE` relê a linha e
+ * não a devolve → mesma 404.
+ *
  * Uso concorrente do mesmo token: o UPDATE condicional (`used_at IS NULL`) só acerta uma linha em uma das
- * transações (a outra espera o bloqueio da linha, reavalia a condição e não acerta nada) → um 204, o outro 404.
+ * transações → um 204, o outro 404.
  */
 export async function setPasswordWithAccessLink(db: PrismaClient, token: string, body: unknown, now: Date): Promise<void> {
   const { password } = setPasswordSchema.parse(body ?? {});
   const tokenHash = tokenHashOf(token);
 
-  // Confere antes de gastar o argon2 (caro) com link que não vale. A garantia de verdade é o update abaixo.
+  // Confere antes de gastar o argon2 (caro) com link que não vale. A garantia de verdade é a transação abaixo.
   const found = await db.userAccessToken.findFirst({ where: { tokenHash, ...usableWhere(now) }, select: { userId: true } });
   if (!found) throw invalidAccessLink();
   const passwordHash = await hash(password);
 
-  await db.$transaction(async (tx) => {
-    const { count } = await tx.userAccessToken.updateMany({
-      where: { tokenHash, ...usableWhere(now) },
-      data: { usedAt: now },
+  try {
+    await db.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "users"
+        WHERE "id" = ${found.userId}::uuid AND "active" AND "role"::text IN (${Prisma.join([...STAFF_ROLES])})
+        FOR UPDATE`;
+      if (locked.length !== 1) throw invalidAccessLink();
+      const { count } = await tx.userAccessToken.updateMany({
+        where: { tokenHash, userId: found.userId, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (count !== 1) throw invalidAccessLink();
+      await tx.user.update({ where: { id: found.userId }, data: { passwordHash } });
+      // Senha nova = quem estava logado com a antiga sai (ex.: aparelho perdido, "esqueci a senha").
+      await tx.session.deleteMany({ where: { userId: found.userId } });
+      // Nunca a senha nem o hash: só o fato.
+      await tx.auditLog.create({
+        data: { entityType: 'user', entityId: found.userId, action: 'user.password_set', after: { via: 'access_link' }, userId: found.userId },
+      });
     });
-    if (count !== 1) throw invalidAccessLink();
-    await tx.user.update({ where: { id: found.userId }, data: { passwordHash } });
-    // Senha nova = quem estava logado com a antiga sai (ex.: aparelho perdido, "esqueci a senha").
-    await tx.session.deleteMany({ where: { userId: found.userId } });
-    // Nunca a senha nem o hash: só o fato.
-    await tx.auditLog.create({
-      data: { entityType: 'user', entityId: found.userId, action: 'user.password_set', after: { via: 'access_link' }, userId: found.userId },
-    });
-  });
+  } catch (err) {
+    // Corrida perdida com outra transação (ex.: desativação): a pessoa vê a mesma mensagem de link inválido.
+    if (isTransactionConflict(err)) throw invalidAccessLink();
+    throw err;
+  }
 }
