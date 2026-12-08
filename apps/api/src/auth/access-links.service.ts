@@ -82,8 +82,11 @@ export async function getAccessLinkInfo(db: PrismaClient, token: string, now: Da
  * POST /api/access/:token: grava a senha, marca o link como usado e encerra as sessões abertas.
  *
  * Ordem das travas (igual à da desativação, que trava o usuário e depois os links): primeiro a linha do
- * usuário (`FOR UPDATE`), depois o token. Ordens opostas fariam "Desativar" e "Criar senha" simultâneos
- * se travarem (deadlock). Se a pessoa foi desativada enquanto esperávamos, o `FOR UPDATE` relê a linha e
+ * usuário (`FOR NO KEY UPDATE`), depois o token. Ordens opostas fariam "Desativar" e "Criar senha" simultâneos
+ * se travarem (deadlock). `NO KEY` (e não `FOR UPDATE`): não bloqueia o `FOR KEY SHARE` das chaves estrangeiras,
+ * então "Gerar link de acesso" (que trava os tokens e INSERE um novo apontando para a pessoa) não forma ciclo
+ * com esta transação; contra a desativação continua serializado (o UPDATE dela também é NO KEY UPDATE).
+ * Se a pessoa foi desativada enquanto esperávamos, o `FOR NO KEY UPDATE` relê a linha e
  * não a devolve → mesma 404.
  *
  * Uso concorrente do mesmo token: o UPDATE condicional (`used_at IS NULL`) só acerta uma linha em uma das
@@ -103,7 +106,7 @@ export async function setPasswordWithAccessLink(db: PrismaClient, token: string,
       const locked = await tx.$queryRaw<unknown[]>`
         SELECT 1 FROM "users"
         WHERE "id" = ${found.userId}::uuid AND "active" AND "role"::text IN (${Prisma.join([...STAFF_ROLES])})
-        FOR UPDATE`;
+        FOR NO KEY UPDATE`;
       if (locked.length !== 1) throw invalidAccessLink();
       const { count } = await tx.userAccessToken.updateMany({
         where: { tokenHash, userId: found.userId, usedAt: null, expiresAt: { gt: now } },
@@ -119,7 +122,9 @@ export async function setPasswordWithAccessLink(db: PrismaClient, token: string,
       });
     });
   } catch (err) {
-    // Corrida perdida com outra transação (ex.: desativação): a pessoa vê a mesma mensagem de link inválido.
+    // Corrida perdida com outra transação: a pessoa vê a mesma mensagem de link inválido.
+    // Premissa: hoje só disputam estas linhas a desativação e "Gerar link de acesso", e as duas de fato
+    // invalidam o link. Se outra transação passar a disputar usuário/token, rever este mapeamento.
     if (isTransactionConflict(err)) throw invalidAccessLink();
     throw err;
   }

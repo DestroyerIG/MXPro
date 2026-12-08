@@ -187,6 +187,33 @@ describe('desativar × criar senha ao mesmo tempo (ordem das travas)', () => {
     expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash).toBeNull();
   });
 
+  it('"Gerar link de acesso" durante a criação da senha: o INSERT do token novo não espera (sem ciclo) e o link antigo dá 404', async () => {
+    const cookie = await orgCookie();
+    const org = await db.user.findUniqueOrThrow({ where: { email: 'org@mxpro.test' } });
+    const { token, userId } = await newMemberToken(cookie);
+    let pending: Promise<void> | undefined;
+    await db.$transaction(
+      async (tx) => {
+        // Mesmo começo de "Gerar link de acesso": trava os tokens abertos da pessoa.
+        await tx.userAccessToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: START } });
+        pending = setPasswordWithAccessLink(db, token, { password: 'senha-nova-123' }, START);
+        pending.catch(() => undefined);
+        // Criar senha trava a pessoa e fica esperando o token.
+        await waitForLockWait();
+        // INSERT do token novo (FK → FOR KEY SHARE na pessoa). Com FOR UPDATE na pessoa isto esperaria: deadlock.
+        // lock_timeout abaixo do deadlock_timeout (1 s): se esperasse, falharia aqui, antes de o detector de
+        // deadlock abortar a criação da senha (o que esconderia o ciclo).
+        await tx.$executeRaw`SET LOCAL lock_timeout = '300ms'`;
+        await tx.userAccessToken.create({
+          data: { userId, tokenHash: hashSessionToken(generateSessionToken()), expiresAt: new Date(START.getTime() + 3_600_000), createdById: org.id },
+        });
+      },
+      { timeout: 15_000 },
+    );
+    await expect(pending).rejects.toMatchObject({ code: 'ACCESS_LINK_INVALID' });
+    expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash).toBeNull();
+  });
+
   it('corridas repetidas: nunca erro inesperado; ou a senha é criada antes, ou o link vira inválido', async () => {
     const org = await createUser(db, { email: 'org@mxpro.test', role: 'ORGANIZER' });
     for (let i = 0; i < 12; i++) {
