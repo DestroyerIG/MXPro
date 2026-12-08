@@ -93,12 +93,31 @@
         {{ g.missing.length === 1 ? '1 piloto confirmou' : g.missing.length + ' pilotos confirmaram' }} depois que o grid foi gerado e
         {{ g.missing.length === 1 ? 'está' : 'estão' }} fora dele:
       </p>
-      <p class="mt-1" data-testid="missing">
-        @for (m of g.missing; track m.registrationId; let last = $last) {
-          nº {{ m.raceNumber }} {{ m.pilotName }}{{ last ? '.' : ',' }}
+      <ul class="mt-2 grid gap-2" data-testid="missing">
+        @for (m of g.missing; track m.registrationId) {
+          <li class="flex flex-wrap items-center justify-between gap-2">
+            <span>nº {{ m.raceNumber }} {{ m.pilotName }}</span>
+            @if (g.canAppend) {
+              <button
+                uiButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                [disabled]="busy()"
+                [attr.aria-label]="'Incluir no fim do grid: nº ' + m.raceNumber + ' ' + m.pilotName"
+                (click)="askAppend(m)"
+              >
+                Incluir no fim do grid
+              </button>
+            }
+          </li>
         }
-      </p>
-      @if (g.canGenerate) {
+      </ul>
+      @if (g.canAppend) {
+        <p class="mt-2 text-ink-2">
+          Quem chega atrasado larga por último, continuando a sequência de horários{{ g.canGenerate ? '; ou gere o grid de novo.' : '.' }}
+        </p>
+      } @else if (g.canGenerate) {
         <p class="mt-1 text-ink-2">Gere o grid de novo para incluir.</p>
       }
     </div>
@@ -171,4 +190,10 @@
 
 <ui-confirm-dialog #regenerateDialog heading="Gerar o grid de novo?" confirmLabel="Gerar de novo" tone="primary" (confirmed)="generate()">
   <p>A ordem e os horários atuais serão substituídos. A geração anterior fica registrada na auditoria.</p>
+</ui-confirm-dialog>
+
+<ui-confirm-dialog #appendDialog heading="Incluir no fim do grid?" confirmLabel="Incluir no fim do grid" tone="primary" (confirmed)="append()">
+  @if (appendTarget(); as p) {
+    <p>#{{ p.raceNumber }} {{ p.pilotName }} larga às {{ appendTime() }}, no fim do grid.</p>
+  }
 </ui-confirm-dialog>

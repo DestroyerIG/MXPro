@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type { EnduroStartGridDto, EnduroStartPositionDto } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
+import { ToastService } from '../../../../shared/ui/toast/toast.service';
 import { enduroStartGridUrl } from '../events-api';
 import { settle } from '../events.testing';
 import { EnduroGrid } from './enduro-grid';
@@ -38,6 +39,8 @@ function grid(patch: Partial<EnduroStartGridDto> = {}): EnduroStartGridDto {
     confirmedCount: 2,
     canGenerate: true,
     lockedReason: null,
+    canAppend: false,
+    nextStartAt: null,
     ...patch,
   };
 }
@@ -54,7 +57,13 @@ const GENERATED: EnduroStartGridDto = grid({
   },
   // 08:00 e 08:02 em America/Sao_Paulo (UTC-3).
   positions: [pos(1, '12', '2027-03-13T11:00:00.000Z', { team: 'Equipe Serra' }), pos(2, '27', '2027-03-13T11:02:00.000Z', { inspectionStatus: 'PENDING' })],
+  canAppend: true,
+  nextStartAt: '2027-03-13T11:04:00.000Z',
 });
+
+const LUCAS = { registrationId: 'r88', raceNumber: '88', pilotName: 'Lucas Andrade', team: null, inspectionStatus: 'PENDING' } as const;
+/** Lucas confirmou depois do grid: está fora dele. */
+const LATE: EnduroStartGridDto = { ...GENERATED, stale: true, missing: [LUCAS] };
 
 describe('EnduroGrid (grid de largada do enduro)', () => {
   let http: HttpTestingController;
@@ -158,12 +167,82 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
       ...GENERATED,
       stale: true,
       positions: [pos(1, '12', '2027-03-13T11:00:00.000Z'), pos(2, '27', '2027-03-13T11:02:00.000Z', { active: false })],
-      missing: [{ registrationId: 'r88', raceNumber: '88', pilotName: 'Lucas Andrade', team: null, inspectionStatus: 'PENDING' }],
+      missing: [LUCAS],
     });
     expect(el.textContent).toContain('Grid desatualizado');
     expect(el.textContent).toContain('1 piloto confirmou depois que o grid foi gerado');
-    expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade.');
+    expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
     expect(rows()[1][4]).toBe('Saiu da categoria');
+  });
+
+  describe('incluir no fim do grid', () => {
+    const appendUrl = `${URL}/append`;
+    const missingButton = () => el.querySelector<HTMLButtonElement>('[data-testid="missing"] button');
+    const confirmAppend = () => [...el.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent?.trim() === 'Incluir no fim do grid')!;
+
+    it('o botão aparece na linha de quem está fora do grid; a confirmação mostra o horário que ele recebe', async () => {
+      const fixture = await setup(LATE);
+      expect(missingButton()?.textContent?.trim()).toBe('Incluir no fim do grid');
+      expect(missingButton()?.getAttribute('aria-label')).toBe('Incluir no fim do grid: nº 88 Lucas Andrade');
+      missingButton()!.click();
+      await fixture.whenStable();
+      const dialog = [...el.querySelectorAll('dialog')].find((d) => d.open)!;
+      // 11:04Z = 08:04 em America/Sao_Paulo (UTC-3).
+      expect(dialog.textContent).toContain('#88 Lucas Andrade larga às 08:04, no fim do grid.');
+      http.expectNone(appendUrl);
+    });
+
+    it('horário com segundos (intervalo de 30 s) aparece completo', async () => {
+      const fixture = await setup({ ...LATE, nextStartAt: '2027-03-13T11:04:30.000Z' });
+      missingButton()!.click();
+      await fixture.whenStable();
+      expect(el.textContent).toContain('larga às 08:04:30, no fim do grid.');
+    });
+
+    it('confirmar chama a API e a lista atualiza', async () => {
+      const fixture = await setup(LATE);
+      const toasts = TestBed.inject(ToastService);
+      missingButton()!.click();
+      await fixture.whenStable();
+      confirmAppend().click();
+      await settle();
+      const req = http.expectOne(appendUrl);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ registrationId: 'r88' });
+      req.flush({
+        ...GENERATED,
+        positions: [...GENERATED.positions, pos(3, '88', '2027-03-13T11:04:00.000Z', { pilotName: 'Lucas Andrade', inspectionStatus: 'PENDING' })],
+        nextStartAt: '2027-03-13T11:06:00.000Z',
+      });
+      await settle();
+      await fixture.whenStable();
+      expect(el.querySelector('[data-testid="missing"]')).toBeNull();
+      expect(rows()[2]).toEqual(['08:04', '88', 'Lucas Andrade', '-', 'Sem vistoria']);
+      expect(el.textContent).toContain('Pronto');
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['#88 Lucas Andrade incluído no fim do grid.', 'ok']);
+    });
+
+    it('erro da API aparece em toast', async () => {
+      const fixture = await setup(LATE);
+      const toasts = TestBed.inject(ToastService);
+      missingButton()!.click();
+      await fixture.whenStable();
+      confirmAppend().click();
+      await settle();
+      http
+        .expectOne(appendUrl)
+        .flush({ code: 'ENDURO_GRID_LOCKED', message: 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+      await fixture.whenStable();
+      expect(toasts.toasts().map((t) => [t.message, t.tone])).toContainEqual(['Este dia já foi oficializado; o grid não pode mais ser gerado de novo.', 'danger']);
+      expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
+    });
+
+    it('sem poder incluir (dia oficializado): a lista aparece sem o botão', async () => {
+      await setup({ ...LATE, canAppend: false, canGenerate: false, lockedReason: 'Este dia já foi oficializado; o grid não pode mais ser gerado de novo.' });
+      expect(el.querySelector('[data-testid="missing"]')?.textContent).toContain('nº 88 Lucas Andrade');
+      expect(missingButton()).toBeNull();
+    });
   });
 
   it('erro da API ao gerar aparece na tela', async () => {

@@ -8,10 +8,11 @@ import {
   ENDURO_GRID_METHOD_LABELS,
   type EnduroGridMethod,
   type EnduroStartGridDto,
+  type EnduroStartMissingDto,
   type EnduroStartPositionDto,
 } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
-import { formatCalendarDay, formatEventDay, formatEventTime } from '../../../../shared/format/date-time';
+import { formatCalendarDay, formatEventClock, formatEventDay, formatEventTime } from '../../../../shared/format/date-time';
 import { plural } from '../../../../shared/format/plural';
 import { Button } from '../../../../shared/ui/button/button';
 import { ConfirmDialog } from '../../../../shared/ui/confirm-dialog/confirm-dialog';
@@ -49,6 +50,12 @@ function inspectionNote(p: EnduroStartPositionDto): { label: string; tone: Statu
   return null;
 }
 
+/** "10:42" ou, com intervalo de 30 s, "10:42:30": o horário exato que o piloto recebe. */
+function exactStartTime(iso: string, timeZone: string): string {
+  const clock = formatEventClock(iso, timeZone);
+  return clock.endsWith(':00') ? clock.slice(0, 5) : clock;
+}
+
 /**
  * Grid de largada do Enduro (/painel/eventos/:id/enduro/:eventCategoryId/:day/grid).
  * O Enduro não tem bateria: a ordem e o horário de largada de cada piloto são por categoria e dia.
@@ -73,6 +80,7 @@ export class EnduroGrid {
   /** httpResource refaz o GET sozinho quando o dia (ou qualquer parâmetro da URL) muda. */
   protected readonly grid = httpResource<EnduroStartGridDto>(() => enduroStartGridUrl(this.id(), this.eventCategoryId(), this.day()));
   private readonly regenerateDialog = viewChild.required<ConfirmDialog>('regenerateDialog');
+  private readonly appendDialog = viewChild.required<ConfirmDialog>('appendDialog');
 
   /**
    * linkedSignal: signal gravável que se recalcula quando a "fonte" muda (aqui, o grid carregado).
@@ -136,6 +144,14 @@ export class EnduroGrid {
     };
   });
 
+  /** Piloto escolhido em "Incluir no fim do grid", esperando a confirmação. */
+  protected readonly appendTarget = signal<EnduroStartMissingDto | null>(null);
+  /** Horário que ele vai receber: calculado pela API (`nextStartAt`), com a mesma regra do grid. */
+  protected readonly appendTime = computed(() => {
+    const g = this.grid.hasValue() ? this.grid.value() : null;
+    return g?.nextStartAt ? exactStartTime(g.nextStartAt, g.timeZone) : null;
+  });
+
   protected readonly busy = signal(false);
   protected readonly downloading = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -183,6 +199,28 @@ export class EnduroGrid {
       this.toasts.show(`Grid gerado com ${plural(grid.positions.length, 'piloto', 'pilotos')}.`, { tone: 'ok' });
     } catch (err) {
       this.error.set(toApiProblem(err).message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected askAppend(pilot: EnduroStartMissingDto): void {
+    this.appendTarget.set(pilot);
+    this.appendDialog().open();
+  }
+
+  protected async append(): Promise<void> {
+    const pilot = this.appendTarget();
+    if (!pilot || this.busy()) return;
+    this.busy.set(true);
+    const day = this.day();
+    try {
+      const grid = await this.api.appendToEnduroGrid(this.id(), this.eventCategoryId(), day, { registrationId: pilot.registrationId });
+      if (this.day() !== day) return;
+      this.grid.set(grid);
+      this.toasts.show(`#${pilot.raceNumber} ${pilot.pilotName} incluído no fim do grid.`, { tone: 'ok' });
+    } catch (err) {
+      this.toasts.show(toApiProblem(err).message, { tone: 'danger' });
     } finally {
       this.busy.set(false);
     }

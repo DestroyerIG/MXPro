@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   AddEventCategoryRequest,
+  AppendEnduroGridRequest,
   CategoryDto,
   CategoryInput,
   ChampionshipDto,
@@ -135,6 +136,10 @@ export class EventsApi {
   // ─── Grid de largada do Enduro (por categoria e dia) ───
   generateEnduroGrid(eventId: string, eventCategoryId: string, day: string, body: GenerateEnduroGridRequest): Promise<EnduroStartGridDto> {
     return firstValueFrom(this.http.post<EnduroStartGridDto>(enduroStartGridUrl(eventId, eventCategoryId, day), body));
+  }
+  /** Piloto atrasado: entra na última posição do grid já gerado; devolve o grid atualizado. */
+  appendToEnduroGrid(eventId: string, eventCategoryId: string, day: string, body: AppendEnduroGridRequest): Promise<EnduroStartGridDto> {
+    return firstValueFrom(this.http.post<EnduroStartGridDto>(`${enduroStartGridUrl(eventId, eventCategoryId, day)}/append`, body));
   }
   /** PDF para imprimir; o nome do arquivo vem do servidor (content-disposition). */
   downloadEnduroGridPdf(eventId: string, eventCategoryId: string, day: string): Promise<void> {

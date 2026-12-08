@@ -2,7 +2,7 @@ import { SETTINGS_ID } from '@mxpro/db';
 import { DEFAULT_BRANDING } from '@mxpro/shared';
 import type { FastifyInstance } from 'fastify';
 import { buildEnduroGridPdfDoc, enduroGridFileName } from '../enduro/enduro-grid-pdf.ts';
-import { enduroStartGridForPdf, generateEnduroStartGrid, getEnduroStartGrid } from '../enduro/enduro-grid.service.ts';
+import { appendToEnduroStartGrid, enduroStartGridForPdf, generateEnduroStartGrid, getEnduroStartGrid } from '../enduro/enduro-grid.service.ts';
 import { CONTENT_TYPE, brandLogo } from '../results/official-files.ts';
 import { renderPdf } from '../results/official-pdf.ts';
 import { enduroGrid, saveEnduroTimes } from '../enduro/enduro-times.service.ts';
@@ -43,6 +43,12 @@ export async function enduroRoutes(app: FastifyInstance): Promise<void> {
   app.post('/events/:id/enduro/:eventCategoryId/:day/grid', { preHandler: staff }, async (request) => {
     const p = params(request.params);
     return generateEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+  });
+
+  // Piloto atrasado: entra na última posição, mesmo com passagem de CH lançada. Organizador e secretaria.
+  app.post('/events/:id/enduro/:eventCategoryId/:day/grid/append', { preHandler: staff }, async (request) => {
+    const p = params(request.params);
+    return appendToEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
   });
 
   app.get('/events/:id/enduro/:eventCategoryId/:day/grid.pdf', { preHandler: staff }, async (request, reply) => {

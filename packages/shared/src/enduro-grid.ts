@@ -38,6 +38,12 @@ export const generateEnduroGridSchema = z.object({
 });
 export type GenerateEnduroGridRequest = z.input<typeof generateEnduroGridSchema>;
 
+/** Corpo de POST …/grid/append: inclui um piloto confirmado no fim do grid já gerado. */
+export const appendEnduroGridSchema = z.object({
+  registrationId: z.uuid('Inscrição inválida.'),
+});
+export type AppendEnduroGridRequest = z.input<typeof appendEnduroGridSchema>;
+
 export interface EnduroStartMissingDto {
   registrationId: string;
   raceNumber: string;
@@ -80,4 +86,11 @@ export interface EnduroStartGridDto {
   canGenerate: boolean;
   /** Por que não dá para gerar (null quando `canGenerate`). */
   lockedReason: string | null;
+  /**
+   * Pode incluir piloto no fim do grid: grid gerado, dia não oficializado e evento aberto. Passagem de CH
+   * lançada não impede (é justamente o caso do piloto atrasado).
+   */
+  canAppend: boolean;
+  /** Horário (ISO, UTC) que o próximo piloto incluído no fim do grid recebe (null sem grid gerado). */
+  nextStartAt: string | null;
 }
