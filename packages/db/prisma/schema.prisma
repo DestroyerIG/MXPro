@@ -60,8 +60,29 @@ model User {
   timingEvents        TimingEvent[]
   officializedResults OfficialResult[]     @relation("OfficialResultOfficializedBy")
   reopenedResults     OfficialResult[]     @relation("OfficialResultReopenedBy")
+  accessTokens        UserAccessToken[]    @relation("UserAccessTokenUser")
+  accessTokensCreated UserAccessToken[]    @relation("UserAccessTokenCreatedBy")
 
   @@map("users")
+}
+
+/// Link de acesso de uso único (48 h) para a pessoa da equipe criar ou trocar a própria senha.
+/// Guardamos só o SHA-256 do token: quem ler o banco não consegue usar o link.
+model UserAccessToken {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  user        User      @relation("UserAccessTokenUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 (hex) do token enviado no link.
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Preenchido ao usar o link, ou ao invalidá-lo (novo link, desativação).
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(3)
+  createdById String?   @map("created_by") @db.Uuid
+  createdBy   User?     @relation("UserAccessTokenCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("user_access_tokens")
 }
 
 /// Sessão de login (cookie httpOnly). Guardamos só o HASH do token: quem ler o banco não consegue

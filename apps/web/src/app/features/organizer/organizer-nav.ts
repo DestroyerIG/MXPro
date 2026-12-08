@@ -20,6 +20,6 @@ export const ORGANIZER_NAV: readonly NavItem[] = [
   { path: 'resultados', label: 'Resultados', description: 'Resultados por bateria, fechamento e resultado oficial em PDF e planilha.' },
   { path: 'campeonato', label: 'Campeonato', description: 'Pontuação etapa a etapa, descarte e desempate.' },
   { path: 'financeiro', label: 'Financeiro', description: 'Pagamentos Pix, conciliação, estornos e baixas manuais.' },
-  { path: 'equipe', label: 'Equipe', description: 'Usuários da organização e seus perfis (secretaria, cronometristas).' },
+  { path: 'equipe', label: 'Equipe', description: 'Usuários da organização e seus perfis (secretaria, cronometristas).', roles: ['ORGANIZER'] },
   { path: 'configuracoes', label: 'Configurações', description: 'Marca: nome, cor e logo.', roles: ['ORGANIZER'] },
 ];

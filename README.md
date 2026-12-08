@@ -340,7 +340,13 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `POST /api/auth/login` | Login (e-mail e senha); cria sessão em cookie httpOnly. Limite: 10 tentativas/15 min por IP |
 | `POST /api/auth/logout` | Encerra a sessão (vale na hora) |
 | `GET /api/auth/me` | Usuário logado e validade da sessão |
-| `GET /api/users` | Equipe da organização — **somente organizador** |
+| `GET /api/users` | Equipe da organização (organizador, secretaria, cronometrista; pilotos fora), por nome: `id, name, email, role, active, createdAt, hasPassword` — **somente organizador** |
+| `POST /api/users` | Cadastra `{ name, email, role }` **sem senha** e devolve `{ user, accessToken, expiresAt }` (o token aparece só aqui). E-mail já usado, inclusive por piloto: `409 EMAIL_TAKEN` — **somente organizador** |
+| `PATCH /api/users/:id` | Muda `{ name?, role? }`. Trocar o próprio perfil: `409 SELF_CHANGE`; deixar o sistema sem organizador ativo: `409 LAST_ORGANIZER`; id de piloto: `404 USER_NOT_FOUND` — **somente organizador** |
+| `POST /api/users/:id/deactivate` · `/reactivate` | Desativa (encerra todas as sessões e invalida os links abertos; a si mesmo: `409 SELF_CHANGE`; último organizador: `409 LAST_ORGANIZER`) e reativa — **somente organizador** |
+| `POST /api/users/:id/access-link` | Novo link de acesso `{ accessToken, expiresAt }` (48 h, uso único; invalida os anteriores). Pessoa desativada: `409 USER_DEACTIVATED` — **somente organizador** |
+| `GET /api/access/:token` | Link de acesso: `{ name, email }`. Inexistente, usado, vencido ou de pessoa desativada: a mesma `404 ACCESS_LINK_INVALID`. Limite de 10/min por IP — público |
+| `POST /api/access/:token` | Cria a senha `{ password }` (8 a 200, a mesma regra da senha do piloto), marca o link como usado e encerra as sessões abertas; `204`. Limite de 10/min por IP — público |
 | `GET /api/settings/branding` | Marca do contratante (nome, destaque, cor, logo) — público |
 | `PUT /api/settings/branding` | Altera a marca — **somente organizador** |
 | `GET /api/championships` · `GET /api/championships/:id` | Campeonatos com o número de etapas e as regras (descarte e desempate) — organizador e secretaria |

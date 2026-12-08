@@ -1,0 +1,113 @@
+<header class="flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold">Equipe</h1>
+    <p class="mt-1 text-sm text-ink-2">Quem trabalha nos eventos. Cada pessoa cria a própria senha por um link que você envia.</p>
+  </div>
+  <button uiButton type="button" (click)="openNewMember()">Novo membro</button>
+</header>
+
+@if (list.error()) {
+  <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">
+    Não foi possível carregar a equipe agora.
+    <button uiButton type="button" size="sm" variant="secondary" class="ml-2" (click)="list.reload()">Tentar de novo</button>
+  </p>
+} @else if (list.isLoading() && !list.hasValue()) {
+  <p class="mt-4 text-sm text-ink-2" role="status">Carregando a equipe…</p>
+}
+
+@if (users().length) {
+  @if (hasSelf()) {
+    <p class="mt-3 text-sm text-ink-2">{{ selfHelp }}</p>
+  }
+  <div class="mt-4 overflow-x-auto rounded-md">
+    <table uiTable>
+      <thead>
+        <tr>
+          <th scope="col">Nome</th>
+          <th scope="col">E-mail</th>
+          <th scope="col">Perfil</th>
+          <th scope="col">Situação</th>
+          <th scope="col"><span class="sr-only">Ações</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (u of users(); track u.id) {
+          <tr>
+            <td>
+              <span class="block font-bold">{{ u.name }}</span>
+              @if (isSelf(u)) {
+                <span class="block text-xs text-ink-2">Você</span>
+              }
+            </td>
+            <td>{{ u.email }}</td>
+            <td>
+              <select
+                class="h-9 rounded-md border border-control bg-surface px-2 text-sm text-ink disabled:cursor-not-allowed disabled:bg-zebra disabled:text-ink-2"
+                [attr.aria-label]="'Perfil de ' + u.name"
+                [disabled]="isSelf(u) || isBusy(u)"
+                [attr.title]="isSelf(u) ? selfHelp : null"
+                (change)="changeRole(u, $event)"
+              >
+                @for (role of roles; track role) {
+                  <option [value]="role" [selected]="role === u.role">{{ labels[role] }}</option>
+                }
+              </select>
+            </td>
+            <td><ui-status-badge [tone]="status(u).tone">{{ status(u).label }}</ui-status-badge></td>
+            <td>
+              <span class="flex justify-end gap-2">
+                <button
+                  uiButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  [disabled]="!u.active || isSelf(u) || isBusy(u)"
+                  [attr.title]="isSelf(u) ? selfHelp : u.active ? null : 'Reative a pessoa antes de gerar um link.'"
+                  [attr.aria-label]="'Gerar link de acesso de ' + u.name"
+                  (click)="createLink(u)"
+                >
+                  Gerar link de acesso
+                </button>
+                @if (u.active) {
+                  <button
+                    uiButton
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    [disabled]="isSelf(u) || isBusy(u)"
+                    [attr.title]="isSelf(u) ? selfHelp : null"
+                    [attr.aria-label]="'Desativar ' + u.name"
+                    (click)="askDeactivate(u)"
+                  >
+                    Desativar
+                  </button>
+                } @else {
+                  <button
+                    uiButton
+                    type="button"
+                    size="sm"
+                    [disabled]="isBusy(u)"
+                    [attr.aria-label]="'Reativar ' + u.name"
+                    (click)="reactivate(u)"
+                  >
+                    Reativar
+                  </button>
+                }
+              </span>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<app-new-member-dialog (created)="onCreated($event)" />
+<app-access-link-dialog />
+<ui-confirm-dialog
+  [heading]="'Desativar ' + (pendingDeactivate()?.name ?? '') + '?'"
+  confirmLabel="Desativar"
+  (confirmed)="confirmDeactivate()"
+>
+  A pessoa sai de todas as sessões e não consegue mais entrar.
+</ui-confirm-dialog>

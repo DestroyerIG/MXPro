@@ -19,6 +19,8 @@ describe('OrganizerShell (layout do painel)', () => {
     // /painel abre o painel do evento, que busca a lista de eventos: responde vazio (o foco aqui é o menu).
     await new Promise((resolve) => setTimeout(resolve));
     TestBed.inject(HttpTestingController).match('/api/events').forEach((r) => r.flush({ events: [] }));
+    // /painel/equipe busca a lista da equipe: vazia também (a página tem teste próprio).
+    TestBed.inject(HttpTestingController).match((r) => r.url === '/api/users').forEach((r) => r.flush({ users: [] }));
     await harness.fixture.whenStable();
     const root = harness.routeNativeElement as HTMLElement;
     const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Menu do organizador"] a'));
@@ -40,10 +42,9 @@ describe('OrganizerShell (layout do painel)', () => {
     ]);
   });
 
-  it('área sem tela mostra a página provisória com o texto do item, e o menu acompanha', async () => {
+  it('a página da Equipe abre e o menu acompanha', async () => {
     const { root, links } = await open('/painel/equipe');
     expect(root.querySelector('h1')?.textContent).toContain('Equipe');
-    expect(root.textContent).toContain('Esta área ainda não foi construída');
     expect(links.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Equipe');
   });
 
@@ -94,7 +95,7 @@ describe('OrganizerShell (layout do painel)', () => {
 });
 
 describe('OrganizerShell: menu por perfil', () => {
-  it('secretaria não vê o item Configurações', async () => {
+  it('secretaria não vê os itens Equipe e Configurações', async () => {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: [provideRouter(routes, withComponentInputBinding()), provideTestHttp()] });
     await signInAs('SECRETARY');
@@ -106,6 +107,7 @@ describe('OrganizerShell: menu por perfil', () => {
     const root = harness.routeNativeElement as HTMLElement;
     const labels = Array.from(root.querySelectorAll('nav[aria-label="Menu do organizador"] a')).map((a) => a.textContent?.trim());
     expect(labels).toContain('Financeiro');
+    expect(labels).not.toContain('Equipe');
     expect(labels).not.toContain('Configurações');
   });
 });

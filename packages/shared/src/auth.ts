@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLES } from './roles.js';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './staff-users-defaults.js';
 
 /**
  * Contratos de autenticação usados pela API (validação) e pelo front (tipos).
@@ -17,6 +18,12 @@ export const loginRequestSchema = z.object({
   password: z.string('Informe a senha.').min(1, 'Informe a senha.').max(200, 'Senha longa demais.'),
 });
 export type LoginRequest = z.input<typeof loginRequestSchema>;
+
+/** Senha nova (conta do piloto e link de acesso da equipe): mesma regra e mesmas mensagens. */
+export const newPasswordSchema = z
+  .string('Crie uma senha.')
+  .min(PASSWORD_MIN_LENGTH, `Use pelo menos ${PASSWORD_MIN_LENGTH} caracteres na senha.`)
+  .max(PASSWORD_MAX_LENGTH, 'Senha longa demais.');
 
 export const sessionUserSchema = z.object({
   id: z.uuid(),

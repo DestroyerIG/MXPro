@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newPasswordSchema } from './auth.js';
 import { INSPECTION_STATUSES, RACE_NUMBER_PATTERN } from './registrations-defaults.js';
 
 export * from './registrations-defaults.js';
@@ -20,10 +21,7 @@ export const pilotAccountSchema = z.object({
     .trim()
     .toLowerCase()
     .pipe(z.email('Informe um e-mail válido.').max(254, 'E-mail longo demais.')),
-  password: z
-    .string('Crie uma senha.')
-    .min(8, 'Use pelo menos 8 caracteres na senha.')
-    .max(200, 'Senha longa demais.'),
+  password: newPasswordSchema,
   acceptPrivacy: z.literal(true, 'Aceite a política de privacidade para criar a conta.'),
 });
 export type PilotAccountInput = z.input<typeof pilotAccountSchema>;
