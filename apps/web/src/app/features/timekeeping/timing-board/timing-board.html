@@ -14,23 +14,24 @@
   - `roomy:` = `tall:` com altura de sobra (tablet de pé, 1280×800+): tamanhos grandes de antes. Entre os dois
     (tela larga e baixa), tamanhos compactos: cabeçalho de altura fixa (uma linha) e faixa de uma linha, para
     caberem duas fileiras de cartões sem rolar, mesmo com recusas, avisos ou ação armada.
-  - celular (sem variante): cabeçalho e faixa ROLAM junto com os cartões ([data-scroll]); ficam fixos só os
-    erros vermelhos (sticky), o teclado e a barra de ações.
+  - celular (sem variante): o cabeçalho ROLA junto com os cartões ([data-scroll]); erros vermelhos e faixa de
+    avisos ficam grudados no topo (um bloco sticky), e o teclado e a barra de ações ficam fixos.
   Deitado (`landscape:`), o teclado vai para o lado dos cartões em vez de roubar altura.
 -->
 <div class="flex h-dvh flex-col bg-canvas">
   <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-y-auto landscape:grid-cols-[minmax(0,1fr)_auto] tall:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
     <!-- `tall:contents`: na tela larga este contêiner "some" e os filhos viram linhas da grade de cima. -->
-    <div data-scroll class="min-h-44 overflow-y-auto tall:contents">
+    <!-- scroll-pt-28: o foco/rolagem automática deixa o cartão abaixo do bloco grudado de avisos (h-24), não embaixo dele. -->
+    <div data-scroll class="min-h-44 scroll-pt-28 overflow-y-auto tall:contents">
       <!--
         Cabeçalho grafite (PDF): bateria, relógio, estado da prova e da conexão.
         Tela larga e baixa: altura FIXA, nome cortado com "…", avisos de conexão sem quebrar. Assim nada que muda
         no meio da prova (queda de conexão, relógio, nome longo) empurra os cartões para baixo.
-        - a partir de `lg` (notebook): h-19, tudo numa linha;
-        - mais estreita (768–1023 px): h-29, duas linhas: [nome + relógio] em cima, avisos de conexão embaixo,
-          na largura toda (os 3 cabem numa linha a partir de 768 px).
+        - a partir de `lg` (notebook): h-20, tudo numa linha (cabe o botão LARGADA de 64 px + py-2);
+        - mais estreita (768–1023 px): h-30, duas linhas: [nome + LARGADA/relógio] em cima, avisos de conexão
+          embaixo, na largura toda (os 3 cabem numa linha a partir de 768 px). 64 + 8 + 32 + 16 = 120 px.
       -->
-      <header class="grid gap-x-4 gap-y-2 bg-chrome px-4 py-2 text-on-chrome sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-center tall:col-span-full tall:h-29 tall:grid-cols-[minmax(0,1fr)_auto] tall:overflow-hidden tall:lg:h-19 tall:lg:grid-cols-[minmax(0,1fr)_auto_auto] roomy:h-auto roomy:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] roomy:gap-3 roomy:overflow-visible roomy:py-3">
+      <header class="grid gap-x-4 gap-y-2 bg-chrome px-4 py-2 text-on-chrome sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-center tall:col-span-full tall:h-30 tall:grid-cols-[minmax(0,1fr)_auto] tall:overflow-hidden tall:lg:h-20 tall:lg:grid-cols-[minmax(0,1fr)_auto_auto] roomy:h-auto roomy:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] roomy:gap-3 roomy:overflow-visible roomy:py-3">
         <div class="min-w-0">
           <h1 class="truncate text-lg font-bold roomy:text-xl">{{ heatTitle() }}</h1>
           <div class="flex flex-wrap items-center gap-x-3 tall:flex-nowrap roomy:block">
@@ -83,10 +84,15 @@
       </header>
 
       <!--
-        Sempre à vista: erros graves de gravação. `sticky top-0`: no celular, quando o cabeçalho sai da tela
-        rolando, este bloco gruda no topo da área que rola. Na tela larga fica no lugar (`tall:static`).
+        Celular (fora do `tall:`): erros graves + faixa de avisos num bloco só, `sticky top-0`. Quando o
+        cabeçalho sai da tela rolando, o bloco gruda no topo da área que rola: o aviso com "Desfazer" continua à
+        vista com o dedo lá embaixo nos cartões. Sticky ocupa lugar no fluxo (não flutua por cima de cartão): os
+        cartões passam POR BAIXO dele só ao rolar, com fundo opaco e z acima deles.
+        Tela larga (`tall:contents`): o bloco some e os dois filhos voltam a ser linhas da grade, como antes.
       -->
-      <div data-fixed-alerts class="sticky top-0 z-10 tall:static tall:col-span-full">
+      <div data-sticky-notices class="sticky top-0 z-20 bg-canvas tall:contents">
+      <!-- Sempre à vista: erros graves de gravação. -->
+      <div data-fixed-alerts class="tall:col-span-full">
         @if (session.storageError()) {
           <div class="bg-danger px-4 py-2 text-sm font-bold text-on-state sm:px-6 roomy:py-3 roomy:text-base" role="alert">
             Não foi possível salvar no aparelho. Os toques não estão sendo registrados.
@@ -213,6 +219,7 @@
           </div>
         }
       </div>
+      </div><!-- fim de [data-sticky-notices] (filhos sem recuo extra para o diff ficar pequeno) -->
 
       <!--
         Na tela larga só o <main> rola; altura mínima de uma fileira de cartões (se não couber, a região inteira rola).

@@ -848,7 +848,8 @@ describe('TimingBoard (tela de pista)', () => {
       const band = el.querySelector('[data-band]')!;
       expect(el.querySelector('[data-notices]')!.className).toContain('overflow-y-auto');
       expect(band.contains(el.querySelector('[data-duplicate]'))).toBe(true);
-      expect(band.nextElementSibling!.tagName).toBe('MAIN'); // na ordem do documento, antes dos cartões
+      // na ordem do documento, antes dos cartões (dentro do bloco grudado de avisos, que vem logo antes do <main>)
+      expect(band.parentElement!.nextElementSibling!.tagName).toBe('MAIN');
     });
 
     it('recusados, "aguardando..." e "Entre de novo" ficam na faixa, não no cabeçalho (o cabeçalho não cresce)', async () => {
@@ -869,8 +870,9 @@ describe('TimingBoard (tela de pista)', () => {
       }
       expect(strip.contains(button('2 recusados'))).toBe(true);
       // tela larga a partir de lg: cabeçalho de altura fixa, nome cortado, avisos de conexão sem quebrar
-      // tela larga e baixa: cabeçalho de altura fixa (2 linhas entre 768 e 1023 px, 1 linha a partir de lg)
-      expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['tall:h-29', 'tall:lg:h-19', 'tall:overflow-hidden', 'roomy:h-auto']));
+      // tela larga e baixa: cabeçalho de altura fixa (2 linhas entre 768 e 1023 px, 1 linha a partir de lg),
+      // com espaço para o botão LARGADA de 64 px antes da largada (nada cortado)
+      expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['tall:h-30', 'tall:lg:h-20', 'tall:overflow-hidden', 'roomy:h-auto']));
       expect(el.querySelector('[data-timekeeper]')!.className).toContain('truncate');
     });
 
@@ -902,7 +904,7 @@ describe('TimingBoard (tela de pista)', () => {
     describe('cabe no celular (retrato e deitado) com teclado aberto', () => {
       const tokens = (e: Element) => e.className.split(/\s+/);
 
-      it('no celular, cabeçalho e faixa de avisos rolam junto com os cartões', async () => {
+      it('no celular, o cabeçalho rola junto com os cartões', async () => {
         const { el } = await setup();
         const scroll = el.querySelector('[data-scroll]')!;
         // celular: um só contêiner rola cabeçalho + avisos + cartões; no tablet alto (`tall:`) ele some (contents)
@@ -916,15 +918,24 @@ describe('TimingBoard (tela de pista)', () => {
         expect(tokens(main)).toEqual(expect.arrayContaining(['tall:overflow-y-auto', 'tall:min-h-44']));
       });
 
-      it('erros vermelhos ficam fixos no topo enquanto o resto rola', async () => {
+      it('erros vermelhos e faixa de avisos ficam grudados no topo (um bloco sticky) enquanto cabeçalho e cartões rolam', async () => {
         const { el, card, until } = await setup();
         vi.spyOn(TestBed.inject(TimingStore), 'add').mockRejectedValue(new Error('QuotaExceededError'));
         card('27').click(); // a gravação falha: erro fixo vermelho
         await until(() => expect(el.querySelector('[role="alert"]')).not.toBeNull());
+        const block = el.querySelector('[data-sticky-notices]')!;
+        // fundo opaco e z acima dos cartões; no `tall:` o bloco some (contents) e nada muda lá
+        expect(tokens(block)).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-20', 'bg-canvas', 'tall:contents']));
         const fixed = el.querySelector('[data-fixed-alerts]')!;
-        expect(tokens(fixed)).toEqual(expect.arrayContaining(['sticky', 'top-0', 'tall:static']));
         expect(fixed.contains(el.querySelector('[role="alert"]'))).toBe(true);
-        expect(el.querySelector('[data-scroll]')!.contains(fixed)).toBe(true);
+        expect(block.contains(fixed)).toBe(true);
+        expect(block.contains(el.querySelector('[data-band]'))).toBe(true);
+        expect(block.contains(el.querySelector('header'))).toBe(false);
+        expect(block.contains(el.querySelector('main'))).toBe(false);
+        // no fluxo (não flutua por cima dos cartões): dentro da área que rola, antes do <main>
+        expect(el.querySelector('[data-scroll]')!.contains(block)).toBe(true);
+        expect(block.nextElementSibling).toBe(el.querySelector('main'));
+        expect(tokens(el.querySelector('[data-scroll]')!)).toContain('scroll-pt-28');
       });
 
       it('ação armada aparece POR CIMA da faixa de avisos (caixa de altura fixa): armar não empurra os cartões', async () => {
