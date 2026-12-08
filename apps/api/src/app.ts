@@ -14,6 +14,7 @@ import { championshipStandingsRoutes } from './routes/championship-standings.ts'
 import { championshipRoutes } from './routes/championships.ts';
 import { enduroRoutes } from './routes/enduro.ts';
 import { eventRoutes } from './routes/events.ts';
+import { accessRoutes, maskAccessToken } from './routes/access.ts';
 import { authRoutes } from './routes/auth.ts';
 import { healthRoutes } from './routes/health.ts';
 import { liveRoutes } from './routes/live.ts';
@@ -65,6 +66,15 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
             level: config.logLevel,
             // Nunca registrar cookie/senha/token nos logs.
             redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+            // O link de acesso leva o token na URL: o log da requisição mostra a URL sem ele.
+            serializers: {
+              req: (req) => ({
+                method: req.method,
+                url: maskAccessToken(req.url ?? ''),
+                host: req.headers.host,
+                remoteAddress: (req as { ip?: string }).ip,
+              }),
+            },
             ...(config.nodeEnv === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
           },
     // Atrás de proxy reverso (HTTPS) o IP real vem do cabeçalho; necessário para limitar tentativas por IP.
@@ -107,6 +117,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(healthRoutes);
       await api.register(authRoutes);
       await api.register(userRoutes);
+      await api.register(accessRoutes);
       await api.register(settingsRoutes);
       await api.register(championshipRoutes);
       await api.register(championshipStandingsRoutes);
