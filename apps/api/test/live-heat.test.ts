@@ -169,6 +169,7 @@ describe('computeLiveHeat', () => {
     await db.gridPosition.deleteMany({ where: { heatId: s.heat.id } });
     const dto = (await computeLiveHeat(db, s.heat.id, 1, now))!;
     expect(dto.categories[0]!.rows.map((r) => r.raceNumber)).toEqual(['14', '22']);
+    expect(dto.categories[0]!.rows[0]).not.toHaveProperty('registrationId'); // público: sem id da inscrição
   });
 
   it('sem largada e sem horário previsto: day nulo', async () => {

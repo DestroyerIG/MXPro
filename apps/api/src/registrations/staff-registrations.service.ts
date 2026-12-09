@@ -8,7 +8,7 @@ import {
 import { AppError } from '../errors.ts';
 import { editableEvent, existingEvent, fieldError } from '../events/event-guard.ts';
 import { MANUAL_PIX_PROVIDER } from '../payments/pix.service.ts';
-import { activeWhere, expireStaleHolds, lockCategory, mapUniqueError, numberTaken } from './registrations.service.ts';
+import { expireStaleHolds, lockCategory, mapUniqueError } from './registrations.service.ts';
 
 /**
  * Lista de inscritos, check-in/vistoria e troca de nº de largada (secretaria e organizador),
@@ -103,7 +103,7 @@ export async function setInspection(
 
 /**
  * Troca do nº de largada pela equipe (ADR 0004: o piloto escolhe, a secretaria ajusta). Mesma
- * trava e mesmas checagens da inscrição; a troca fica na auditoria com motivo, antes e depois.
+ * trava da inscrição (o nº pode repetir na categoria); a troca fica na auditoria com motivo, antes e depois.
  */
 export async function changeRaceNumber(
   db: PrismaClient,
@@ -123,12 +123,8 @@ export async function changeRaceNumber(
 
   try {
     await db.$transaction(async (tx) => {
+      // O nº pode repetir na categoria (pilotos diferentes): não há checagem de número em uso.
       await lockCategory(tx, reg.eventCategoryId);
-      await expireStaleHolds(tx, { eventCategoryId: reg.eventCategoryId }, now);
-      const taken = await tx.registration.count({
-        where: { eventCategoryId: reg.eventCategoryId, raceNumber, id: { not: id }, ...activeWhere(now) },
-      });
-      if (taken > 0) throw numberTaken(raceNumber);
       await tx.registration.update({ where: { id }, data: { raceNumber } });
       await tx.auditLog.create({
         data: {
@@ -145,7 +141,7 @@ export async function changeRaceNumber(
     });
   } catch (err) {
     if (err instanceof AppError) throw err;
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') mapUniqueError(err, raceNumber);
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') mapUniqueError(err);
     throw err;
   }
   return toStaffDto(await findInEvent(db, eventId, id));

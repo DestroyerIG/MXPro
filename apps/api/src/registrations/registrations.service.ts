@@ -145,7 +145,6 @@ export function expireStaleHolds(tx: Prisma.TransactionClient, where: Prisma.Reg
   });
 }
 
-export const numberTaken = (n: string) => fieldError('raceNumber', `O número ${n} já está em uso nesta categoria. Escolha outro.`);
 const alreadyRegistered = () =>
   new AppError(409, 'ALREADY_REGISTERED', 'Você já tem uma inscrição nesta categoria. Veja em "Minhas inscrições".');
 
@@ -163,7 +162,7 @@ async function checkAvailability(
 }
 
 /**
- * Número livre e vaga (sem olhar a janela de inscrições). A inscrição manual usa só esta parte: a
+ * Piloto ainda não inscrito na categoria e vaga (sem olhar a janela de inscrições; o nº pode repetir). A inscrição manual usa só esta parte: a
  * secretaria pode inscrever com o prazo público já encerrado.
  */
 export async function checkSlots(
@@ -175,18 +174,16 @@ export async function checkSlots(
   await expireStaleHolds(tx, { eventCategoryId: ec.id }, now);
   const others = { eventCategoryId: ec.id, ...activeWhere(now), ...(input.exceptId ? { id: { not: input.exceptId } } : {}) };
   if (input.pilotId && (await tx.registration.count({ where: { ...others, pilotId: input.pilotId } })) > 0) throw alreadyRegistered();
-  if ((await tx.registration.count({ where: { ...others, raceNumber: input.raceNumber } })) > 0) throw numberTaken(input.raceNumber);
   if (ec.maxEntries !== null && (await tx.registration.count({ where: others })) >= ec.maxEntries) {
     throw new AppError(409, 'CATEGORY_FULL', 'As vagas desta categoria acabaram.');
   }
 }
 
 /** Erro de índice único do banco (corrida que passou pelas checagens) → mensagem certa. */
-export function mapUniqueError(err: unknown, raceNumber: string): never {
+export function mapUniqueError(err: unknown): never {
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
     const target = JSON.stringify(err.meta ?? {});
     if (target.includes('email')) throw fieldError('account.email', 'Já existe uma conta com este e-mail. Entre com ela para se inscrever.');
-    if (target.includes('race_number')) throw numberTaken(raceNumber);
     throw alreadyRegistered();
   }
   throw err;
@@ -292,7 +289,7 @@ export async function createRegistration(
       return { registrationId: registration.id, user: newUser };
     });
   } catch (err) {
-    mapUniqueError(err, input.raceNumber);
+    mapUniqueError(err);
   }
 
   // A conta nova já entra (o piloto vai direto para o pagamento).
@@ -381,7 +378,7 @@ export async function renewPix(pix: PixDeps, id: string, user: SessionUser, now:
         if (count !== 1) throw alreadyConfirmed();
       });
     } catch (err) {
-      mapUniqueError(err, reg.raceNumber);
+      mapUniqueError(err);
     }
   }
   let pixError: string | null = null;

@@ -292,7 +292,7 @@ export async function getCategoryDayDetail(db: PrismaClient, eventId: string, ev
   const active = activeHeats(heats);
 
   const heatDtos = await Promise.all(
-    active.map(async (r) => ({ ...liveHeatFromResolved(r, now.getTime(), now)!, people: await reviewPeople(db, r) })),
+    active.map(async (r) => ({ ...liveHeatFromResolved(r, now.getTime(), now, { withRegistrationId: true })!, people: await reviewPeople(db, r) })),
   );
   const current = summary.state === 'OFFICIAL' ? summary.current : null;
   const dayDto: LiveDayDto = {

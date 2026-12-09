@@ -105,7 +105,7 @@ export async function createManualRegistration(
       if (owner) throw pilotEmailExists(owner.id);
     }
     if (err instanceof AppError) throw err;
-    mapUniqueError(err, input.raceNumber);
+    mapUniqueError(err);
   }
   return toStaffDto(await findInEvent(db, eventId, registrationId));
 }

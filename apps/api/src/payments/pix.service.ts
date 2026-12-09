@@ -403,8 +403,8 @@ export async function applyOrder(db: PrismaClient, paymentId: string, order: Mer
 }
 
 /**
- * Pix pago depois de a reserva vencer (ADR 0004): confirma se ainda houver vaga e o número estiver
- * livre. Se não, a inscrição fica vencida com pagamento PAGO, o caso "pago sem vaga" que a
+ * Pix pago depois de a reserva vencer (ADR 0004): confirma se ainda houver vaga e o piloto não tiver
+ * outra inscrição ativa na categoria (o nº pode repetir). Se não, a inscrição fica vencida com pagamento PAGO, o caso "pago sem vaga" que a
  * secretaria resolve (estorno ou exceção).
  */
 async function reinstate(db: PrismaClient, paymentId: string, now: Date): Promise<ApplyResult> {
@@ -431,7 +431,7 @@ async function reinstate(db: PrismaClient, paymentId: string, now: Date): Promis
     });
     return count === 1 ? 'paid' : 'paid-no-slot';
   } catch (err) {
-    // Número de largada (ou o piloto) já tem outra inscrição ativa na categoria.
+    // O piloto já tem outra inscrição ativa na categoria.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return 'paid-no-slot';
     throw err;
   }

@@ -89,6 +89,12 @@ describe('recentPasses', () => {
     expect(recentPasses(entries, events, START, 10)[0]).toMatchObject({ raceNumber: '99', lap: 1 });
   });
 
+  it('nº repetido na bateria (pilotos diferentes): vem o primeiro nome junto', () => {
+    const twins: HeatEntry[] = [...entries, { key: 'r27b', registrationId: 'r27b', raceNumber: '27', pilotName: 'Ana Souza', eventCategoryId: 'c1', provisional: false }];
+    const events = [ev('LAP_PASS', 'r27', 75_000), ev('LAP_PASS', 'r27b', 76_000), ev('LAP_PASS', 'r14', 77_000)];
+    expect(recentPasses(twins, events, START, 10).map((p) => p.raceNumber)).toEqual(['14', '27 Ana', '27 Rafael']);
+  });
+
   it('respeita o limite', () => {
     const events = [1, 2, 3].map((i) => ev('LAP_PASS', 'r27', i * 70_000));
     expect(recentPasses(entries, events, START, 2)).toHaveLength(2);

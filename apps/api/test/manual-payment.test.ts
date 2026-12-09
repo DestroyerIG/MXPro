@@ -200,7 +200,7 @@ describe('baixa manual', () => {
     expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: [['manual', 'PAID']] });
   });
 
-  it('confirma inscrição VENCIDA se ainda há vaga e o número está livre', async () => {
+  it('confirma inscrição VENCIDA se ainda há vaga', async () => {
     const { organizer, registration, url } = await setup({ maxEntries: 2, hold: null, status: 'EXPIRED' });
     expect((await organizer('POST', url, REASON)).statusCode).toBe(200);
     expect(await state(registration.id)).toEqual({ reg: 'CONFIRMED', hold: null, payments: [['manual', 'PAID']] });
@@ -214,21 +214,16 @@ describe('baixa manual', () => {
     });
     const res = await organizer('POST', url, REASON);
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'NO_SLOT', message: 'Não há mais vaga ou o número foi ocupado nesta categoria.' });
+    expect(res.json()).toMatchObject({ code: 'NO_SLOT', message: 'Não há mais vaga nesta categoria ou o piloto já tem outra inscrição ativa nela.' });
     expect(await state(registration.id)).toMatchObject({ reg: 'PENDING_PAYMENT', payments: [] }); // nada muda (transação desfeita)
   });
 
-  it('recusa VENCIDA sem vaga ou com o número ocupado, sem confirmar nem criar pagamento', async () => {
+  it('recusa VENCIDA sem vaga, sem confirmar nem criar pagamento (nº repetido de outro piloto não impede)', async () => {
     const { organizer, event, ec, registration, url } = await setup({ hold: null, status: 'EXPIRED' });
     const other = await createUser(db, { email: 'outro@mxpro.test', role: 'PILOT' });
-    const taker = await db.registration.create({
+    await db.registration.create({
       data: { eventId: event.id, eventCategoryId: ec.id, pilotId: other.id, raceNumber: '27', bike: 'KTM', entryFeeCents: 15000, holdExpiresAt: minutes(30) },
     });
-    const taken = await organizer('POST', url, REASON);
-    expect(taken.statusCode).toBe(409);
-    expect(taken.json().code).toBe('NO_SLOT');
-
-    await db.registration.update({ where: { id: taker.id }, data: { raceNumber: '99' } });
     await db.eventCategory.update({ where: { id: ec.id }, data: { maxEntries: 1 } });
     const full = await organizer('POST', url, REASON);
     expect(full.statusCode).toBe(409);

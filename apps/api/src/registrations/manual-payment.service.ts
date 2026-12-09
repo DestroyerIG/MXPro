@@ -12,7 +12,7 @@ import { findInEvent, toStaffDto } from './staff-registrations.service.ts';
  * secretaria, Pix direto.
  */
 
-const noSlot = () => new AppError(409, 'NO_SLOT', 'Não há mais vaga ou o número foi ocupado nesta categoria.');
+const noSlot = () => new AppError(409, 'NO_SLOT', 'Não há mais vaga nesta categoria ou o piloto já tem outra inscrição ativa nela.');
 
 export async function confirmPaymentManually(
   db: PrismaClient,
@@ -28,7 +28,7 @@ export async function confirmPaymentManually(
 
   try {
     await db.$transaction(async (tx) => {
-      // Trava da categoria (vaga e número) + trava da linha: duas baixas simultâneas na mesma
+      // Trava da categoria (vaga) + trava da linha: duas baixas simultâneas na mesma
       // inscrição ficam em fila; a segunda já encontra CONFIRMED e recebe 409.
       await lockCategory(tx, eventCategoryId);
       await tx.$executeRaw`SELECT 1 FROM "registrations" WHERE "id" = ${id}::uuid FOR UPDATE`;

@@ -105,6 +105,9 @@
   linha às ações do piloto (penalidade, desclassificar, desfazer), a tela de revisão procura a pessoa por
   **(`categoryId`, `raceNumber`)**: `ReviewPersonDto` traz o `categoryId` do catálogo, o mesmo da `LiveCategoryDto`,
   e o número de largada é único por categoria (índice no banco).
+- **Atualização (09/12/2026):** o nº pode repetir na mesma categoria. A revisão passou a receber o `registrationId`
+  em cada linha (`LiveRowDto.registrationId`, só na rota do painel; o ao vivo público continua sem ele) e acha a
+  pessoa por ele. O par (`categoryId`, `raceNumber`) fica só como reserva, e só quando aponta um piloto.
 - Só pelo número, uma bateria mista com o mesmo número em duas categorias mandaria a correção para o piloto errado.
   Linha sem pessoa correspondente fica sem ações.
 

@@ -396,6 +396,31 @@ describe('ResultReview (/painel/resultados/:eventId/:eventCategoryId/:day)', () 
     expect(req.request.body).toEqual({ registrationId: MX2_7, penaltyMs: 10_000, reason: 'Largada queimada' });
   });
 
+  it('mesmo nº na mesma categoria: cada linha acha o piloto pelo registrationId da linha', async () => {
+    const CAT = '019a8f00-0000-7000-8000-0000000001a2';
+    const ANA = '019a8f00-0000-7000-8000-0000000007b0';
+    const BIA = '019a8f00-0000-7000-8000-0000000007b1';
+    const base = detailDto({ categoryId: CAT, categoryName: 'MX2', unresolvedCount: 0 }, { unresolved: [], events: [] });
+    const heat = base.heats[0]!;
+    const row = { position: 1, raceNumber: '7', displayName: 'x', team: null, laps: 3, bestLapMs: null, lastLapMs: null, totalTimeMs: null, gap: null, status: 'CLASSIFIED' as const, penaltyMs: 0 };
+    await setup({
+      ...base,
+      heats: [
+        {
+          ...heat,
+          categories: [{ ...heat.categories[0]!, categoryId: CAT, categoryName: 'MX2', rows: [{ ...row, registrationId: BIA }, { ...row, position: 2, registrationId: ANA }] }],
+          people: [
+            { registrationId: ANA, raceNumber: '7', fullName: 'Ana Souza', team: null, categoryId: CAT },
+            { registrationId: BIA, raceNumber: '7', fullName: 'Bia Lima', team: null, categoryId: CAT },
+          ],
+        },
+      ],
+    });
+    const names = [...el.querySelectorAll('[data-heat="' + HEAT_ID + '"] tbody tr')].map((tr) => text(tr));
+    expect(names[0]).toContain('Bia Lima');
+    expect(names[1]).toContain('Ana Souza');
+  });
+
   it('linha sem inscrição da categoria: sem ações (nunca cai no nº sozinho)', async () => {
     const base = detailDto({ unresolvedCount: 0 }, { unresolved: [] });
     const heat = base.heats[0]!;

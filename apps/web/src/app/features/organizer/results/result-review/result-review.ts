@@ -114,7 +114,7 @@ export class ResultReview {
     return d.heats.map((h) => {
       const category = h.categories.find((c) => c.categoryId === categoryId) ?? null;
       const rows: ReviewRow[] = (category?.rows ?? []).map((row) => {
-        const person = personFor(h, categoryId, row.raceNumber);
+        const person = personFor(h, categoryId, row);
         const events = person ? d.events.filter((e) => e.heatId === h.heat.id && e.registrationId === person.registrationId) : [];
         return { row, person, events };
       });
@@ -328,10 +328,12 @@ function normalize(text: string): string {
 }
 
 /**
- * A inscrição de uma linha. O ao vivo só traz o nº, e numa bateria mista o mesmo nº pode existir em duas
- * categorias; o par (categoria do catálogo, nº) é único. Sem par, nulo: a linha fica sem ações, para a
- * correção nunca ir para o piloto de outra categoria.
+ * A inscrição de uma linha. A revisão traz o `registrationId` da linha: o nº pode repetir, até na mesma
+ * categoria. Sem id (resposta antiga), cai no par (categoria do catálogo, nº) só quando ele é de um piloto só.
+ * Sem inscrição achada, nulo: a linha fica sem ações, para a correção nunca ir para outro piloto.
  */
-function personFor(heat: ReviewHeat, categoryId: string, raceNumber: string): ReviewPersonDto | null {
-  return heat.people.find((p) => p.categoryId === categoryId && p.raceNumber === raceNumber) ?? null;
+function personFor(heat: ReviewHeat, categoryId: string, row: { raceNumber: string; registrationId?: string }): ReviewPersonDto | null {
+  if (row.registrationId) return heat.people.find((p) => p.registrationId === row.registrationId) ?? null;
+  const matches = heat.people.filter((p) => p.categoryId === categoryId && p.raceNumber === row.raceNumber);
+  return matches.length === 1 ? matches[0]! : null;
 }

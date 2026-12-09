@@ -128,13 +128,11 @@ describe('inscrição manual: piloto existente', () => {
 });
 
 describe('inscrição manual: regras de vaga, número e evento', () => {
-  it('número em uso: mesma resposta (campo raceNumber, mesma mensagem) da inscrição pública', async () => {
+  it('número repetido na categoria é aceito para outro piloto (a pista diferencia pelo nome)', async () => {
     const { ec, url } = await setup();
     expect((await sec('POST', url, body(ec.id, { name: 'Rafael Menezes' }))).statusCode).toBe(201);
-    const res = await sec('POST', url, body(ec.id, { name: 'Lucas Andrade' }));
-    expect(res.statusCode).toBe(400);
-    expect(res.json().details).toEqual([{ field: 'raceNumber', message: 'O número 27 já está em uso nesta categoria. Escolha outro.' }]);
-    expect(await db.user.count({ where: { name: 'Lucas Andrade' } })).toBe(0); // tudo ou nada
+    expect((await sec('POST', url, body(ec.id, { name: 'Lucas Andrade' }))).statusCode).toBe(201);
+    expect(await db.registration.count({ where: { eventCategoryId: ec.id, raceNumber: '27' } })).toBe(2);
   });
 
   it('categoria lotada: 409 CATEGORY_FULL', async () => {

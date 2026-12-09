@@ -61,17 +61,12 @@ describe('inscrições: regras do banco', () => {
     await expect(registration(s, { pilotId: other.id, raceNumber: 'A1' })).rejects.toThrow();
   });
 
-  it('o mesmo número não se repete entre inscrições ATIVAS da categoria; vencida libera o número', async () => {
+  it('o mesmo número pode repetir na categoria para pilotos diferentes (o banco não trava o nº)', async () => {
     const s = await setup();
-    const first = await registration(s);
+    await registration(s);
     const other = await createUser(db, { email: 'outro@mxpro.test', role: 'PILOT' });
-    await expect(registration(s, { pilotId: other.id })).rejects.toThrow(/race_number|Unique/i);
-    // "05" e "5" são números diferentes.
-    await expect(registration(s, { pilotId: other.id, raceNumber: '027' })).resolves.toBeTruthy();
-
-    await db.registration.update({ where: { id: first.id }, data: { status: 'EXPIRED', holdExpiresAt: null } });
-    const third = await createUser(db, { email: 'terceiro@mxpro.test', role: 'PILOT' });
-    await expect(registration(s, { pilotId: third.id })).resolves.toMatchObject({ raceNumber: '27' });
+    await expect(registration(s, { pilotId: other.id })).resolves.toMatchObject({ raceNumber: '27' });
+    expect(await db.registration.count({ where: { eventCategoryId: s.ec.id, raceNumber: '27' } })).toBe(2);
   });
 
   it('um piloto tem uma inscrição ativa por categoria (pode voltar depois de vencida)', async () => {

@@ -124,19 +124,19 @@ describe('troca do nº de largada', () => {
     expect(log!.userId).not.toBeNull();
   });
 
-  it('número em uso na categoria, o mesmo número ou sem motivo: recusa no campo, nada muda', async () => {
+  it('o mesmo número da inscrição ou sem motivo: recusa no campo, nada muda; nº de outro piloto é aceito', async () => {
     const { url, r27 } = await setup();
     const fields = async (body: object) => {
       const res = await sec('PATCH', `${url}/${r27.id}/race-number`, body);
       expect(res.statusCode).toBe(400);
       return res.json().details;
     };
-    expect(await fields({ raceNumber: '88', reason: 'Pedido do piloto' })).toEqual([
-      { field: 'raceNumber', message: 'O número 88 já está em uso nesta categoria. Escolha outro.' },
-    ]);
     expect((await fields({ raceNumber: '27', reason: 'Pedido do piloto' }))[0].field).toBe('raceNumber');
     expect((await fields({ raceNumber: '30' }))[0].field).toBe('reason');
     expect(await db.auditLog.count()).toBe(0);
+    const same = await sec('PATCH', `${url}/${r27.id}/race-number`, { raceNumber: '88', reason: 'Pedido do piloto' });
+    expect(same.statusCode).toBe(200);
+    expect(same.json().raceNumber).toBe('88');
   });
 
   it('número de OUTRA categoria pode repetir; número de reserva vencida fica livre', async () => {

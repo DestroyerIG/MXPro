@@ -51,9 +51,10 @@ function toEngineEvents(
   }));
 }
 
-function toRow(row: HeatRow, names: Map<string, { displayName: string; raceNumber: string; team: string | null }>): LiveRowDto {
+function toRow(row: HeatRow, names: Map<string, { displayName: string; raceNumber: string; team: string | null }>, withRegistrationId: boolean): LiveRowDto {
   const who = names.get(row.registrationId)!;
   return {
+    ...(withRegistrationId ? { registrationId: row.registrationId } : {}),
     position: row.position,
     raceNumber: who.raceNumber,
     displayName: who.displayName,
@@ -323,7 +324,8 @@ async function withOfficialCategories(db: PrismaClient, resolved: ResolvedHeat, 
  * Monta o DTO do ao vivo de uma bateria já resolvida. Separado de `computeLiveHeat` para o painel do
  * organizador (fase 6b) mostrar a mesma tabela também de evento em rascunho. Bateria cancelada não tem DTO.
  */
-export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, now: Date): LiveHeatDto | null {
+/** `withRegistrationId`: só para o painel (revisão); o ao vivo público não leva o id da inscrição. */
+export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, now: Date, { withRegistrationId = false } = {}): LiveHeatDto | null {
   const { heat, status, startedAt, people } = resolved;
   if (status === 'CANCELED') return null;
 
@@ -342,6 +344,7 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
     if (startedAt === null) {
       // Aguardando largada: a ordem do grid, sem tempos.
       const rows: LiveRowDto[] = rc.own.map((r) => ({
+        ...(withRegistrationId ? { registrationId: r.id } : {}),
         position: null,
         raceNumber: r.raceNumber,
         displayName: people.get(r.id)!.displayName,
@@ -365,7 +368,7 @@ export function liveHeatFromResolved(resolved: ResolvedHeat, version: number, no
 
     const { result } = rc;
     results.push({ finished: result.finished, flagAt: result.flagAt });
-    const rows = (result.categories[0]?.rows ?? []).map((r) => toRow(r, people));
+    const rows = (result.categories[0]?.rows ?? []).map((r) => toRow(r, people, withRegistrationId));
     const leaderLaps = (result.categories[0]?.rows ?? []).find((r) => r.position === 1)?.laps ?? 0;
     categories.push({ ...base, leaderLaps, totalLaps, rows, unavailable: false, official: null });
   }

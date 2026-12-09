@@ -263,7 +263,7 @@ ligada só a categorias do mesmo evento.
 
 **Modelo de inscrições** ([ADR 0004](docs/decisions/0004-inscricoes-e-pix.md)): inscrição (piloto × categoria
 do evento) → cobranças Pix, mais o registro dos consentimentos (LGPD). O banco garante:
-- nº de largada único por categoria entre as inscrições ativas, com "05" e "5" como números diferentes;
+- nº de largada de 1 a 3 dígitos ("05" e "5" são números diferentes), que pode repetir na categoria para pilotos diferentes (a pista e o resultado diferenciam pelo nome);
 - uma inscrição ativa por piloto em cada categoria;
 - prazo de reserva da vaga enquanto o Pix não é pago;
 - uma cobrança em aberto por inscrição;
