@@ -11,12 +11,12 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import type { LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
+import type { LiveDayDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
-import { formatEventClock } from '../../../shared/format/date-time';
+import { eventDayOf, formatEventClock } from '../../../shared/format/date-time';
 import { msToDisplay } from '../../../shared/format/race-time';
-import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
-import { type LiveRowView, gapText, positionText, withMovement } from '../live.model';
+import { ENDURO_REFRESH_MS, HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
+import { ENDURO_LEGEND, type LiveRowView, enduroRowView, gapText, positionText, withMovement } from '../live.model';
 
 /** Linhas por página do telão. Mais que isso fica pequeno demais para ler de longe. */
 export const ROWS_PER_PAGE = 10;
@@ -34,7 +34,8 @@ const CONTROLS_IDLE_MS = 3_000;
 /**
  * Telão de resultado ao vivo (docs/arquitetura.md §4.4, PDF p. 7; spec 6a §5.4). Somente leitura, sem login.
  * Feito para TV: tipografia proporcional à tela, tema escuro fixo, sem interação obrigatória.
- * Segue a bateria no ar; `?bateria=<id>` fixa uma bateria.
+ * Segue a bateria no ar; `?bateria=<id>` fixa uma bateria. Evento com Enduro e nenhuma bateria em prova:
+ * roda pelas categorias de Enduro com a classificação do dia (provisória até oficializar).
  */
 @Component({
   selector: 'app-live-board',
@@ -74,12 +75,69 @@ export class LiveBoard {
    * em "Carregando…", como a página pública.
    */
   protected readonly loading = computed(() => this.feed.event() === null && this.dto() === null);
+
   protected readonly waitingNextHeat = computed(() => this.heatId() === null);
   /** Nome da bateria: do stream e, enquanto a classificação não chega, do resumo do evento. */
   private readonly heatName = computed(() => {
     const id = this.heatId();
     return this.dto()?.heat.name ?? this.feed.event()?.heats.find((h) => h.id === id)?.name ?? null;
   });
+
+  // --- Enduro: sem bateria; classificação dos tempos digitados ---
+  private readonly enduroCategories = computed(() => (this.feed.event()?.categories ?? []).filter((c) => c.modality === 'ENDURO'));
+  /** A bateria no ar está correndo agora (bateria em prova tem prioridade sobre o Enduro). */
+  private readonly heatInProgress = computed(() => {
+    const id = this.feed.onAirHeatId();
+    if (id === null) return false;
+    const status = this.feed.heats().get(id)?.heat.status ?? this.feed.event()?.heats.find((h) => h.id === id)?.status;
+    return status === 'IN_PROGRESS';
+  });
+  /**
+   * Telas do rodízio: `null` = a bateria (a no ar ou a fixada); um id = aquela categoria de Enduro.
+   * - bateria fixada na URL, bateria em prova ou evento sem Enduro: só a bateria;
+   * - nenhuma bateria correu ainda (evento só de Enduro, ou antes da 1ª largada): só o Enduro;
+   * - entre baterias: a última encerrada e, se o organizador ligou a opção, também o Enduro, alternando.
+   */
+  private readonly slides = computed<(string | null)[]>(() => {
+    const enduro = this.enduroCategories().map((c) => c.id);
+    if (this.bateria() || enduro.length === 0 || this.heatInProgress()) return [null];
+    if (this.feed.onAirHeatId() === null) return enduro;
+    return this.feed.event()?.boardAlternatesEnduro ? [null, ...enduro] : [null];
+  });
+  private readonly slideIndex = signal(0);
+  private readonly slide = computed(() => {
+    const slides = this.slides();
+    return slides[this.slideIndex() % slides.length] ?? null;
+  });
+  /** O Enduro entra no rodízio (busca as classificações mesmo quando a tela da vez é a bateria). */
+  private readonly enduroInRotation = computed(() => this.slides().some((id) => id !== null));
+  /** A tela da vez é uma categoria de Enduro. */
+  protected readonly enduroMode = computed(() => this.slide() !== null);
+  /** Dia mostrado: hoje (no fuso do evento) se for dia da prova; antes da prova, o 1º dia; depois, o último. */
+  private readonly enduroDay = computed(() => {
+    const event = this.feed.event();
+    if (!event || event.days.length === 0) return null;
+    const today = eventDayOf(Date.now(), event.timeZone);
+    if (event.days.includes(today)) return today;
+    return today < event.days[0]! ? event.days[0]! : event.days.at(-1)!;
+  });
+  private readonly enduroCategory = computed(() => {
+    const id = this.slide();
+    return id === null ? null : (this.enduroCategories().find((c) => c.id === id) ?? null);
+  });
+  /** Geral do dia de cada categoria de Enduro já buscada (`categoryId|dia`). */
+  private readonly enduroStandings = signal<ReadonlyMap<string, LiveDayDto>>(new Map());
+  private readonly enduroDto = computed(() => {
+    const cat = this.enduroCategory();
+    return cat ? (this.enduroStandings().get(`${cat.id}|${this.enduroDay()}`) ?? null) : null;
+  });
+  private readonly enduroRows = computed(() => (this.enduroDto()?.rows ?? []).map(enduroRowView));
+  /** Ninguém tem tempo ainda: no lugar da lista de "-", o telão diz que aguarda os tempos. */
+  protected readonly enduroWaiting = computed(() => (this.enduroDto()?.rows ?? []).every((r) => (r.enduro?.specials ?? []).every((t) => t === null)));
+  protected readonly enduroSpecials = computed(() => this.enduroDto()?.specials ?? []);
+  protected readonly enduroHasPenalty = computed(() => (this.enduroDto()?.rows ?? []).some((r) => (r.enduro?.chPenaltyMs ?? 0) > 0));
+  protected readonly enduroLoading = computed(() => this.enduroDto() === null);
+  protected readonly legend = ENDURO_LEGEND;
 
   // --- rodízio de categorias ---
   private readonly categories = computed(() => this.dto()?.categories ?? []);
@@ -91,9 +149,16 @@ export class LiveBoard {
     return cats.length ? cats[this.categoryIndex() % cats.length] : null;
   });
   /** Bateria + categoria: identifica "a mesma tabela" para a paginação e para o "subiu". */
-  private readonly tableKey = computed(() => `${this.heatId()}|${this.category()?.categoryId ?? ''}`);
+  private readonly tableKey = computed(() =>
+    this.enduroMode() ? `enduro|${this.enduroCategory()?.id ?? ''}|${this.enduroDay()}` : `${this.heatId()}|${this.category()?.categoryId ?? ''}`,
+  );
 
   protected readonly header = computed(() => {
+    if (this.enduroMode()) {
+      const cat = this.enduroCategory();
+      const dto = this.enduroDto();
+      return { title: `${cat?.name ?? ''} - Enduro`, status: dto === null ? null : dto.official ? 'OFICIAL' : 'PROVISÓRIO' };
+    }
     const name = this.heatName();
     if (name === null) return null;
     const cat = this.category();
@@ -124,7 +189,9 @@ export class LiveBoard {
   // --- paginação automática (dentro da categoria) ---
   /** Volta para a página 1 quando a tabela (bateria ou categoria) muda. */
   private readonly page = linkedSignal({ source: this.tableKey, computation: () => 0 });
-  protected readonly pageCount = computed(() => Math.max(1, Math.ceil(this.rows().length / ROWS_PER_PAGE)));
+  protected readonly pageCount = computed(() =>
+    Math.max(1, Math.ceil((this.enduroMode() ? this.enduroRows().length : this.rows().length) / ROWS_PER_PAGE)),
+  );
   /** Página atual, sempre válida mesmo se o nº de pilotos diminuir. */
   protected readonly currentPage = computed(() => this.page() % this.pageCount());
   protected readonly pageRows = computed(() =>
@@ -136,6 +203,9 @@ export class LiveBoard {
         best: r.bestLapMs === null ? '-' : msToDisplay(r.bestLapMs),
         gapText: gapText(r.gap),
       })),
+  );
+  protected readonly enduroPageRows = computed(() =>
+    this.enduroRows().slice(this.currentPage() * ROWS_PER_PAGE, (this.currentPage() + 1) * ROWS_PER_PAGE),
   );
   protected readonly pages = computed(() => Array.from({ length: this.pageCount() }, (_, i) => i));
 
@@ -194,13 +264,24 @@ export class LiveBoard {
       const same = () => untracked(this.tableKey) === key;
       const pageTimer = setInterval(() => same() && this.page.update((p) => p + 1), PAGE_ROTATION_MS);
       onCleanup(() => clearInterval(pageTimer));
-      if (this.categoryCount() < 2) return;
+      // Rodízio: as categorias da bateria uma a uma; depois da última, a próxima tela (Enduro ou bateria).
+      const enduro = this.enduroMode();
+      const slideCount = this.slides().length;
+      const categoryCount = enduro ? 1 : this.categoryCount();
+      if (slideCount < 2 && categoryCount < 2) return;
       // `untracked`: o nº de páginas muda a cada volta lançada; isso não deve reiniciar os timers.
       const dwell = Math.max(CATEGORY_ROTATION_MS, untracked(this.pageCount) * PAGE_ROTATION_MS);
       const categoryTimer = setTimeout(() => {
         if (!same()) return;
         clearInterval(pageTimer); // vence junto com a última página: a próxima categoria começa na página 1
-        this.categoryIndex.update((i) => i + 1);
+        const lastCategory = untracked(this.categoryIndex) % categoryCount === categoryCount - 1;
+        if (!enduro && !lastCategory) this.categoryIndex.update((i) => i + 1);
+        else if (slideCount < 2) this.categoryIndex.update((i) => i + 1);
+        else {
+          // A bateria volta na próxima vez pela 1ª categoria.
+          if (!enduro) this.categoryIndex.set(0);
+          this.slideIndex.update((i) => i + 1);
+        }
       }, dwell);
       onCleanup(() => clearTimeout(categoryTimer));
     });
@@ -210,10 +291,42 @@ export class LiveBoard {
       onCleanup(() => clearInterval(timer));
     });
 
+    // Enduro: busca a geral de TODAS as categorias de Enduro do dia (a próxima do rodízio já entra pronta) e de
+    // novo a cada 30 s, que cobre o polling (sem avisos) e um aviso perdido.
+    effect((onCleanup) => {
+      const day = this.enduroDay();
+      const ids = this.enduroInRotation() ? this.enduroCategories().map((c) => c.id) : [];
+      if (day === null || ids.length === 0) return;
+      const fetchAll = () => ids.forEach((id) => this.fetchEnduro(id, day));
+      untracked(fetchAll);
+      const timer = setInterval(fetchAll, ENDURO_REFRESH_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+    // Tempos digitados (`day`) ou oficializou/reabriu (`official`): busca essa categoria na hora.
+    effect(() => {
+      const changes = [this.feed.dayChanged(), this.feed.officialChanged()];
+      untracked(() => {
+        if (!this.enduroInRotation()) return;
+        for (const change of changes) {
+          if (change && change.day === this.enduroDay() && this.enduroCategories().some((c) => c.id === change.categoryId)) {
+            this.fetchEnduro(change.categoryId, change.day);
+          }
+        }
+      });
+    });
+
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.idleTimer);
       for (const timer of retries) clearTimeout(timer);
     });
+  }
+
+  /** Busca a geral de uma categoria de Enduro. Se falhar, a tela fica com a última e tenta no próximo ciclo. */
+  private fetchEnduro(categoryId: string, day: string): void {
+    this.feed
+      .loadDay(categoryId, day)
+      .then((dto) => this.enduroStandings.update((map) => new Map(map).set(`${categoryId}|${day}`, dto)))
+      .catch(() => undefined);
   }
 
   /** Identifica o logo de um patrocinador (nome + URL) na lista de logos que falharam. */

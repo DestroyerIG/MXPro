@@ -1,4 +1,5 @@
 import {
+  eventDayOf,
   formatCalendarDay,
   formatDateRange,
   formatEventClock,
@@ -88,5 +89,12 @@ describe('formatCalendarDay', () => {
   it('dia da semana e dd/mm de uma data do calendário', () => {
     expect(formatCalendarDay('2026-12-05')).toBe('Sábado, 05/12');
     expect(formatCalendarDay('2026-12-06')).toBe('Domingo, 06/12');
+  });
+});
+
+describe('eventDayOf', () => {
+  it('dia AAAA-MM-DD no fuso do evento (01:00 UTC ainda é o dia anterior em São Paulo)', () => {
+    expect(eventDayOf(Date.parse('2026-12-06T01:00:00Z'), 'America/Sao_Paulo')).toBe('2026-12-05');
+    expect(eventDayOf(Date.parse('2026-12-06T03:00:00Z'), 'America/Sao_Paulo')).toBe('2026-12-06');
   });
 });

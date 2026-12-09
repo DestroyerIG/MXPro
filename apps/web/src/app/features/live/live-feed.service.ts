@@ -3,7 +3,7 @@ import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto } from '
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { LiveApi } from './live-api';
 
-/** Categoria e dia cujo resultado oficial mudou (mensagem `official` do stream). */
+/** Categoria e dia cujo resultado mudou (mensagens `official` e `day` do stream). */
 export interface OfficialChange {
   categoryId: string;
   day: string;
@@ -23,6 +23,11 @@ export const STALE_MS = 45_000;
 const STALE_CHECK_MS = 1_000;
 /** Uma bateria que a tela pediu por GET e não veio: as telas tentam de novo depois deste tempo. */
 export const HEAT_RETRY_MS = 5_000;
+/**
+ * Geral do dia do Enduro: as telas buscam de novo neste intervalo além do aviso `day` do stream (cobre o
+ * polling, que não recebe avisos, e um aviso perdido numa queda).
+ */
+export const ENDURO_REFRESH_MS = 30_000;
 /** Em SSE, de quanto em quanto tempo relê o resumo do evento (baterias novas, horários, patrocinadores). */
 export const EVENT_REFRESH_MS = 60_000;
 
@@ -30,7 +35,7 @@ export const EVENT_REFRESH_MS = 60_000;
  * Fonte da classificação ao vivo (spec §5.4), usada pela página pública e pelo telão.
  *
  * **SSE (Server-Sent Events):** o `EventSource` do navegador mantém UMA resposta HTTP aberta e o servidor
- * empurra mensagens (`heat`, `on-air`, `official`) por ela. É só servidor → cliente, que é tudo o que o ao vivo precisa,
+ * empurra mensagens (`heat`, `on-air`, `official`, `day`) por ela. É só servidor → cliente, que é tudo o que o ao vivo precisa,
  * e o navegador já reconecta sozinho. Se ele cair 3 vezes seguidas (ou não existir), o feed passa a perguntar
  * por GET a cada 3 s e tenta o SSE de novo a cada 60 s.
  *
@@ -66,6 +71,12 @@ export class LiveFeed {
    */
   private readonly _officialChanged = signal<OfficialChange | null>(null);
   readonly officialChanged = this._officialChanged.asReadonly();
+  /**
+   * Último aviso `day` do stream: tempos do Enduro digitados (ou o grid de largada dele) mudaram a geral do dia.
+   * Também um objeto novo a cada mensagem.
+   */
+  private readonly _dayChanged = signal<OfficialChange | null>(null);
+  readonly dayChanged = this._dayChanged.asReadonly();
 
   private readonly silent = signal(false);
   /** Offline ou mais de 45 s sem notícia do servidor: os dados na tela podem estar velhos. */
@@ -264,6 +275,12 @@ export class LiveFeed {
     });
     // Oficializou ou reabriu: o resumo do evento (revisões vigentes) mudou. As baterias afetadas chegam
     // pelo próprio stream (`heat`); a geral do dia é a tela que busca, ao ver o aviso.
+    // Tempos do Enduro mudaram: só a geral do dia muda, a tela que mostra essa categoria busca de novo.
+    es.addEventListener('day', (e) => {
+      this.received();
+      const change = JSON.parse((e as MessageEvent<string>).data) as OfficialChange;
+      this._dayChanged.set({ categoryId: change.categoryId, day: change.day });
+    });
     es.addEventListener('official', (e) => {
       this.received();
       const change = JSON.parse((e as MessageEvent<string>).data) as OfficialChange;

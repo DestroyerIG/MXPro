@@ -20,8 +20,8 @@ import { StatusBadge, type StatusTone } from '../../../shared/ui/status-badge/st
 import { Table } from '../../../shared/ui/table/table';
 import { type TabItem, Tabs } from '../../../shared/ui/tabs/tabs';
 import { officialPdfUrl } from '../live-api';
-import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
-import { positionText } from '../live.model';
+import { ENDURO_REFRESH_MS, HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
+import { ENDURO_LEGEND, enduroRowView, positionText } from '../live.model';
 import { LiveTable } from '../live-table/live-table';
 
 /**
@@ -127,8 +127,8 @@ export class EventPage {
     return picked && this.event()?.days.includes(picked) ? picked : this.defaultDay();
   });
 
-  // --- enduro: sem bateria nem ao vivo, só o resultado oficial ---
-  /** Enduro: o tempo é digitado, não há bateria nem ao vivo; para a categoria só vale o PDF oficial. */
+  // --- enduro: sem bateria; classificação dos tempos digitados (provisória até oficializar) ---
+  /** Enduro: o tempo é digitado, não há bateria; a categoria mostra a geral do dia e, oficializada, o PDF. */
   protected readonly isEnduro = computed(() => this.event()?.categories.find((c) => c.id === this.category())?.modality === 'ENDURO');
   /** Link do PDF oficial do enduro neste dia (nulo enquanto não houver revisão oficial vigente). */
   protected readonly enduroPdfUrl = computed(() => {
@@ -235,6 +235,20 @@ export class EventPage {
     };
   });
 
+  /** Geral do Enduro na categoria e no dia em tela (mesma busca da geral do dia, linhas com os tempos). */
+  protected readonly enduroTable = computed(() => {
+    const standings = this.lastDayStandings();
+    if (!this.isEnduro() || !standings || standings.categoryId !== this.category() || standings.day !== this.day()) return null;
+    return {
+      official: standings.official,
+      specials: standings.specials ?? [],
+      // Coluna de penalidade dos CH só quando alguém foi penalizado: no celular, cada coluna conta.
+      hasPenalty: standings.rows.some((r) => (r.enduro?.chPenaltyMs ?? 0) > 0),
+      rows: standings.rows.map(enduroRowView),
+    };
+  });
+  protected readonly legend = ENDURO_LEGEND;
+
   // --- aviso de desatualização ---
   protected readonly staleMessage = computed(() => {
     if (!this.feed.stale()) return null;
@@ -296,6 +310,20 @@ export class EventPage {
       untracked(() => {
         if (change.categoryId === this.category() && change.day === this.day()) this.dayReload.update((n) => n + 1);
       });
+    });
+    // Tempos do Enduro digitados (aviso `day`): busca a geral da categoria em tela na hora.
+    effect(() => {
+      const change = this.feed.dayChanged();
+      if (!change) return;
+      untracked(() => {
+        if (change.categoryId === this.category() && change.day === this.day()) this.dayReload.update((n) => n + 1);
+      });
+    });
+    // Enduro em tela: busca de novo a cada 30 s, para o polling (sem avisos) e para um aviso perdido.
+    effect((onCleanup) => {
+      if (!this.isEnduro()) return;
+      const timer = setInterval(() => this.dayReload.update((n) => n + 1), ENDURO_REFRESH_MS);
+      onCleanup(() => clearInterval(timer));
     });
     // A geral do dia não veio: tenta de novo em 5 s (o onCleanup cancela se a página sair ou a busca mudar).
     effect((onCleanup) => {

@@ -2,9 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
-import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
-import { TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
+import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
+import { ENDURO_REFRESH_MS, HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
+import { TEST_EVENT_ID, enduroDay, liveEvent, liveHeat, liveRow } from '../live.testing';
 import {
   CATEGORY_ROTATION_MS,
   LiveBoard,
@@ -60,8 +60,11 @@ class FakeFeed {
   readonly onAirHeatId = signal<string | null>(null);
   readonly stale = signal(false);
   readonly mode = signal<'sse' | 'polling'>('sse');
+  readonly officialChanged = signal<{ categoryId: string; day: string } | null>(null);
+  readonly dayChanged = signal<{ categoryId: string; day: string } | null>(null);
   readonly connect = vi.fn();
   readonly loadHeat = vi.fn(async (_heatId: string): Promise<void> => undefined);
+  readonly loadDay = vi.fn(async (_categoryId: string, _day?: string): Promise<LiveDayDto> => enduroDay());
 
   setHeats(...dtos: LiveHeatDto[]): void {
     this.heats.set(new Map(dtos.map((d) => [d.heat.id, d])));
@@ -380,5 +383,148 @@ describe('LiveBoard (telão)', () => {
   it('nada de dados pessoais além de nº, nome e equipe', async () => {
     const { el } = await setup();
     expect(el.textContent).not.toMatch(/@|CPF|\(\d{2}\)/);
+  });
+});
+
+describe('LiveBoard (telão) com Enduro', () => {
+  let feed: FakeFeed;
+  const ENDURO = { id: 'end', name: 'Enduro Pro', modality: 'ENDURO' as const };
+  const ENDURO_2 = { id: 'end2', name: 'Enduro Master', modality: 'ENDURO' as const };
+
+  async function setup(event: LiveEventDto, heats: LiveHeatDto[] = [], days: Record<string, LiveDayDto> = {}, bateria?: string) {
+    feed = new FakeFeed();
+    feed.loadDay.mockImplementation(async (categoryId: string) => days[categoryId] ?? enduroDay({ categoryId }));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.overrideComponent(LiveBoard, { set: { providers: [{ provide: LiveFeed, useValue: feed }] } });
+    const fixture = TestBed.createComponent(LiveBoard);
+    fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
+    if (bateria) fixture.componentRef.setInput('bateria', bateria);
+    feed.event.set(event);
+    feed.onAirHeatId.set(event.onAirHeatId);
+    feed.setHeats(...heats);
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const title = () => el.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim();
+    const status = () => el.querySelector('header p')?.textContent?.trim();
+    const rows = () =>
+      Array.from(el.querySelectorAll('tbody tr')).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent?.trim()));
+    const tick = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    return { el, title, status, rows, tick, fixture };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T15:00:00Z'));
+  });
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  it('evento só de Enduro: classificação provisória do dia, com especiais, penalidade, total e diferença', async () => {
+    const { el, title, status, rows } = await setup(liveEvent(null, { categories: [ENDURO] }));
+    expect(feed.loadDay).toHaveBeenCalledWith('end', '2026-12-05');
+    expect(title()).toBe('AO VIVO • Enduro Pro - Enduro');
+    expect(status()).toBe('PROVISÓRIO');
+    expect(Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent?.trim())).toEqual([
+      'POS', 'Nº', 'PILOTO', 'ES1', 'ES2', 'PENAL. CH', 'TOTAL', 'DIF.',
+    ]);
+    expect(rows()).toEqual([
+      ['1', '7', 'Ana Souza', '1:00.000', '1:01.500', '-', '2:01.500', '-'],
+      ['2', '9', 'Bia Lima', '1:02.000', '1:04.000', '+30 s', '2:36.000', '+34.5'],
+      ['NC', '11', 'Caio Reis', '1:03.000', '-', '-', '-', '-'],
+    ]);
+    expect(el.textContent).not.toContain('Aguarde a próxima bateria');
+  });
+
+  it('oficializada: o cabeçalho diz OFICIAL', async () => {
+    const { status } = await setup(liveEvent(null, { categories: [ENDURO] }), [], {
+      end: enduroDay({ provisional: false, official: { revision: 1, officializedAt: 1 } }),
+    });
+    expect(status()).toBe('OFICIAL');
+  });
+
+  it('ninguém com tempo ainda: "Aguardando os tempos"', async () => {
+    const empty = enduroDay();
+    empty.rows = empty.rows.map((r) => ({ ...r, position: null, enduro: { ...r.enduro!, specials: [null, null], totalMs: null, status: 'INCOMPLETE' } }));
+    const { el, rows } = await setup(liveEvent(null, { categories: [ENDURO] }), [], { end: empty });
+    expect(el.textContent).toContain('Aguardando os tempos');
+    expect(rows()).toEqual([]);
+  });
+
+  it('duas categorias de Enduro: rodízio entre elas', async () => {
+    const { title, tick } = await setup(liveEvent(null, { categories: [ENDURO, ENDURO_2] }), [], { end2: enduroDay({ categoryId: 'end2' }) });
+    expect(title()).toBe('AO VIVO • Enduro Pro - Enduro');
+    await tick(CATEGORY_ROTATION_MS);
+    expect(title()).toBe('AO VIVO • Enduro Master - Enduro');
+  });
+
+  it('aviso `day` busca de novo na hora; e a cada 30 s mesmo sem aviso', async () => {
+    const { tick } = await setup(liveEvent(null, { categories: [ENDURO] }));
+    const calls = feed.loadDay.mock.calls.length;
+    feed.dayChanged.set({ categoryId: 'end', day: '2026-12-05' });
+    await tick(0);
+    expect(feed.loadDay.mock.calls.length).toBe(calls + 1);
+    await tick(ENDURO_REFRESH_MS);
+    expect(feed.loadDay.mock.calls.length).toBe(calls + 2);
+  });
+
+  it('bateria de motocross em prova tem prioridade sobre o Enduro', async () => {
+    const event = liveEvent('h1', { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, ENDURO], heats: [summary('h1')] });
+    const { title } = await setup(event, [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })]);
+    expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+    expect(feed.loadDay).not.toHaveBeenCalled();
+  });
+
+  describe('evento misto, entre baterias (última encerrada no ar)', () => {
+    const MIXED = (boardAlternatesEnduro: boolean) =>
+      liveEvent('h1', {
+        categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, ENDURO],
+        heats: [summary('h1', { status: 'FINISHED' })],
+        boardAlternatesEnduro,
+      });
+    // 12 pilotos = 2 páginas: a bateria fica 20 s (2 × 10 s) antes de passar a vez.
+    const FINISHED = [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS, finished: true })];
+
+    it('opção desligada (padrão): fica na última bateria encerrada, sem buscar o Enduro', async () => {
+      const { title, tick } = await setup(MIXED(false), FINISHED);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      await tick(60_000);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      expect(feed.loadDay).not.toHaveBeenCalled();
+    });
+
+    it('opção ligada: alterna a bateria encerrada e o Enduro', async () => {
+      const { title, tick } = await setup(MIXED(true), FINISHED);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      expect(feed.loadDay).toHaveBeenCalledWith('end', '2026-12-05');
+      await tick(2 * PAGE_ROTATION_MS);
+      expect(title()).toBe('AO VIVO • Enduro Pro - Enduro');
+      await tick(CATEGORY_ROTATION_MS);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+    });
+
+    it('opção ligada, mas uma bateria larga: só a bateria em prova', async () => {
+      const event = MIXED(true);
+      const { title, tick, fixture } = await setup(event, FINISHED);
+      feed.event.set({ ...event, heats: [summary('h1', { status: 'FINISHED' }), summary('h2')], onAirHeatId: 'h2' });
+      feed.onAirHeatId.set('h2');
+      feed.setHeats(...FINISHED, liveHeat('h2', 1, { leaderLaps: 2, rows: ROWS }));
+      fixture.detectChanges();
+      await tick(60_000);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      expect(feed.heats().get('h2')?.heat.status).toBe('IN_PROGRESS');
+    });
+  });
+
+  it('`?bateria` fixa a bateria mesmo com Enduro no evento', async () => {
+    const event = liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, ENDURO], heats: [summary('h1', { status: 'FINISHED' })] });
+    const { title } = await setup(event, [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })], {}, 'h1');
+    expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
   });
 });

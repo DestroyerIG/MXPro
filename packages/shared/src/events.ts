@@ -174,6 +174,13 @@ export const sponsorsUpdateSchema = z.object({
   sponsors: z.array(sponsorInputSchema).max(MAX_EVENT_SPONSORS, `Use no máximo ${MAX_EVENT_SPONSORS} patrocinadores.`),
 });
 
+/** Opções do telão do evento (só o organizador altera). */
+export const boardSettingsSchema = z.object({
+  /** Evento com motocross e Enduro: entre baterias, alterna a última bateria encerrada e o Enduro. */
+  alternatesEnduro: z.boolean('Informe se o telão alterna com o Enduro.'),
+});
+export type BoardSettingsDto = z.infer<typeof boardSettingsSchema>;
+
 export interface EventSponsorDto {
   id: string;
   name: string;

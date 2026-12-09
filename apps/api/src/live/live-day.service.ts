@@ -2,6 +2,8 @@ import { SETTINGS_ID } from '@mxpro/db';
 import type { PrismaClient } from '@mxpro/db';
 import { type DayStandings, type HeatResult, type MotocrossConfigV1, computeDayStandings } from '@mxpro/rules-engine';
 import { type LiveDayDto, type LiveDayRowDto, type AnyOfficialSnapshot, type PublicNameDisplay, eventDayKey, isEnduroSnapshot, publicDisplayName } from '@mxpro/shared';
+import { AppError } from '../errors.ts';
+import { buildEnduroSnapshot } from '../results/enduro-official.ts';
 import { PUBLIC_EVENT_STATUSES } from './live-event.service.ts';
 import { type LiveLogger, type ResolvedCategory, type ResolvedHeat, resolveHeat } from './live-heat.service.ts';
 
@@ -12,6 +14,9 @@ import { type LiveLogger, type ResolvedCategory, type ResolvedHeat, resolveHeat 
  *
  * Com a categoria OFFICIAL no dia (spec §5.5), serve o resultado congelado da revisão vigente, com o nome na
  * forma pública da configuração ATUAL; os eventos que chegarem depois não mudam o que o público vê.
+ *
+ * Enduro sem oficial: classificação provisória dos tempos digitados, com o mesmo cálculo da oficialização
+ * (`buildEnduroSnapshot`), para o telão e a página pública acompanharem antes de oficializar.
  */
 export async function computeLiveDay(
   db: PrismaClient,
@@ -37,37 +42,52 @@ export async function computeLiveDay(
     orderBy: { revision: 'desc' },
     select: { revision: true, officializedAt: true, reopenedAt: true, snapshot: true },
   });
+  const nameMode = async () => (await db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } }))?.publicNameDisplay ?? 'FULL_NAME';
   if (latest && latest.reopenedAt === null) {
-    const settings = await db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } });
     const official = { revision: latest.revision, officializedAt: latest.officializedAt.getTime() };
-    return liveDayFromSnapshot(latest.snapshot as unknown as AnyOfficialSnapshot, official, settings?.publicNameDisplay ?? 'FULL_NAME');
+    return liveDayFromSnapshot(latest.snapshot as unknown as AnyOfficialSnapshot, official, await nameMode());
   }
 
-  // Enduro não tem ao vivo (spec §6.5): enquanto não há oficial, o dia é provisório e sem linhas.
-  if (eventCategory.modality === 'ENDURO') return { categoryId, day, heatIds: [], provisional: true, official: null, rows: [] };
+  if (eventCategory.modality === 'ENDURO') {
+    const empty: LiveDayDto = { categoryId, day, heatIds: [], provisional: true, official: null, specials: [], rows: [] };
+    try {
+      const snapshot = await buildEnduroSnapshot(db, eventId, eventCategory.id, day);
+      return liveDayFromSnapshot(snapshot, null, await nameMode());
+    } catch (err) {
+      // Sem regras salvas ou dia fora do evento: ainda não há o que mostrar (não é erro do público).
+      if (err instanceof AppError) return empty;
+      throw err;
+    }
+  }
 
   const resolved = (await Promise.all(event.heats.map((h) => resolveHeat(db, h.id, log)))).flatMap((r) => (r ? [r] : []));
   const inDay = resolved.filter((r) => heatDayKey(r) === day);
   return liveDayFromResolved(inDay, categoryId, eventCategory.id, day);
 }
 
-/** Geral do dia a partir do snapshot oficial: só nº, nome na forma pública, equipe e dados de prova. */
-export function liveDayFromSnapshot(snapshot: AnyOfficialSnapshot, official: NonNullable<LiveDayDto['official']>, nameMode: PublicNameDisplay): LiveDayDto {
+/**
+ * Geral do dia a partir de um snapshot: só nº, nome na forma pública, equipe e dados de prova. `official` nulo
+ * = snapshot montado na hora (Enduro provisório), não gravado.
+ */
+export function liveDayFromSnapshot(snapshot: AnyOfficialSnapshot, official: LiveDayDto['official'], nameMode: PublicNameDisplay): LiveDayDto {
   // Enduro: sem baterias; a célula sintética `enduro-day` não corresponde a nenhuma bateria da tela.
   if (isEnduroSnapshot(snapshot)) {
     return {
       categoryId: snapshot.category.categoryId,
       day: snapshot.day,
       heatIds: [],
-      provisional: false,
+      provisional: official === null,
       official,
-      rows: snapshot.dayStandings.map((r) => ({
+      specials: snapshot.specials.map((s) => s.name),
+      // `enduroRows` já vem na ordem da classificação (o motor ordena; quem não completou fica no fim).
+      rows: snapshot.enduroRows.map((r) => ({
         position: r.position,
         raceNumber: r.raceNumber,
         displayName: publicDisplayName(r.fullName, nameMode),
         team: r.team,
-        totalPoints: r.totalPoints,
+        totalPoints: r.points,
         heats: [],
+        enduro: { specials: r.specials, chPenaltyMs: r.chPenaltyMs ?? 0, totalMs: r.totalMs, gapMs: r.gapMs, status: r.status },
       })),
     };
   }

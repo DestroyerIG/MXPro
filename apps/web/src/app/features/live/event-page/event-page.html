@@ -28,11 +28,67 @@
       }
 
       @if (isEnduro()) {
+        <!-- Enduro: tempos digitados pela secretaria; a classificação é provisória até o organizador oficializar. -->
         <section data-testid="enduro-official" class="rounded-lg border border-line bg-surface p-4">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-bold">Classificação do dia</h2>
+            @if (enduroTable()?.official; as o) {
+              <ui-status-badge tone="ok">Oficial · Revisão {{ o.revision }}</ui-status-badge>
+            } @else if (enduroTable()) {
+              <ui-status-badge tone="warn">Provisório</ui-status-badge>
+            }
+          </div>
           @if (enduroPdfUrl(); as url) {
-            <a uiButton variant="secondary" size="sm" [href]="url" download>Resultado oficial (PDF)</a>
-          } @else {
-            <p class="text-ink-2">Resultado ainda não oficializado</p>
+            <a uiButton variant="secondary" size="sm" class="mb-3" [href]="url" download>Resultado oficial (PDF)</a>
+          }
+          @if (dayError()) {
+            <p role="alert" class="mb-3 rounded-lg bg-warn px-4 py-2 text-sm font-bold text-on-warn">Não foi possível carregar a classificação.</p>
+          }
+          @if (enduroTable(); as t) {
+            @if (t.rows.length) {
+              <div class="overflow-x-auto">
+                <table uiTable>
+                  <caption class="sr-only">Classificação do Enduro</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" class="w-12">POS</th>
+                      <th scope="col" class="w-12">Nº</th>
+                      <th scope="col">PILOTO</th>
+                      @for (name of t.specials; track $index) {
+                        <th scope="col" class="num">{{ name }}</th>
+                      }
+                      @if (t.hasPenalty) {
+                        <th scope="col" class="num">PENAL. CH</th>
+                      }
+                      <th scope="col" class="num">TOTAL</th>
+                      <th scope="col" class="num">DIF.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of t.rows; track $index) {
+                      <tr>
+                        <td class="font-bold">{{ row.pos }}</td>
+                        <td class="font-bold">{{ row.raceNumber }}</td>
+                        <td class="min-w-32 font-bold">{{ row.displayName }}</td>
+                        @for (cell of row.specials; track $index) {
+                          <td class="num">{{ cell }}</td>
+                        }
+                        @if (t.hasPenalty) {
+                          <td class="num">{{ row.chPenalty }}</td>
+                        }
+                        <td class="num font-bold">{{ row.total }}</td>
+                        <td class="num">{{ row.gap }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="mt-2 text-xs text-ink-2">{{ legend }}</p>
+            } @else {
+              <p class="text-ink-2">Nenhum piloto confirmado nesta categoria.</p>
+            }
+          } @else if (!dayError()) {
+            <p class="text-ink-2">Carregando classificação…</p>
           }
         </section>
       } @else {

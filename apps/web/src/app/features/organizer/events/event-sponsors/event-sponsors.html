@@ -7,6 +7,26 @@
   <a uiButton variant="secondary" size="sm" [href]="'/ao-vivo/' + eventId() + '/telao'" target="_blank" rel="noopener">Abrir telão</a>
 </div>
 
+@if (board.hasValue()) {
+  <label class="mb-4 flex max-w-xl items-start gap-2 text-sm">
+    <input
+      type="checkbox"
+      class="mt-0.5 size-4 shrink-0"
+      data-testid="board-alternates-enduro"
+      [checked]="board.value().alternatesEnduro"
+      [disabled]="!editable() || boardBusy()"
+      (change)="setAlternatesEnduro($any($event.target))"
+    />
+    <span>
+      <span class="font-bold">Alternar o telão com o Enduro entre as baterias</span>
+      <span class="block text-ink-2">
+        Para evento com motocross e Enduro. Entre uma bateria e outra, o telão alterna a última bateria encerrada e a
+        classificação do Enduro. Bateria em prova sempre aparece sozinha. O telão aplica em até 1 minuto.
+      </span>
+    </span>
+  </label>
+}
+
 @if (error(); as message) {
   <p role="alert" class="mb-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
 }

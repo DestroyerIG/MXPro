@@ -399,6 +399,7 @@ describe('streamLiveEvent: assina antes da foto', () => {
       notifyHeatChanged: () => undefined,
       getDay: async () => null,
       publishOfficial: () => undefined,
+      publishDayChanged: () => undefined,
       forgetEvent: () => undefined,
       isFull: () => false,
       connections: () => 0,

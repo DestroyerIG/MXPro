@@ -240,6 +240,18 @@ describe('LiveFeed', () => {
     expect(feed.heats().get('h2')?.categories[0].leaderLaps).toBe(6);
   });
 
+  it('`day` avisa a tela (categoria e dia) sem reler o evento', async () => {
+    const { feed, es } = await connect('h1');
+    es.open();
+    expect(feed.dayChanged()).toBeNull();
+    es.emit('day', { categoryId: 'end', day: '2026-12-05' });
+    expect(feed.dayChanged()).toEqual({ categoryId: 'end', day: '2026-12-05' });
+    http.expectNone(EVENT_URL);
+    const first = feed.dayChanged();
+    es.emit('day', { categoryId: 'end', day: '2026-12-05' });
+    expect(feed.dayChanged()).not.toBe(first);
+  });
+
   it('`official` relê o evento e avisa a tela (categoria e dia)', async () => {
     const { feed, es } = await connect('h1');
     es.open();

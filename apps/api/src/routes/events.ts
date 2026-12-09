@@ -12,7 +12,7 @@ import { getEventDashboard } from '../events/dashboard.service.ts';
 import { deleteEventCompletely, getDeletionSummary } from '../events/event-deletion.service.ts';
 import { removeEventLogo, saveEventLogo } from '../events/event-logo.service.ts';
 import { existingEvent } from '../events/event-guard.ts';
-import { listSponsors, replaceSponsors } from '../events/sponsors.service.ts';
+import { getBoardSettings, listSponsors, replaceSponsors, updateBoardSettings } from '../events/sponsors.service.ts';
 import { sendEventLogo } from './event-logo-response.ts';
 import { idParam } from './params.ts';
 
@@ -51,6 +51,13 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.put('/events/:id/sponsors', { preHandler: organizer }, async (request) => ({
     sponsors: await replaceSponsors(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
   }));
+
+  // Opções do telão: staff lê; só o organizador altera.
+  app.get('/events/:id/board', { preHandler: staff }, async (request) => getBoardSettings(app.db, eventId(request.params)));
+
+  app.put('/events/:id/board', { preHandler: organizer }, async (request) =>
+    updateBoardSettings(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
+  );
 
   // Logo do evento (ADR 0012): staff vê a prévia; só o organizador envia e remove.
   app.get('/events/:id/logo', { preHandler: staff }, async (request, reply) =>
