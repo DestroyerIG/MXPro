@@ -1,5 +1,5 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { CategoryDaySummaryDto, EventDto } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
@@ -30,6 +30,7 @@ export class ResultsList {
   private readonly api = inject(ResultsApi);
   private readonly router = inject(Router);
   private readonly session = inject(SessionService);
+  private readonly document = inject(DOCUMENT);
   /** A secretaria só digita tempos do enduro; revisão, PDF, planilha e reabrir são do organizador. */
   protected readonly isOrganizer = computed(() => this.session.user()?.role === 'ORGANIZER');
 
@@ -75,6 +76,28 @@ export class ResultsList {
   );
 
   protected readonly error = signal<string | null>(null);
+
+  /** Links públicos do evento escolhido (endereço completo, para colar no navegador da TV). */
+  protected readonly liveLinks = computed(() => {
+    const e = this.selectedEvent();
+    if (!e) return null;
+    const page = new URL(`ao-vivo/${e.id}`, this.document.baseURI).href;
+    return { page, board: `${page}/telao`, published: e.status === 'PUBLISHED' || e.status === 'FINISHED' };
+  });
+  /** "Link copiado!" por 2 s depois de copiar. */
+  protected readonly copied = signal(false);
+  private copiedTimer?: ReturnType<typeof setTimeout>;
+
+  protected async copy(link: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(link);
+      this.copied.set(true);
+      clearTimeout(this.copiedTimer);
+      this.copiedTimer = setTimeout(() => this.copied.set(false), 2_000);
+    } catch {
+      this.error.set('Não foi possível copiar. Use "Abrir telão" e copie o endereço da barra do navegador.');
+    }
+  }
 
   protected selectDay(day: string): void {
     this.dayChoice.set(day);

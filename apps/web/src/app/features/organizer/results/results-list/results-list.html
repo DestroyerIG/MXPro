@@ -5,6 +5,20 @@
   }
 </header>
 
+<!-- Links públicos do ao vivo: o telão (TV) e a página para celular. Mostram o provisório antes de oficializar. -->
+@if (liveLinks(); as links) {
+  <section aria-label="Resultados ao vivo" class="mt-3 flex flex-wrap items-center gap-2" data-testid="live-links">
+    <a uiButton variant="secondary" size="sm" [href]="links.board" target="_blank" rel="noopener">Abrir telão</a>
+    <button uiButton type="button" variant="secondary" size="sm" (click)="copy(links.board)">
+      {{ copied() ? 'Link copiado!' : 'Copiar link do telão' }}
+    </button>
+    <a uiButton variant="secondary" size="sm" [href]="links.page" target="_blank" rel="noopener">Abrir página ao vivo</a>
+    @if (!links.published) {
+      <p class="w-full text-xs text-ink-2">O público só vê o ao vivo depois que o evento for publicado.</p>
+    }
+  </section>
+}
+
 @if (eventList().length > 1) {
   <div class="mt-3 flex max-w-xl items-center gap-2">
     <label for="results-event" class="shrink-0 text-xs font-bold text-ink-2">Ver evento</label>

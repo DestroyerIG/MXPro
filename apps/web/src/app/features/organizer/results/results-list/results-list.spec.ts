@@ -63,6 +63,26 @@ describe('ResultsList (/painel/resultados)', () => {
   const control = (row: Element, label: string) =>
     [...row.querySelectorAll<HTMLElement>('a, button')].find((c) => text(c).startsWith(label));
 
+  it('links do ao vivo: telão e página do evento, em endereço completo', async () => {
+    await setup();
+    const links = el.querySelector('[data-testid="live-links"]')!;
+    const href = (text: string) => [...links.querySelectorAll('a')].find((a) => a.textContent?.includes(text))?.getAttribute('href');
+    expect(href('Abrir telão')).toBe(`${location.origin}/ao-vivo/${EVENT.id}/telao`);
+    expect(href('Abrir página ao vivo')).toBe(`${location.origin}/ao-vivo/${EVENT.id}`);
+    expect(links.textContent).not.toContain('depois que o evento for publicado');
+  });
+
+  it('Copiar link do telão copia o endereço e confirma na tela', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const fixture = await setup();
+    const button = [...el.querySelectorAll<HTMLButtonElement>('[data-testid="live-links"] button')].find((b) => b.textContent?.includes('Copiar'))!;
+    button.click();
+    await fixture.whenStable();
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/ao-vivo/${EVENT.id}/telao`);
+    expect(button.textContent).toContain('Link copiado!');
+  });
+
   it('mostra os três estados com os textos certos e as baterias encerradas', async () => {
     await setup();
     expect(rows()).toHaveLength(3); // só o dia selecionado (13/03)
