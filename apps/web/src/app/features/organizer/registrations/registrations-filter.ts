@@ -1,4 +1,5 @@
 import type { StaffRegistrationDto } from '@mxpro/shared';
+import { formatBrl } from '../../../shared/format/money';
 import type { StatusTone } from '../../../shared/ui/status-badge/status-badge';
 
 /**
@@ -86,6 +87,14 @@ export function paymentBadge(r: StaffRegistrationDto): { label: string; tone: St
     case 'EXPIRED':
       return { label: 'Vencida', tone: 'idle' };
   }
+}
+
+/** Diferença de valor depois da troca de categoria (só inscrição confirmada com saldo). */
+export function balanceBadge(r: StaffRegistrationDto): { label: string; tone: StatusTone } | null {
+  const balance = r.balanceCents ?? 0;
+  if (balance > 0) return { label: `Falta ${formatBrl(balance)}`, tone: 'warn' };
+  if (balance < 0) return { label: `Devolver ${formatBrl(-balance)}`, tone: 'warn' };
+  return null;
 }
 
 /** Selo da coluna Vistoria (só inscrição paga passa por vistoria). */

@@ -293,6 +293,56 @@ async function createManualPixCharge(
   return pixChargeDto(payment, whatsapp);
 }
 
+/** Validade do Pix da diferença: o organizador manda ao piloto por WhatsApp/e-mail, então dura mais que o da inscrição. */
+export const DIFFERENCE_PIX_HOURS = MANUAL_PIX_HOLD_HOURS;
+
+/** Cobrança da diferença (`CATEGORY_DIFFERENCE`): só o que o Pix precisa saber da inscrição. */
+export interface DifferenceChargeInput {
+  registrationId: string;
+  amountCents: number;
+  description: string;
+  payerEmail: string | null;
+}
+
+/**
+ * Gera o Pix da diferença de uma troca de categoria, na forma de recebimento configurada agora. Quem decide o
+ * valor e se pode cobrar é o serviço da troca; aqui só a cobrança. Não reserva vaga nem muda a inscrição: ela
+ * continua confirmada, e o pagamento só baixa o saldo.
+ */
+export async function createDifferencePixCharge(
+  deps: PixDeps,
+  input: DifferenceChargeInput,
+  now: Date,
+): Promise<{ id: string; provider: string; providerChargeId: string; pixCopyPaste: string; expiresAt: Date }> {
+  const paymentId = randomUUID();
+  const expiresAt = new Date(now.getTime() + DIFFERENCE_PIX_HOURS * 3_600_000);
+  const settings = await loadPaymentSettings(deps.db);
+  if (settings.paymentMode === 'MANUAL_PIX') {
+    // BR Code estático na chave do organizador; o código citado no comprovante é o deste pagamento.
+    const { pixCopyPaste } = buildManualPix(settings, input.amountCents, registrationPixCode(paymentId));
+    return { id: paymentId, provider: MANUAL_PIX_PROVIDER, providerChargeId: paymentId, pixCopyPaste, expiresAt };
+  }
+  if (!input.payerEmail) throw new AppError(409, 'PILOT_WITHOUT_EMAIL', 'O piloto não tem e-mail cadastrado para gerar o Pix.');
+  const mp = requireMercadoPago(deps);
+  const token = await getAccessToken(deps.db, mp.config, mp.oauth, now);
+  let order: MercadoPagoOrder;
+  try {
+    order = await mp.orders.createPixOrder(token, {
+      idempotencyKey: paymentId,
+      externalReference: input.registrationId,
+      amountCents: input.amountCents,
+      description: input.description.slice(0, 120),
+      payerEmail: input.payerEmail,
+      expiresInMinutes: DIFFERENCE_PIX_HOURS * 60,
+    });
+  } catch {
+    throw mpUnavailable();
+  }
+  const pixCopyPaste = order.transactions?.payments?.[0]?.payment_method?.qr_code;
+  if (!pixCopyPaste) throw mpUnavailable();
+  return { id: paymentId, provider: PROVIDER, providerChargeId: order.id, pixCopyPaste, expiresAt };
+}
+
 /** O que `applyOrder` fez (vai para o log e para os testes). */
 export type ApplyResult =
   | 'unchanged'
@@ -332,6 +382,28 @@ export async function applyOrder(db: PrismaClient, paymentId: string, order: Mer
           createdAt: now,
         },
       });
+
+    // Pix da diferença de categoria: só muda o próprio pagamento. A inscrição continua como está (confirmada);
+    // pago, o saldo baixa; estornado, o saldo volta. Nunca confirma nem cancela a inscrição.
+    if (payment.purpose === 'CATEGORY_DIFFERENCE') {
+      if (outcome === 'PENDING') return 'unchanged' as const;
+      if (outcome === 'PAID') {
+        if (payment.status === 'PAID') return 'unchanged' as const;
+        const paid = amountToCents(order.total_paid_amount ?? order.total_amount ?? '');
+        if (paid === null || paid < payment.amountCents) return 'amount-mismatch' as const;
+        await tx.payment.update({ where: { id: payment.id }, data: { status: 'PAID', paidAt: now } });
+        await audit('registration.difference.paid', 'Pix da diferença de categoria pago.', { paymentStatus: 'PAID' });
+        return 'paid' as const;
+      }
+      if (outcome === 'REFUNDED') {
+        if (payment.status === 'REFUNDED') return 'unchanged' as const;
+        await tx.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED', paidAt: payment.paidAt ?? now } });
+        return 'refunded' as const;
+      }
+      if (payment.status !== 'PENDING') return 'unchanged' as const;
+      await tx.payment.update({ where: { id: payment.id }, data: { status: outcome } });
+      return outcome === 'EXPIRED' ? ('expired' as const) : ('canceled' as const);
+    }
 
     switch (outcome) {
       case 'PENDING':

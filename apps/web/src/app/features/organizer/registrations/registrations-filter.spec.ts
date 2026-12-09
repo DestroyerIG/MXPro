@@ -1,5 +1,5 @@
 import type { StaffRegistrationDto } from '@mxpro/shared';
-import { filterRegistrations, inspectionBadge, paymentBadge, totals } from './registrations-filter';
+import { balanceBadge, filterRegistrations, inspectionBadge, paymentBadge, totals } from './registrations-filter';
 
 const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   id: patch.raceNumber ?? 'x',
@@ -16,6 +16,9 @@ const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   inspectedAt: null,
   inspectedBy: null,
   createdAt: '2027-01-01T00:00:00.000Z',
+  entryFeeCents: 15000,
+  balanceCents: 0,
+  differencePix: null,
   ...patch,
 });
 
@@ -65,5 +68,14 @@ describe('totais e selos', () => {
   it('selos de pagamento e de vistoria', () => {
     expect(ROWS.map((r) => paymentBadge(r).label)).toEqual(['Pago', 'Pago', 'Pendente', 'Pago sem vaga', 'Cancelada', 'Vencida']);
     expect(ROWS.map((r) => inspectionBadge(r)?.label ?? null)).toEqual(['Aprovada', 'Pendente', 'Pendente', null, null, null]);
+  });
+});
+
+describe('selo da diferença de categoria', () => {
+  it('falta pagar, devolver ou nada', () => {
+    expect(balanceBadge(row({ balanceCents: 5000 }))).toEqual({ label: 'Falta R$ 50,00', tone: 'warn' });
+    expect(balanceBadge(row({ balanceCents: -2500 }))).toEqual({ label: 'Devolver R$ 25,00', tone: 'warn' });
+    expect(balanceBadge(row({ balanceCents: 0 }))).toBeNull();
+    expect(balanceBadge(row({ status: 'PENDING_PAYMENT', balanceCents: null }))).toBeNull();
   });
 });

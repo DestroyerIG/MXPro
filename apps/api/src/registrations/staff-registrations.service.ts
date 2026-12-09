@@ -19,11 +19,19 @@ const staffInclude = {
   pilot: { select: { id: true, name: true, email: true } },
   eventCategory: { select: { id: true, category: { select: { name: true } } } },
   inspectedBy: { select: { id: true, name: true } },
-  payments: { where: { status: 'PAID' }, select: { id: true }, take: 1 },
+  // Recebidos (saldo) e o Pix da diferença em aberto.
+  payments: {
+    where: { status: { in: ['PAID', 'PENDING'] } },
+    select: { id: true, status: true, purpose: true, amountCents: true, pixCopyPaste: true, expiresAt: true },
+    orderBy: { createdAt: 'asc' },
+  },
 } satisfies Prisma.RegistrationInclude;
 type StaffRow = Prisma.RegistrationGetPayload<{ include: typeof staffInclude }>;
 
 export function toStaffDto(r: StaffRow): StaffRegistrationDto {
+  const paid = r.payments.filter((p) => p.status === 'PAID');
+  const paidCents = paid.reduce((sum, p) => sum + p.amountCents, 0);
+  const differencePix = r.payments.find((p) => p.status === 'PENDING' && p.purpose === 'CATEGORY_DIFFERENCE');
   return {
     id: r.id,
     raceNumber: r.raceNumber,
@@ -33,14 +41,22 @@ export function toStaffDto(r: StaffRow): StaffRegistrationDto {
     bike: r.bike,
     team: r.team,
     status: r.status,
-    paymentReceived: r.payments.length > 0,
+    paymentReceived: paid.length > 0,
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,
     inspectionStatus: r.inspectionStatus,
     inspectedAt: r.inspectedAt?.toISOString() ?? null,
     inspectedBy: r.inspectedBy,
     createdAt: r.createdAt.toISOString(),
+    entryFeeCents: r.entryFeeCents,
+    balanceCents: r.status === 'CONFIRMED' ? balanceCents(r.entryFeeCents, paidCents, r.refundedCents) : null,
+    differencePix: differencePix
+      ? { paymentId: differencePix.id, amountCents: differencePix.amountCents, pixCopyPaste: differencePix.pixCopyPaste, expiresAt: differencePix.expiresAt.toISOString() }
+      : null,
   };
 }
+
+/** Saldo da inscrição: positivo = falta pagar; negativo = devolver ao piloto (troca de categoria). */
+export const balanceCents = (entryFeeCents: number, paidCents: number, refundedCents: number): number => entryFeeCents - paidCents + refundedCents;
 
 /** Ordem da lista: por nº de largada como número ("5" antes de "27"), depois o texto ("05" e "5"). */
 const byRaceNumber = (a: StaffRegistrationDto, b: StaffRegistrationDto) =>

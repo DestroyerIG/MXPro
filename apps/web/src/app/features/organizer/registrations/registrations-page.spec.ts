@@ -27,6 +27,9 @@ const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   inspectedAt: null,
   inspectedBy: null,
   createdAt: '2027-01-01T00:00:00.000Z',
+  entryFeeCents: 15000,
+  balanceCents: 0,
+  differencePix: null,
   ...patch,
 });
 
@@ -112,6 +115,33 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
     await settle();
     await fixture.whenStable();
     expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Inscrição confirmada.');
+  });
+
+  it('troca de categoria só para o organizador; com saldo, selo e botão "Diferença"', async () => {
+    const owing = row({ raceNumber: '27', pilot: { id: '1', name: 'Rafael Menezes', email: 'r@mxpro.test' }, balanceCents: 5000 });
+    await setup({ rows: [owing] });
+    expect(bodyRows()[0]![4]).toBe('PagoFalta R$ 50,00'); // dois selos lado a lado
+    expect(button('Diferença')).toBeDefined();
+    expect(button('Trocar categoria', el.querySelector('tbody')!)).toBeUndefined();
+    TestBed.resetTestingModule();
+
+    const fixture = await setup({ role: 'ORGANIZER', rows: [owing] });
+    button('Trocar categoria', el.querySelector('tbody')!)!.click();
+    await settle();
+    expect(el.querySelector<HTMLDialogElement>('dialog[aria-labelledby=change-category-title]')!.open).toBe(true);
+    http.expectOne(eventCategoriesUrl(EVENT.id)).flush({ categories: [] });
+    // Trocou para uma categoria mais barata: avisa, recarrega e já abre o diálogo da diferença.
+    const changed = { ...owing, category: { id: 'fem', name: 'Feminino' }, balanceCents: -5000 };
+    fixture.debugElement.query((d) => d.name === 'app-change-category-dialog').componentInstance.changed.emit(changed);
+    await settle();
+    http.expectOne(URL).flush({ registrations: [changed] });
+    await settle();
+    await fixture.whenStable();
+    expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Rafael Menezes agora está em Feminino. Há diferença a devolver.');
+    const difference = el.querySelector<HTMLDialogElement>('dialog[aria-labelledby=difference-title]')!;
+    expect(difference.open).toBe(true);
+    expect(difference.textContent).toContain('Devolver R$ 50,00 ao piloto.');
+    expect(button('Registrar devolução', difference)).toBeDefined();
   });
 
   it('atalhos, categoria e busca filtram a lista', async () => {

@@ -18,12 +18,15 @@ import { EVENTS_URL } from '../events/events-api';
 import {
   QUICK_FILTERS,
   type QuickFilter,
+  balanceBadge,
   filterRegistrations,
   inspectionBadge,
   paymentBadge,
   totals,
 } from './registrations-filter';
+import { ChangeCategoryDialog } from './change-category-dialog/change-category-dialog';
 import { ConfirmPaymentDialog } from './confirm-payment-dialog/confirm-payment-dialog';
+import { DifferenceDialog } from './difference-dialog/difference-dialog';
 import { ManualRegistrationDialog } from './manual-registration-dialog/manual-registration-dialog';
 import { StaffRegistrationsApi, eventRegistrationsUrl } from './staff-registrations-api';
 
@@ -41,7 +44,7 @@ const fail = (message: string) => ({ kind: 'race-number', message });
  */
 @Component({
   selector: 'app-registrations-page',
-  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table, ManualRegistrationDialog, ConfirmPaymentDialog],
+  imports: [SignalFormField, FormField, Control, Button, StatusBadge, Table, ManualRegistrationDialog, ConfirmPaymentDialog, ChangeCategoryDialog, DifferenceDialog],
   templateUrl: './registrations-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -71,6 +74,8 @@ export class RegistrationsPage {
     const status = this.selectedEvent()?.status;
     return (role === 'ORGANIZER' || role === 'SECRETARY') && status !== 'CANCELED' && status !== 'FINISHED';
   });
+  /** Troca de categoria, Pix da diferença e devolução são só do organizador (a API confere de novo). */
+  protected readonly isOrganizer = computed(() => this.session.user()?.role === 'ORGANIZER');
 
   // ─── Filtros (estado local da tela) ───
   protected readonly categoryId = signal('');
@@ -102,6 +107,7 @@ export class RegistrationsPage {
       ...r,
       payment: paymentBadge(r),
       inspection: inspectionBadge(r),
+      balance: balanceBadge(r),
     })),
   );
   protected readonly footer = computed(() => {
@@ -179,6 +185,34 @@ export class RegistrationsPage {
     document.getElementById('registrations-search')?.focus();
     // Recarrega: a vaga, os totais e o filtro "Vencidas" mudam junto com a linha.
     this.list.reload();
+  }
+
+  // ─── Troca de categoria e diferença de valor (diálogos próprios) ───
+  private readonly categoryDialog = viewChild.required(ChangeCategoryDialog);
+  private readonly differenceDialog = viewChild.required(DifferenceDialog);
+
+  protected openCategoryDialog(row: StaffRegistrationDto): void {
+    this.categoryDialog().open(row);
+  }
+
+  protected onCategoryChanged(updated: StaffRegistrationDto): void {
+    const balance = updated.balanceCents ?? 0;
+    const money = balance > 0 ? ' Falta cobrar a diferença.' : balance < 0 ? ' Há diferença a devolver.' : '';
+    this.toasts.show(`${updated.pilot.name} agora está em ${updated.category.name}.${money}`, { tone: balance === 0 ? 'ok' : 'warn' });
+    this.error.set(null);
+    // Recarrega: totais, filtro de categoria e a vaga das duas categorias mudam.
+    this.list.reload();
+    // Diferença a cobrar ou devolver: já abre o diálogo dela (o organizador costuma resolver na hora).
+    if (balance !== 0) this.differenceDialog().open(updated);
+  }
+
+  protected openDifferenceDialog(row: StaffRegistrationDto): void {
+    this.differenceDialog().open(row);
+  }
+
+  protected onDifferenceUpdated(updated: StaffRegistrationDto): void {
+    this.replaceRow(updated);
+    if ((updated.balanceCents ?? 0) === 0) this.toasts.show(`Diferença de ${updated.pilot.name} resolvida.`, { tone: 'ok' });
   }
 
   // ─── Troca do nº de largada (diálogo) ───
