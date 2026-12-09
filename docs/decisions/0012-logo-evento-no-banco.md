@@ -27,3 +27,17 @@
 
 - Nada novo para configurar; o backup do banco já cobre as logos; o limite de 1 MB mantém o banco enxuto.
 - Se o volume de imagens crescer (telão, PDFs, várias por evento), migrar para armazenamento de objetos.
+
+## Logos de patrocinador (2026-12-09)
+
+O contratante pediu para enviar o arquivo do logo do patrocinador em vez do link. Segue as mesmas regras desta ADR:
+
+- Tabela `event_sponsor_images` (por evento, uma linha por imagem distinta pelo sha256, `ON DELETE CASCADE` com o
+  evento). `event_sponsors.image_id` aponta para ela; o `logo_url` antigo continua aceito nos cadastros existentes
+  (CHECK: exatamente um dos dois).
+- `POST /api/events/:id/sponsor-images` (só organizador) guarda a imagem e devolve `{ imageId, imageVersion }`; ela só
+  aparece quando a lista é salva com esse id. Ao salvar a lista, imagens que nenhum patrocinador usa saem.
+- Público: `GET /api/public/live/events/:id/sponsor-images/:imageId?v=…`, só de evento PUBLISHED/FINISHED (os do ao
+  vivo). O `LiveEventDto.sponsors[].logoUrl` passa a trazer esse endereço: o telão não mudou.
+- Auditoria `event.sponsors.update` guarda nome, link ou id e versão da imagem, nunca os bytes.
+- Até 20 patrocinadores × 1 MB por evento; na prática o navegador reduz a imagem (lado maior 512 px) antes de enviar.

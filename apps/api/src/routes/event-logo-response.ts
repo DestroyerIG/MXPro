@@ -9,7 +9,19 @@ export async function sendEventLogo(
   id: string,
   opts: { publicOnly: boolean },
 ) {
-  const logo = await readEventLogo(app.db, id, opts);
+  return sendStoredImage(request, reply, await readEventLogo(app.db, id, opts), opts);
+}
+
+/**
+ * Imagem guardada no banco (logo do evento, logo de patrocinador): tipo guardado, `nosniff` e ETag (sha256);
+ * 304 se o navegador já tem a mesma. A URL leva `?v=<versão>`, então o cache longo é seguro.
+ */
+export function sendStoredImage(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  logo: { contentType: string; data: Buffer; sha256: string },
+  opts: { publicOnly: boolean },
+) {
   const etag = `"${logo.sha256}"`;
   reply
     .header('x-content-type-options', 'nosniff')

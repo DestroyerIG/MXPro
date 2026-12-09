@@ -125,6 +125,8 @@ Ainda não há deploy definido, e esta fase não configura proxy. Quando houver 
 - **Sem upload de arquivo:** ainda não há armazenamento de imagens. O organizador informa a URL de um logo já
   publicado. Quando houver armazenamento, o upload entra sem mudar o contrato público.
 - O telão mostra os logos em rodízio no rodapé, que some quando não há patrocinador.
+- **Atualização (2026-12-09):** o upload entrou, como previsto, sem mudar o contrato público. Ver ADR 0012
+  ("Logos de patrocinador").
 
 ## Consequências
 
