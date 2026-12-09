@@ -2,7 +2,7 @@ import type { PrismaClient } from '@mxpro/db';
 import { type TimingEventInput, effectiveTimingEvents, heatStart } from '@mxpro/rules-engine';
 import { type LiveEventDto, type LiveHeatStatus, type LiveHeatSummaryDto, eventDayKey } from '@mxpro/shared';
 import { enduroDays } from '../enduro/enduro-times.service.ts';
-import { listSponsors } from '../events/sponsors.service.ts';
+import { publicSponsors } from '../events/sponsors.service.ts';
 import { deriveHeatStatus } from '../timing/heat-status.ts';
 
 /** Evento visível ao público: só publicado ou encerrado. */
@@ -72,7 +72,7 @@ export async function computeLiveEvent(
   const finished = summaries.filter((s) => s.dto.status === 'FINISHED').sort((a, b) => (b.flagAt ?? 0) - (a.flagAt ?? 0));
   const onAir = inProgress[0] ?? finished[0] ?? null;
 
-  const sponsors = (await listSponsors(db, eventId)).map(({ name, logoUrl }) => ({ name, logoUrl }));
+  const sponsors = await publicSponsors(db, eventId);
   // Revisões vigentes: as não reabertas (só a última de cada categoria no dia pode estar assim).
   const officials = (
     await db.officialResult.findMany({

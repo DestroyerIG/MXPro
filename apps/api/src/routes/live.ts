@@ -4,6 +4,8 @@ import { findCurrentLiveEventId } from '../live/live-event.service.ts';
 import { currentOfficialResultId, officialFile } from '../results/official-files.ts';
 import { streamLiveEvent } from '../live/live-stream.ts';
 import { eventDayKey } from '@mxpro/shared';
+import { readSponsorImage } from '../events/sponsors.service.ts';
+import { sendStoredImage } from './event-logo-response.ts';
 import { idParam } from './params.ts';
 
 const eventId = (p: unknown) => idParam(p, 'EVENT_NOT_FOUND', 'Evento não encontrado.', 'eventId');
@@ -35,6 +37,13 @@ export async function liveRoutes(app: FastifyInstance, options: { publicRateLimi
     const dto = await app.live.getEvent(eventId(request.params));
     if (!dto) throw new AppError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
     return dto;
+  });
+
+  // Logo de patrocinador enviado como arquivo: só de evento público (PUBLISHED/FINISHED), senão 404.
+  app.get('/public/live/events/:eventId/sponsor-images/:imageId', opts, async (request, reply) => {
+    const imageId = idParam(request.params, 'SPONSOR_IMAGE_NOT_FOUND', 'Imagem não encontrada.', 'imageId');
+    const image = await readSponsorImage(app.db, eventId(request.params), imageId, { publicOnly: true });
+    return sendStoredImage(request, reply, image, { publicOnly: true });
   });
 
   app.get('/public/live/heats/:heatId', opts, async (request, reply) => {

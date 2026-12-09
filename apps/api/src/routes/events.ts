@@ -12,8 +12,8 @@ import { getEventDashboard } from '../events/dashboard.service.ts';
 import { deleteEventCompletely, getDeletionSummary } from '../events/event-deletion.service.ts';
 import { removeEventLogo, saveEventLogo } from '../events/event-logo.service.ts';
 import { existingEvent } from '../events/event-guard.ts';
-import { getBoardSettings, listSponsors, replaceSponsors, updateBoardSettings } from '../events/sponsors.service.ts';
-import { sendEventLogo } from './event-logo-response.ts';
+import { getBoardSettings, listSponsors, readSponsorImage, replaceSponsors, saveSponsorImage, updateBoardSettings } from '../events/sponsors.service.ts';
+import { sendEventLogo, sendStoredImage } from './event-logo-response.ts';
 import { idParam } from './params.ts';
 
 const eventId = (params: unknown) => idParam(params, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
@@ -51,6 +51,16 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.put('/events/:id/sponsors', { preHandler: organizer }, async (request) => ({
     sponsors: await replaceSponsors(app.db, eventId(request.params), request.body ?? {}, request.user!.id),
   }));
+
+  // Imagens dos patrocinadores (mesmas regras da logo, ADR 0012): só o organizador envia; staff vê a prévia.
+  app.post('/events/:id/sponsor-images', { preHandler: organizer, bodyLimit: LOGO_BODY_LIMIT }, async (request, reply) =>
+    reply.status(201).send(await saveSponsorImage(app.db, eventId(request.params), request.body ?? {}, request.user!.id)),
+  );
+
+  app.get('/events/:id/sponsor-images/:imageId', { preHandler: staff }, async (request, reply) => {
+    const imageId = idParam(request.params, 'SPONSOR_IMAGE_NOT_FOUND', 'Imagem não encontrada.', 'imageId');
+    return sendStoredImage(request, reply, await readSponsorImage(app.db, eventId(request.params), imageId, { publicOnly: false }), { publicOnly: false });
+  });
 
   // Opções do telão: staff lê; só o organizador altera.
   app.get('/events/:id/board', { preHandler: staff }, async (request) => getBoardSettings(app.db, eventId(request.params)));

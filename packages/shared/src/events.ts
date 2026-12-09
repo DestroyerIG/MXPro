@@ -159,14 +159,22 @@ export interface EventDeletionSummaryDto {
 
 export const MAX_EVENT_SPONSORS = 20;
 
-export const sponsorInputSchema = z.object({
-  name: z.string('Informe o nome do patrocinador.').trim().min(1, 'Informe o nome do patrocinador.').max(80, 'Use no máximo 80 caracteres.'),
-  // Só https: logo em http seria bloqueado como "conteúdo misto" na página segura.
-  logoUrl: z
-    .string('Informe o endereço do logo.')
-    .max(500, 'Use no máximo 500 caracteres.')
-    .pipe(z.url({ protocol: /^https$/, message: 'Use um endereço que comece com https://.' })),
-});
+export const sponsorInputSchema = z
+  .object({
+    name: z.string('Informe o nome do patrocinador.').trim().min(1, 'Informe o nome do patrocinador.').max(80, 'Use no máximo 80 caracteres.'),
+    /** Imagem enviada antes por `POST /events/:id/sponsor-images`. */
+    imageId: z.uuid('Envie a imagem do logo.').optional(),
+    /**
+     * Endereço https do logo: só para manter patrocinadores cadastrados antes do envio de arquivo.
+     * Só https: logo em http seria bloqueado como "conteúdo misto" na página segura.
+     */
+    logoUrl: z
+      .string('Informe o endereço do logo.')
+      .max(500, 'Use no máximo 500 caracteres.')
+      .pipe(z.url({ protocol: /^https$/, message: 'Use um endereço que comece com https://.' }))
+      .optional(),
+  })
+  .refine((s) => (s.imageId === undefined) !== (s.logoUrl === undefined), { message: 'Envie a imagem do logo.', path: ['imageId'] });
 export type SponsorInput = z.input<typeof sponsorInputSchema>;
 
 /** Corpo do PUT: a lista inteira, na ordem de exibição. */
@@ -184,8 +192,19 @@ export type BoardSettingsDto = z.infer<typeof boardSettingsSchema>;
 export interface EventSponsorDto {
   id: string;
   name: string;
-  logoUrl: string;
+  /** Endereço antigo (cadastro por link); null quando o logo é arquivo enviado. */
+  logoUrl: string | null;
+  /** Imagem enviada; null no cadastro antigo por link. */
+  imageId: string | null;
+  /** Versão da imagem para a URL (`?v=`), 16 primeiros hex do sha256. */
+  imageVersion: string | null;
   position: number;
+}
+
+/** Resposta do envio de uma imagem de patrocinador. */
+export interface SponsorImageDto {
+  imageId: string;
+  imageVersion: string;
 }
 
 // ─── Logo do evento (ADR 0012) ──────────────────────────────────────────────────────────────

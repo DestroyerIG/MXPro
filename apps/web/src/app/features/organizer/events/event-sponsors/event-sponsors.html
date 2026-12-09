@@ -1,5 +1,6 @@
 <p class="mb-4 text-sm text-ink-2">
-  Os logos aparecem no rodapé do telão. Use o endereço (https://) de uma imagem já publicada.
+  Os logos aparecem no rodapé do telão. Envie a imagem de cada patrocinador (PNG, JPG ou WebP) e clique em
+  "Salvar patrocinadores".
 </p>
 
 <div class="mb-4 flex flex-wrap gap-2">
@@ -36,11 +37,10 @@
     <ul class="grid gap-3">
       @for (row of rows(); track row.key; let i = $index; let first = $first; let last = $last) {
         <li class="grid items-center gap-3 rounded-lg border border-line bg-surface p-3 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,2fr)_auto]">
-          <!-- Prévia: só renderiza se for https (a API também rejeita o resto). -->
-          @if (row.logoUrl.startsWith('https://') && row.logoUrl.length > 8) {
-            <img [src]="row.logoUrl" [alt]="'Logo de ' + (row.name || 'patrocinador')" class="h-12 w-16 rounded bg-line object-contain" />
+          @if (previewSrc(row); as src) {
+            <img [src]="src" [alt]="'Logo de ' + (row.name || 'patrocinador')" class="h-12 w-16 rounded bg-line object-contain" />
           } @else {
-            <span class="h-12 w-16 rounded bg-line" aria-hidden="true"></span>
+            <span class="grid h-12 w-16 place-items-center rounded bg-line text-center text-[10px] text-ink-2">sem imagem</span>
           }
           <input
             type="text"
@@ -50,18 +50,20 @@
             maxlength="80"
             [value]="row.name"
             [disabled]="!editable()"
-            (input)="set(row.key, 'name', $any($event.target).value)"
+            (input)="setName(row.key, $any($event.target).value)"
           />
-          <input
-            type="url"
-            class="h-10 rounded-md border border-control bg-surface px-3 text-sm"
-            [attr.aria-label]="'Endereço do logo ' + (i + 1)"
-            placeholder="https://..."
-            maxlength="500"
-            [value]="row.logoUrl"
-            [disabled]="!editable()"
-            (input)="set(row.key, 'logoUrl', $any($event.target).value)"
-          />
+          <span class="flex flex-wrap items-center gap-2">
+            @if (editable()) {
+              <!-- O <input type="file"> fica escondido; o botão abre a escolha do arquivo. -->
+              <input #file type="file" class="hidden" [accept]="accept" [attr.aria-label]="'Imagem do patrocinador ' + (i + 1)" (change)="onFile(row.key, $event)" />
+              <button uiButton type="button" size="sm" variant="secondary" [disabled]="uploading() !== null" (click)="file.click()">
+                {{ uploading() === row.key ? 'Enviando…' : row.imageId ? 'Trocar imagem' : 'Enviar imagem' }}
+              </button>
+            }
+            @if (!row.imageId && row.logoUrl) {
+              <span class="text-xs text-ink-2">Logo por link (cadastro antigo). Envie a imagem para trocar.</span>
+            }
+          </span>
           @if (editable()) {
             <span class="flex gap-2">
               <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Subir patrocinador ' + (i + 1)" [disabled]="first" (click)="move(i, -1)">Subir</button>

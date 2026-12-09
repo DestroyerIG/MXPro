@@ -15,6 +15,7 @@ import type {
   EventDto,
   EnduroStartGridDto,
   BoardSettingsDto,
+  SponsorImageDto,
   EventSponsorDto,
   GenerateEnduroGridRequest,
   HeatDto,
@@ -42,6 +43,10 @@ export const eventLogoUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/logo`
 export const eventLogoSrc = (eventId: string, logoVersion: string) => `${eventLogoUrl(eventId)}?v=${encodeURIComponent(logoVersion)}`;
 export const eventSponsorsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsors`;
 export const eventBoardUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/board`;
+export const sponsorImagesUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsor-images`;
+/** Prévia da imagem do patrocinador no painel. `?v=` muda a cada imagem nova (a API manda cache longo). */
+export const sponsorImageSrc = (eventId: string, imageId: string, version: string) =>
+  `${sponsorImagesUrl(eventId)}/${imageId}?v=${encodeURIComponent(version)}`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
 /**
@@ -126,6 +131,11 @@ export class EventsApi {
 
   // ─── Patrocinadores do telão ───
   /** Substitui a lista inteira; a ordem do array é a ordem de exibição. */
+  /** Envia a imagem de um patrocinador (já reduzida no navegador). Entra no telão quando a lista for salva. */
+  uploadSponsorImage(eventId: string, body: UploadEventLogoRequest): Promise<SponsorImageDto> {
+    return firstValueFrom(this.http.post<SponsorImageDto>(sponsorImagesUrl(eventId), body));
+  }
+
   saveBoardSettings(eventId: string, settings: BoardSettingsDto): Promise<BoardSettingsDto> {
     return firstValueFrom(this.http.put<BoardSettingsDto>(eventBoardUrl(eventId), settings));
   }

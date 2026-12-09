@@ -29,39 +29,40 @@ enum PublicNameDisplay {
 }
 
 model User {
-  id                  String               @id @default(uuid(7)) @db.Uuid
+  id                   String               @id @default(uuid(7)) @db.Uuid
   /// Sempre gravado em minúsculas (normalizado pela API).
   /// Nulo para piloto cadastrado pela secretaria sem e-mail.
-  email               String?              @unique
-  name                String
+  email                String?              @unique
+  name                 String
   /// Hash argon2id. A senha em texto nunca é armazenada.
   /// Nulo = conta sem acesso (piloto cadastrado pela secretaria); nunca loga.
-  passwordHash        String?              @map("password_hash")
-  role                Role
+  passwordHash         String?              @map("password_hash")
+  role                 Role
   /// Usuário desativado não consegue logar e perde as sessões abertas.
-  active              Boolean              @default(true)
-  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
-  sessions            Session[]
-  raceConfigVersions  RaceConfigVersion[]
-  mercadoPagoAccount  MercadoPagoAccount[]
-  auditLogs           AuditLog[]
-  gridsGenerated      Heat[]
-  oauthStates         OAuthState[]
+  active               Boolean              @default(true)
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions             Session[]
+  raceConfigVersions   RaceConfigVersion[]
+  mercadoPagoAccount   MercadoPagoAccount[]
+  auditLogs            AuditLog[]
+  gridsGenerated       Heat[]
+  oauthStates          OAuthState[]
   /// Inscrições do usuário como PILOTO.
-  registrations       Registration[]       @relation("RegistrationPilot")
+  registrations        Registration[]       @relation("RegistrationPilot")
   /// Vistorias feitas pelo usuário (secretaria/organizador).
-  inspections         Registration[]       @relation("RegistrationInspector")
-  consents            Consent[]
-  consentsRecorded    Consent[]            @relation("ConsentRecordedBy")
-  eventLogosUpdated   EventLogo[]          @relation("EventLogoUpdatedBy")
-  enduroStageTimes    EnduroStageTime[]
-  enduroStartLists    EnduroStartList[]
-  timingEvents        TimingEvent[]
-  officializedResults OfficialResult[]     @relation("OfficialResultOfficializedBy")
-  reopenedResults     OfficialResult[]     @relation("OfficialResultReopenedBy")
-  accessTokens        UserAccessToken[]    @relation("UserAccessTokenUser")
-  accessTokensCreated UserAccessToken[]    @relation("UserAccessTokenCreatedBy")
+  inspections          Registration[]       @relation("RegistrationInspector")
+  consents             Consent[]
+  consentsRecorded     Consent[]            @relation("ConsentRecordedBy")
+  eventLogosUpdated    EventLogo[]          @relation("EventLogoUpdatedBy")
+  sponsorImagesCreated EventSponsorImage[]  @relation("EventSponsorImageCreatedBy")
+  enduroStageTimes     EnduroStageTime[]
+  enduroStartLists     EnduroStartList[]
+  timingEvents         TimingEvent[]
+  officializedResults  OfficialResult[]     @relation("OfficialResultOfficializedBy")
+  reopenedResults      OfficialResult[]     @relation("OfficialResultReopenedBy")
+  accessTokens         UserAccessToken[]    @relation("UserAccessTokenUser")
+  accessTokensCreated  UserAccessToken[]    @relation("UserAccessTokenCreatedBy")
 
   @@map("users")
 }
@@ -187,38 +188,39 @@ model Championship {
 
 /// Evento = um dia (ou mais) de prova. Pode ser uma etapa de campeonato ou avulso.
 model Event {
-  id                      String           @id @default(uuid(7)) @db.Uuid
+  id                      String              @id @default(uuid(7)) @db.Uuid
   /// Nulo = evento avulso (fora de campeonato).
-  championshipId          String?          @map("championship_id") @db.Uuid
-  championship            Championship?    @relation(fields: [championshipId], references: [id], onDelete: Restrict)
+  championshipId          String?             @map("championship_id") @db.Uuid
+  championship            Championship?       @relation(fields: [championshipId], references: [id], onDelete: Restrict)
   /// Número da etapa no campeonato (1, 2, 3…). Só existe quando há campeonato.
-  stageNumber             Int?             @map("stage_number")
+  stageNumber             Int?                @map("stage_number")
   name                    String
   /// Datas do calendário no fuso do evento (sem hora). Evento de vários dias: start < end.
-  startDate               DateTime         @map("start_date") @db.Date
-  endDate                 DateTime         @map("end_date") @db.Date
+  startDate               DateTime            @map("start_date") @db.Date
+  endDate                 DateTime            @map("end_date") @db.Date
   /// Fuso IANA usado para exibir horários (datas no banco sempre em UTC).
-  timeZone                String           @default("America/Sao_Paulo") @map("time_zone")
+  timeZone                String              @default("America/Sao_Paulo") @map("time_zone")
   /// Local da prova (ex.: "Pista Terra Vermelha").
   venue                   String
   city                    String
   /// UF com 2 letras maiúsculas.
-  state                   String           @db.Char(2)
-  status                  EventStatus      @default(DRAFT)
+  state                   String              @db.Char(2)
+  status                  EventStatus         @default(DRAFT)
   /// Janela de inscrições. Fora dela (ou fechada manualmente) ninguém se inscreve.
-  registrationOpensAt     DateTime?        @map("registration_opens_at") @db.Timestamptz(3)
-  registrationClosesAt    DateTime?        @map("registration_closes_at") @db.Timestamptz(3)
+  registrationOpensAt     DateTime?           @map("registration_opens_at") @db.Timestamptz(3)
+  registrationClosesAt    DateTime?           @map("registration_closes_at") @db.Timestamptz(3)
   /// "Fechar inscrições agora" (ex.: vagas esgotadas), mesmo dentro da janela.
-  registrationClosedEarly Boolean          @default(false) @map("registration_closed_early")
+  registrationClosedEarly Boolean             @default(false) @map("registration_closed_early")
   /// Telão em evento com motocross e Enduro: entre uma bateria e outra, alterna a última bateria encerrada e o
   /// Enduro. Desligado: só a bateria (o Enduro aparece enquanto nenhuma bateria correu).
-  boardAlternatesEnduro   Boolean          @default(false) @map("board_alternates_enduro")
-  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  boardAlternatesEnduro   Boolean             @default(false) @map("board_alternates_enduro")
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   categories              EventCategory[]
   heats                   Heat[]
   registrations           Registration[]
   sponsors                EventSponsor[]
+  sponsorImages           EventSponsorImage[]
   officialResults         OfficialResult[]
   /// Logo enviada como arquivo (tabela separada: listas de eventos não carregam os bytes).
   logo                    EventLogo?
@@ -230,19 +232,46 @@ model Event {
 
 /// Patrocinadores exibidos no telão e na página pública. `position` define a ordem de exibição.
 /// Não é evento de tempo: a lista inteira é substituída a cada edição (com auditoria).
+/// O logo é um arquivo enviado (`imageId`) ou, nos cadastros antigos, um endereço https (`logoUrl`):
+/// exatamente um dos dois (CHECK na migration).
 model EventSponsor {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  eventId   String   @map("event_id") @db.Uuid
-  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  id        String             @id @default(uuid(7)) @db.Uuid
+  eventId   String             @map("event_id") @db.Uuid
+  event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   name      String
-  /// Endereço https do logo.
-  logoUrl   String   @map("logo_url")
+  /// Endereço https do logo (cadastro antigo, antes do envio de arquivo).
+  logoUrl   String?            @map("logo_url")
+  /// NoAction (checado no fim do comando): a exclusão do evento apaga patrocinadores e imagens em cascata
+  /// sem depender da ordem; fora disso, imagem em uso não sai.
+  imageId   String?            @map("image_id") @db.Uuid
+  image     EventSponsorImage? @relation(fields: [imageId], references: [id], onDelete: NoAction)
   position  Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([eventId, position])
+  @@index([imageId])
   @@map("event_sponsors")
+}
+
+/// Logo de patrocinador enviado como arquivo (mesmas regras da logo do evento, ADR 0012). Uma linha por imagem
+/// distinta no evento (sha256); imagens que nenhum patrocinador usa saem ao salvar a lista.
+model EventSponsorImage {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  eventId     String         @map("event_id") @db.Uuid
+  event       Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  contentType String         @map("content_type")
+  data        Bytes
+  sizeBytes   Int            @map("size_bytes")
+  /// sha256 em hex: ETag e, truncado, a versão na URL.
+  sha256      String         @db.Char(64)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById String?        @map("created_by") @db.Uuid
+  createdBy   User?          @relation("EventSponsorImageCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  sponsors    EventSponsor[]
+
+  @@unique([eventId, sha256])
+  @@map("event_sponsor_images")
 }
 
 /// Logo do evento guardada no próprio banco (ADR 0012). Uma por evento; some junto com ele (cascade).
