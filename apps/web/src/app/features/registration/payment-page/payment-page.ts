@@ -69,6 +69,12 @@ export class PaymentPage {
       paidNoSlot,
       statusLabel: paidNoSlot ? 'Pagamento recebido, vaga em análise' : REGISTRATION_STATUS_LABELS[r.status],
       fee: formatBrl(r.entryFeeCents),
+      // Pix com taxa do Mercado Pago: o QR cobra o total; a tela mostra de onde vem a diferença.
+      pixAmount: r.pix ? formatBrl(r.pix.amountCents) : formatBrl(r.entryFeeCents),
+      pixLine:
+        r.pix && r.pix.feeCents > 0
+          ? `${formatBrl(r.pix.amountCents)} (${formatBrl(r.entryFeeCents)} + ${formatBrl(r.pix.feeCents)} de taxa do Mercado Pago)`
+          : formatBrl(r.pix?.amountCents ?? r.entryFeeCents),
       // Reserva de 48 h (Pix manual): só a hora enganaria; mostra "09/12 às 16:00" no fuso do evento.
       pixUntil: r.pix
         ? r.pix.manual

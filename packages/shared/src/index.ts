@@ -19,4 +19,5 @@ export * from './enduro.js';
 export * from './enduro-grid.js';
 export * from './pix-brcode.js';
 export * from './payment-settings.js';
+export * from './service-fee.js';
 export * from './staff-users.js';

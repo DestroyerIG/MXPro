@@ -19,6 +19,7 @@ import {
   buildManualPix,
   holdMsFor,
   loadPaymentSettings,
+  mercadoPagoFee,
   pixChargeDto,
   refreshPaymentIfStale,
 } from '../payments/pix.service.ts';
@@ -64,6 +65,9 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
     _count: { _all: true },
   });
   const takenBy = new Map(taken.map((t) => [t.eventCategoryId, t._count._all]));
+  // Taxa do Mercado Pago repassada ao piloto: aparece antes da inscrição (no Pix manual não há).
+  const settings = await loadPaymentSettings(db);
+  const feeOf = (cents: number) => (settings.paymentMode === 'MERCADO_PAGO' ? mercadoPagoFee(settings, cents) : 0);
   const byName = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
   return {
@@ -88,6 +92,7 @@ export async function getPublicEvent(db: PrismaClient, eventId: string, now: Dat
         description: ec.category.description,
         modality: ec.modality,
         entryFeeCents: ec.entryFeeCents,
+        serviceFeeCents: feeOf(ec.entryFeeCents),
         spotsLeft: ec.maxEntries === null ? null : Math.max(0, ec.maxEntries - (takenBy.get(ec.id) ?? 0)),
       }))
       .sort((a, b) => byName.compare(a.name, b.name)),

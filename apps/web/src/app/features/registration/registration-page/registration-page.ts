@@ -111,9 +111,14 @@ export class RegistrationPage {
     (this.loaded()?.categories ?? []).map((c) => ({
       ...c,
       soldOut: c.spotsLeft === 0,
-      label: `${c.name} - ${formatBrl(c.entryFeeCents)}${c.spotsLeft === 0 ? ' (esgotada)' : ''}`,
+      label: `${c.name} - ${formatBrl(c.entryFeeCents)}${c.serviceFeeCents > 0 ? ` + ${formatBrl(c.serviceFeeCents)} de taxa` : ''}${c.spotsLeft === 0 ? ' (esgotada)' : ''}`,
     })),
   );
+
+  /** Valor do Pix: inscrição + taxa do Mercado Pago repassada ao piloto. */
+  protected total(c: { entryFeeCents: number; serviceFeeCents: number }): string {
+    return formatBrl(c.entryFeeCents + c.serviceFeeCents);
+  }
 
   protected readonly model = signal<RegistrationFormModel>({ ...EMPTY });
   protected readonly selected = computed(() => this.categories().find((c) => c.id === this.model().eventCategoryId) ?? null);

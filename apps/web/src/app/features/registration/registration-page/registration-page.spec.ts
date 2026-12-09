@@ -28,8 +28,8 @@ const EVENT: PublicEventDto = {
   registration: { isOpen: true, opensAt: '2026-11-01T12:00:00.000Z', closesAt: '2027-03-11T02:59:00.000Z' },
   logoVersion: null,
   categories: [
-    { id: MX1, name: 'MX1', description: null, modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 0 },
-    { id: MX2, name: 'MX2', description: 'Motos até 250cc', modality: 'MOTOCROSS', entryFeeCents: 15000, spotsLeft: 3 },
+    { id: MX1, name: 'MX1', description: null, modality: 'MOTOCROSS', entryFeeCents: 15000, serviceFeeCents: 0, spotsLeft: 0 },
+    { id: MX2, name: 'MX2', description: 'Motos até 250cc', modality: 'MOTOCROSS', entryFeeCents: 15000, serviceFeeCents: 150, spotsLeft: 3 },
   ],
 };
 
@@ -85,8 +85,15 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     expect(el.querySelector('h1')?.textContent).toContain('Copa Verão de Motocross - Etapa 2 - Inscrição');
     expect(el.textContent).toContain('Pista Terra Vermelha, Campo Largo/PR');
     const options = [...field('Categoria').querySelectorAll('option')];
-    expect(options.map((o) => o.textContent?.trim())).toEqual(['Escolha…', 'MX1 - R$ 150,00 (esgotada)', 'MX2 - R$ 150,00']);
+    expect(options.map((o) => o.textContent?.trim())).toEqual(['Escolha…', 'MX1 - R$ 150,00 (esgotada)', 'MX2 - R$ 150,00 + R$ 1,50 de taxa']);
     expect(options[1]!.disabled).toBe(true);
+  });
+
+  it('categoria com taxa do Mercado Pago: mostra o total do Pix ao escolher', async () => {
+    const fixture = await setup();
+    type('Categoria', MX2);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Total no Pix: R$ 151,50 (inscrição + taxa do Mercado Pago).');
   });
 
   it('sem logo, nenhuma imagem aparece no topo', async () => {

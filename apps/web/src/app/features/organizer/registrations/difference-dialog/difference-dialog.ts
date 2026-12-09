@@ -42,7 +42,7 @@ const fail = (message: string) => ({ kind: 'reason', message });
             <p class="rounded-md border-2 border-warn px-3 py-2 font-bold">Falta o piloto pagar {{ brl(toPay()) }}.</p>
             @if (r.differencePix; as pix) {
               <div class="grid gap-2">
-                <label for="difference-pix-code" class="text-sm font-bold">Pix copia e cola ({{ brl(pix.amountCents) }}, vale até {{ when(pix.expiresAt) }})</label>
+                <label for="difference-pix-code" class="text-sm font-bold">Pix copia e cola ({{ brl(pix.amountCents) }}{{ pix.feeCents > 0 ? ' com ' + brl(pix.feeCents) + ' de taxa' : '' }}, vale até {{ when(pix.expiresAt) }})</label>
                 <textarea id="difference-pix-code" readonly rows="3" class="w-full rounded-md border border-control bg-surface p-2 font-mono text-xs break-all">{{ pix.pixCopyPaste }}</textarea>
                 <div class="flex flex-wrap gap-2">
                   <button uiButton type="button" size="sm" variant="secondary" (click)="copy(pix.pixCopyPaste)">Copiar Pix</button>
@@ -128,6 +128,7 @@ export class DifferenceDialog {
       eventName: this.eventName(),
       categoryName: r.category.name,
       amountCents: pix.amountCents,
+      feeCents: pix.feeCents,
       pixCopyPaste: pix.pixCopyPaste,
     });
   });

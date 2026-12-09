@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalizePixText } from './pix-brcode.js';
+import { MAX_SERVICE_FEE_FIXED_CENTS, MAX_SERVICE_FEE_PERCENT_BP } from './service-fee.js';
 
 /** Forma de recebimento das inscrições (Financeiro). */
 export const PAYMENT_MODES = ['MERCADO_PAGO', 'MANUAL_PIX'] as const;
@@ -16,6 +17,10 @@ export interface PaymentSettingsDto {
   manualPixCity: string | null;
   /** Só dígitos com DDI (ex.: 5583999990000). */
   manualPixWhatsapp: string | null;
+  /** Taxa do Mercado Pago repassada ao piloto: percentual em centésimos de ponto (99 = 0,99%). */
+  serviceFeePercentBp: number;
+  /** Parte fixa da taxa, em centavos. */
+  serviceFeeFixedCents: number;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettingsDto = {
@@ -24,6 +29,8 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettingsDto = {
   manualPixName: null,
   manualPixCity: null,
   manualPixWhatsapp: null,
+  serviceFeePercentBp: 0,
+  serviceFeeFixedCents: 0,
 };
 
 const INVALID_KEY = 'Chave Pix inválida. Use e-mail, celular com +55, CPF/CNPJ só com números ou chave aleatória.';
@@ -101,6 +108,16 @@ const patchFields = {
       .nullable()
       .optional(),
   ),
+  serviceFeePercentBp: z
+    .int('Informe o percentual da taxa.')
+    .min(0, 'O percentual não pode ser negativo.')
+    .max(MAX_SERVICE_FEE_PERCENT_BP, 'Use no máximo 20%.')
+    .optional(),
+  serviceFeeFixedCents: z
+    .int('Informe o valor fixo da taxa.')
+    .min(0, 'O valor fixo não pode ser negativo.')
+    .max(MAX_SERVICE_FEE_FIXED_CENTS, 'Use no máximo R$ 100,00.')
+    .optional(),
 };
 
 /** Corpo de PUT /api/settings/payment: parcial (campo omitido mantém o valor salvo). */
@@ -118,6 +135,8 @@ export const paymentSettingsSchema = z
     manualPixName: patchFields.manualPixName.transform((v) => v ?? null),
     manualPixCity: patchFields.manualPixCity.transform((v) => v ?? null),
     manualPixWhatsapp: patchFields.manualPixWhatsapp.transform((v) => v ?? null),
+    serviceFeePercentBp: patchFields.serviceFeePercentBp.transform((v) => v ?? 0),
+    serviceFeeFixedCents: patchFields.serviceFeeFixedCents.transform((v) => v ?? 0),
   })
   .superRefine((s, ctx) => {
     if (s.paymentMode !== 'MANUAL_PIX') return;

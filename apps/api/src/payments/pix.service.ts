@@ -9,6 +9,7 @@ import {
   buildPixBrCode,
   paymentSettingsSchema,
   readPixBrCode,
+  serviceFeeCents,
 } from '@mxpro/shared';
 import type { MercadoPagoConfig } from '../config.ts';
 import { AppError } from '../errors.ts';
@@ -49,7 +50,14 @@ export async function loadPaymentSettings(db: PrismaClient | Prisma.TransactionC
     manualPixName: s.manualPixName,
     manualPixCity: s.manualPixCity,
     manualPixWhatsapp: s.manualPixWhatsapp,
+    serviceFeePercentBp: s.serviceFeePercentBp,
+    serviceFeeFixedCents: s.serviceFeeFixedCents,
   };
+}
+
+/** Taxa do Mercado Pago a somar ao valor (por dentro); no Pix manual não há taxa. */
+export function mercadoPagoFee(settings: PaymentSettingsDto, amountCents: number): number {
+  return serviceFeeCents(amountCents, { percentBp: settings.serviceFeePercentBp, fixedCents: settings.serviceFeeFixedCents });
 }
 
 /**
@@ -103,6 +111,7 @@ export interface PixChargeRow {
   provider: string;
   status: PixChargeDto['status'];
   amountCents: number;
+  feeCents: number;
   pixCopyPaste: string;
   expiresAt: Date;
 }
@@ -113,7 +122,14 @@ export interface PixChargeRow {
  * do próprio BR Code (é o que o banco do piloto vai mostrar); o WhatsApp é o configurado agora.
  */
 export function pixChargeDto(p: PixChargeRow, whatsapp: string | null): PixChargeDto {
-  const base = { paymentId: p.id, status: p.status, amountCents: p.amountCents, pixCopyPaste: p.pixCopyPaste, expiresAt: p.expiresAt.toISOString() };
+  const base = {
+    paymentId: p.id,
+    status: p.status,
+    amountCents: p.amountCents,
+    feeCents: p.feeCents,
+    pixCopyPaste: p.pixCopyPaste,
+    expiresAt: p.expiresAt.toISOString(),
+  };
   if (p.provider !== MANUAL_PIX_PROVIDER) return { ...base, mode: 'MERCADO_PAGO', manual: null };
   const fields = readPixBrCode(p.pixCopyPaste);
   return {
@@ -206,6 +222,8 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
   }
   const mp = requireMercadoPago(deps);
   const token = await getAccessToken(db, mp.config, mp.oauth, now);
+  // Taxa do Mercado Pago repassada ao piloto, por dentro: o organizador recebe o valor da inscrição.
+  const feeCents = mercadoPagoFee(settings, reg.entryFeeCents);
 
   // O id do nosso pagamento é a chave de idempotência: se a resposta se perder e o pedido for
   // repetido, o Mercado Pago devolve o MESMO Pix em vez de criar outro.
@@ -215,7 +233,7 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
     order = await mp.orders.createPixOrder(token, {
       idempotencyKey: paymentId,
       externalReference: reg.id,
-      amountCents: reg.entryFeeCents,
+      amountCents: reg.entryFeeCents + feeCents,
       description: `Inscrição ${reg.eventCategory.category.name} - ${reg.event.name}`.slice(0, 120),
       payerEmail: reg.pilot.email,
       expiresInMinutes: PIX_TTL_MINUTES,
@@ -238,7 +256,8 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
         registrationId: reg.id,
         provider: PROVIDER,
         providerChargeId: order.id,
-        amountCents: reg.entryFeeCents,
+        amountCents: reg.entryFeeCents + feeCents,
+        feeCents,
         pixCopyPaste,
         expiresAt,
         lastCheckedAt: now,
@@ -299,6 +318,7 @@ export const DIFFERENCE_PIX_HOURS = MANUAL_PIX_HOLD_HOURS;
 /** Cobrança da diferença (`CATEGORY_DIFFERENCE`): só o que o Pix precisa saber da inscrição. */
 export interface DifferenceChargeInput {
   registrationId: string;
+  /** A diferença em si (sem taxa): no Mercado Pago a taxa é somada aqui. */
   amountCents: number;
   description: string;
   payerEmail: string | null;
@@ -313,24 +333,25 @@ export async function createDifferencePixCharge(
   deps: PixDeps,
   input: DifferenceChargeInput,
   now: Date,
-): Promise<{ id: string; provider: string; providerChargeId: string; pixCopyPaste: string; expiresAt: Date }> {
+): Promise<{ id: string; provider: string; providerChargeId: string; amountCents: number; feeCents: number; pixCopyPaste: string; expiresAt: Date }> {
   const paymentId = randomUUID();
   const expiresAt = new Date(now.getTime() + DIFFERENCE_PIX_HOURS * 3_600_000);
   const settings = await loadPaymentSettings(deps.db);
   if (settings.paymentMode === 'MANUAL_PIX') {
     // BR Code estático na chave do organizador; o código citado no comprovante é o deste pagamento.
     const { pixCopyPaste } = buildManualPix(settings, input.amountCents, registrationPixCode(paymentId));
-    return { id: paymentId, provider: MANUAL_PIX_PROVIDER, providerChargeId: paymentId, pixCopyPaste, expiresAt };
+    return { id: paymentId, provider: MANUAL_PIX_PROVIDER, providerChargeId: paymentId, amountCents: input.amountCents, feeCents: 0, pixCopyPaste, expiresAt };
   }
   if (!input.payerEmail) throw new AppError(409, 'PILOT_WITHOUT_EMAIL', 'O piloto não tem e-mail cadastrado para gerar o Pix.');
   const mp = requireMercadoPago(deps);
   const token = await getAccessToken(deps.db, mp.config, mp.oauth, now);
+  const feeCents = mercadoPagoFee(settings, input.amountCents);
   let order: MercadoPagoOrder;
   try {
     order = await mp.orders.createPixOrder(token, {
       idempotencyKey: paymentId,
       externalReference: input.registrationId,
-      amountCents: input.amountCents,
+      amountCents: input.amountCents + feeCents,
       description: input.description.slice(0, 120),
       payerEmail: input.payerEmail,
       expiresInMinutes: DIFFERENCE_PIX_HOURS * 60,
@@ -340,7 +361,7 @@ export async function createDifferencePixCharge(
   }
   const pixCopyPaste = order.transactions?.payments?.[0]?.payment_method?.qr_code;
   if (!pixCopyPaste) throw mpUnavailable();
-  return { id: paymentId, provider: PROVIDER, providerChargeId: order.id, pixCopyPaste, expiresAt };
+  return { id: paymentId, provider: PROVIDER, providerChargeId: order.id, amountCents: input.amountCents + feeCents, feeCents, pixCopyPaste, expiresAt };
 }
 
 /** O que `applyOrder` fez (vai para o log e para os testes). */

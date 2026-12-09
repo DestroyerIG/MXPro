@@ -69,6 +69,11 @@
             </select>
           </ui-form-field>
           @if (selected(); as c) {
+            @if (c.serviceFeeCents > 0) {
+              <p class="-mt-2 text-sm text-ink-2">
+                Total no Pix: <strong>{{ total(c) }}</strong> (inscrição + taxa do Mercado Pago).
+              </p>
+            }
             @if (c.spotsLeft !== null && c.spotsLeft <= 10 && c.spotsLeft > 0) {
               <p class="-mt-2 text-sm font-bold">
                 {{ c.spotsLeft === 1 ? 'Resta 1 vaga' : 'Restam ' + c.spotsLeft + ' vagas' }} nesta categoria.

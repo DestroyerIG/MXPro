@@ -37,6 +37,8 @@ function toPaymentSettings(s: PaymentSettingsDto): PaymentSettingsDto {
     manualPixName: s.manualPixName,
     manualPixCity: s.manualPixCity,
     manualPixWhatsapp: s.manualPixWhatsapp,
+    serviceFeePercentBp: s.serviceFeePercentBp,
+    serviceFeeFixedCents: s.serviceFeeFixedCents,
   };
 }
 

@@ -24,7 +24,7 @@ async function lockedBalance(tx: Prisma.TransactionClient, id: string) {
     where: { id },
     include: { payments: { where: { status: { in: ['PAID', 'PENDING'] } } } },
   });
-  const paid = reg.payments.filter((p) => p.status === 'PAID').reduce((sum, p) => sum + p.amountCents, 0);
+  const paid = reg.payments.filter((p) => p.status === 'PAID').reduce((sum, p) => sum + p.amountCents - p.feeCents, 0);
   return {
     reg,
     balance: balanceCents(reg.entryFeeCents, paid, reg.refundedCents),
@@ -127,7 +127,8 @@ export async function createDifferencePix(deps: PixDeps, eventId: string, id: st
   const dto = toStaffDto(reg);
   const amountCents = dto.balanceCents ?? 0;
   if (amountCents <= 0) throw new AppError(409, 'NO_DIFFERENCE', 'Não há diferença a cobrar nesta inscrição.');
-  if (dto.differencePix && dto.differencePix.amountCents === amountCents && new Date(dto.differencePix.expiresAt) > now) return dto;
+  const open = dto.differencePix;
+  if (open && open.amountCents - open.feeCents === amountCents && new Date(open.expiresAt) > now) return dto;
 
   // A chamada ao gateway fica fora da transação; a gravação confere de novo o saldo, com a inscrição travada.
   const charge = await createDifferencePixCharge(
@@ -146,7 +147,8 @@ export async function createDifferencePix(deps: PixDeps, eventId: string, id: st
         registrationId: id,
         provider: charge.provider,
         providerChargeId: charge.providerChargeId,
-        amountCents,
+        amountCents: charge.amountCents,
+        feeCents: charge.feeCents,
         purpose: 'CATEGORY_DIFFERENCE',
         pixCopyPaste: charge.pixCopyPaste,
         expiresAt: charge.expiresAt,
@@ -158,7 +160,7 @@ export async function createDifferencePix(deps: PixDeps, eventId: string, id: st
         entityType: 'registration',
         entityId: id,
         action: 'registration.difference.pix',
-        after: { paymentId: charge.id, provider: charge.provider, amountCents },
+        after: { paymentId: charge.id, provider: charge.provider, amountCents: charge.amountCents, feeCents: charge.feeCents, differenceCents: amountCents },
         userId: user.id,
         createdAt: now,
       },

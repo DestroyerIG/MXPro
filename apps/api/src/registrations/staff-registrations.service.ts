@@ -22,7 +22,7 @@ const staffInclude = {
   // Recebidos (saldo) e o Pix da diferença em aberto.
   payments: {
     where: { status: { in: ['PAID', 'PENDING'] } },
-    select: { id: true, status: true, purpose: true, amountCents: true, pixCopyPaste: true, expiresAt: true },
+    select: { id: true, status: true, purpose: true, amountCents: true, feeCents: true, pixCopyPaste: true, expiresAt: true },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.RegistrationInclude;
@@ -30,7 +30,8 @@ type StaffRow = Prisma.RegistrationGetPayload<{ include: typeof staffInclude }>;
 
 export function toStaffDto(r: StaffRow): StaffRegistrationDto {
   const paid = r.payments.filter((p) => p.status === 'PAID');
-  const paidCents = paid.reduce((sum, p) => sum + p.amountCents, 0);
+  // A taxa do Mercado Pago repassada ao piloto não é da inscrição: fica fora do saldo.
+  const paidCents = paid.reduce((sum, p) => sum + p.amountCents - p.feeCents, 0);
   const differencePix = r.payments.find((p) => p.status === 'PENDING' && p.purpose === 'CATEGORY_DIFFERENCE');
   return {
     id: r.id,
@@ -50,7 +51,7 @@ export function toStaffDto(r: StaffRow): StaffRegistrationDto {
     entryFeeCents: r.entryFeeCents,
     balanceCents: r.status === 'CONFIRMED' ? balanceCents(r.entryFeeCents, paidCents, r.refundedCents) : null,
     differencePix: differencePix
-      ? { paymentId: differencePix.id, amountCents: differencePix.amountCents, pixCopyPaste: differencePix.pixCopyPaste, expiresAt: differencePix.expiresAt.toISOString() }
+      ? { paymentId: differencePix.id, amountCents: differencePix.amountCents, feeCents: differencePix.feeCents, pixCopyPaste: differencePix.pixCopyPaste, expiresAt: differencePix.expiresAt.toISOString() }
       : null,
   };
 }
