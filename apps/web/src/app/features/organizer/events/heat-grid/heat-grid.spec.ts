@@ -86,7 +86,7 @@ describe('HeatGrid (grid de largada da bateria)', () => {
     expect(el.querySelector('h1')?.textContent).toContain('Grid de largada - MX2 - Bateria 1');
     expect(el.textContent).toContain('Regra de largada: Grid por sorteio');
     expect(el.textContent).toContain('2 pilotos pagos entram no grid');
-    expect(el.textContent).toContain('Grid pendente');
+    expect(el.textContent).toContain('Sem grid (opcional)');
     button('Gerar grid')!.click();
     await settle();
     const req = http.expectOne(URL);

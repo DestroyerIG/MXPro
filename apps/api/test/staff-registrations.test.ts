@@ -164,6 +164,6 @@ describe('painel do evento com inscrições reais', () => {
       { eventCategoryId: mx1.id, categoryName: 'MX1', count: 0 },
       { eventCategoryId: mx2.id, categoryName: 'MX2', count: 3 },
     ]);
-    expect(d.upcomingHeats[0]).toMatchObject({ name: 'Bateria 1', pilotCount: 3, status: 'GRID_PENDING' });
+    expect(d.upcomingHeats[0]).toMatchObject({ name: 'Bateria 1', pilotCount: 3, status: 'READY' }); // grid opcional
   });
 });

@@ -1,9 +1,10 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, InjectionToken, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { CONTROL_KEY_PREFIX, type EnduroGridDto, type EnduroGridRowDto, formatTimeMs, parseTimeInput } from '@mxpro/shared';
+import { type EnduroGridDto, type EnduroGridRowDto, START_KEY, formatTimeMs, parseTimeInput } from '@mxpro/shared';
 import { SessionService } from '../../../../core/auth/session.service';
-import { apiErrorCode, isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
+import { isOfflineError, toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatEventTime } from '../../../../shared/format/date-time';
 import { Button } from '../../../../shared/ui/button/button';
 import { ConfirmDialog } from '../../../../shared/ui/confirm-dialog/confirm-dialog';
@@ -60,6 +61,8 @@ const PART_MAX_LENGTH: Record<TimePart, number> = { min: 4, sec: 2, ms: 3 };
 
 /** Um CH (controle de horário) da grade. */
 type EnduroControl = EnduroGridDto['controls'][number];
+/** Coluna hh:mm da grade: um CH ou a largada digitada. */
+type ClockColumn = { key: string; name: string };
 
 /**
  * Estado de uma célula editada. `parts` nulo = sem rascunho (mostra o valor salvo). Especial usa as três caixas
@@ -113,7 +116,7 @@ function toTimeText({ min, sec, ms }: TimeParts): string {
  */
 @Component({
   selector: 'app-enduro-times',
-  imports: [RouterLink, Button, ConfirmDialog, ReasonDialog, ReopenDialog, StatusBadge, Table, Tabs],
+  imports: [NgTemplateOutlet, RouterLink, Button, ConfirmDialog, ReasonDialog, ReopenDialog, StatusBadge, Table, Tabs],
   templateUrl: './enduro-times.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -305,17 +308,20 @@ export class EnduroTimes {
   protected readonly clockMaxLength = CLOCK_PART_MAX_LENGTH;
 
   protected readonly hasControls = computed(() => (this.grid()?.controls.length ?? 0) > 0);
-  /** Há CH nas regras, mas o grid de largada do dia não foi gerado: sem largada não há horário ideal. */
-  protected readonly needsStartGrid = computed(() => this.hasControls() && this.grid()?.startGridGenerated === false);
+  /** Há CH nas regras e não há grid de largada do dia: a largada é digitada piloto a piloto (o grid é opcional). */
+  protected readonly withoutStartGrid = computed(() => this.hasControls() && this.grid()?.startGridGenerated === false);
+  /** Coluna da largada digitada: mesma célula hh:mm do CH, gravada com a chave `largada`. */
+  protected readonly startColumn = { key: START_KEY, name: 'Largada' } as const;
   protected readonly startGridLink = computed(() => ['/painel/eventos', this.eventId(), 'enduro', this.eventCategoryId(), this.day(), 'grid']);
 
-  /** CH travado para o piloto: sem grid do dia ou piloto fora dele (a API recusaria com 409). */
-  protected controlLocked(row: EnduroGridRowDto): boolean {
-    return this.needsStartGrid() || row.startAt === null;
+  /** Largada do grid, quando não foi digitada outra (no fuso do evento, o mesmo em que a equipe digita os CH). */
+  protected gridStartText(row: EnduroGridRowDto, timeZone: string): string {
+    return row.typedStartMinute === null && row.startAt !== null ? formatEventTime(row.startAt, timeZone) : '';
   }
-  /** Largada no fuso do evento (o mesmo em que a equipe digita as passagens nos CH). */
-  protected startText(row: EnduroGridRowDto, timeZone: string): string {
-    return row.startAt === null ? '-' : formatEventTime(row.startAt, timeZone);
+  /** Valor salvo de uma célula hh:mm (minuto do dia): a largada digitada ou a passagem no CH. */
+  private savedClock(row: EnduroGridRowDto, key: string): number | undefined {
+    if (key === START_KEY) return row.typedStartMinute ?? undefined;
+    return row.controls[key];
   }
   protected idealText(control: EnduroControl): string {
     return controlIdealText(control.idealOffsetMinutes);
@@ -334,7 +340,7 @@ export class EnduroTimes {
   protected controlParts(row: EnduroGridRowDto, controlKey: string): ClockParts {
     const draft = this.edits()[cellKey(row.registrationId, controlKey)]?.parts;
     if (draft && 'hh' in draft) return draft;
-    const saved = row.controls[controlKey];
+    const saved = this.savedClock(row, controlKey);
     return saved === undefined ? { hh: '', mm: '' } : minuteToClockParts(saved);
   }
 
@@ -351,7 +357,7 @@ export class EnduroTimes {
 
   /** Colar "09:47" (ou "0947") numa caixa do CH distribui nas duas; texto inválido marca erro e não muda as caixas. */
   protected onClockPaste(event: ClipboardEvent, row: EnduroGridRowDto, controlKey: string): void {
-    if (this.readonly() || this.controlLocked(row)) {
+    if (this.readonly()) {
       event.preventDefault();
       return;
     }
@@ -365,14 +371,14 @@ export class EnduroTimes {
   }
 
   /** Mesmo `focusout` do grupo das especiais: só grava quando o foco sai das duas caixas. */
-  protected onClockFocusOut(event: FocusEvent, row: EnduroGridRowDto, control: EnduroControl): void {
+  protected onClockFocusOut(event: FocusEvent, row: EnduroGridRowDto, control: ClockColumn): void {
     const group = event.currentTarget as HTMLElement;
     if (event.relatedTarget instanceof Node && group.contains(event.relatedTarget)) return;
     this.commitControl(row, control);
   }
 
-  /** Ao sair do CH: valida hh:mm e grava `timeMs = minuto do dia × 60 000` (formato que a API espera para `ch_`). */
-  protected commitControl(row: EnduroGridRowDto, control: EnduroControl): void {
+  /** Ao sair do CH (ou da largada): valida hh:mm e grava `timeMs = minuto do dia × 60 000` (formato que a API espera para `ch_` e `largada`). */
+  protected commitControl(row: EnduroGridRowDto, control: ClockColumn): void {
     const key = cellKey(row.registrationId, control.key);
     const edit = this.edits()[key];
     if (!edit || edit.status !== 'dirty' || edit.parts === null || !('hh' in edit.parts)) return;
@@ -386,7 +392,7 @@ export class EnduroTimes {
     }
     if (parsed.minute !== null && parts.mm === '') parts.mm = '00';
     this.patchEdit(key, { ...edit, parts });
-    const saved = row.controls[control.key];
+    const saved = this.savedClock(row, control.key);
     const savedMs = saved === undefined ? null : saved * 60_000;
     const timeMs = parsed.minute === null ? null : parsed.minute * 60_000;
     if (timeMs === savedMs) {
@@ -416,7 +422,7 @@ export class EnduroTimes {
 
   /**
    * Foca a primeira caixa da célula seguinte: especiais do piloto, depois os CH dele, depois o piloto de baixo.
-   * Pula células desabilitadas (CH sem grid ou piloto fora dele). Na última célula, tira o foco.
+   * Pula células desabilitadas. Na última célula, tira o foco.
    */
   private focusNextCell(from: HTMLInputElement): void {
     const groups = [...(this.host.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-cell]')];
@@ -505,12 +511,6 @@ export class EnduroTimes {
       const index = /^times\.(\d+)\./.exec(field)?.[1];
       if (index !== undefined) failed.add(Number(index));
     }
-    // Sem grid de largada a API recusa o lote sem apontar a célula: o erro é dos CH preenchidos; o resto volta à fila.
-    if (failed.size === 0 && apiErrorCode(err) === 'ENDURO_GRID_REQUIRED') {
-      batch.forEach(([, item], index) => {
-        if (item.specialKey.startsWith(CONTROL_KEY_PREFIX) && item.timeMs !== null) failed.add(index);
-      });
-    }
     batch.forEach(([key, item], index) => {
       const edit = this.edits()[key];
       const stillSaving = edit?.status === 'saving';
@@ -532,7 +532,7 @@ export class EnduroTimes {
       }
       return;
     }
-    // 4xx (inclusive 409 ENDURO_GRID_REQUIRED / ENDURO_NOT_IN_GRID) é definitivo: fica o erro na célula, sem repetir.
+    // 4xx é definitivo: fica o erro na célula, sem repetir.
     this.retryAttempt = 0;
     // Estado mudou por fora (dia oficializado, valor corrigido por outra pessoa): recarrega a grade.
     this.loaded.reload();

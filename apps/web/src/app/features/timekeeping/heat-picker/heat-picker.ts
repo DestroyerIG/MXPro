@@ -153,7 +153,6 @@ export class HeatPicker {
 
   private initialRow(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined, pending: Map<string, number>): HeatRow {
     const base = { heat, downloadedAt: saved?.downloadedAt ?? null, refreshFailed: false, pending: pending.get(heat.id) ?? 0 };
-    if (!heat.gridReady) return { ...base, state: saved ? 'READY' : 'GRID_PENDING' };
     return { ...base, state: saved ? 'READY' : 'LOADING' };
   }
 
@@ -180,8 +179,7 @@ export class HeatPicker {
   }
 
   private async download(heat: TimekeepingHeatDto, saved: StoredHeatPack | undefined): Promise<void> {
-    // Sem grid a API recusaria o pacote (409): nem pergunta.
-    if (!heat.gridReady) return;
+    // O grid é opcional: bateria sem grid também baixa o pacote (pilotos pela ordem do nº de largada).
     try {
       const pack = await this.api.getPack(heat.id);
       await this.store.savePack(pack);

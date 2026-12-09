@@ -9,8 +9,8 @@ import { gridIsCurrent } from './grid.service.ts';
  * Painel do evento: tudo o que a tela inicial do organizador mostra, numa resposta só.
  *
  * Inscritos = confirmadas + reservas aguardando Pix ainda no prazo; pagos = confirmadas.
- * Bateria "pronta" = grid gerado e em dia com os pagos; com pilotos e sem grid (ou grid
- * desatualizado), "grid pendente"; sem pilotos, "aguardando".
+ * Bateria com pilotos é "pronta": o grid é opcional (o organizador decide a hora de largar). Só um grid já
+ * gerado e desatualizado (pagou alguém depois) aparece como "grid desatualizado" (código GRID_PENDING); sem pilotos, "aguardando".
  */
 export async function getEventDashboard(db: PrismaClient, eventId: string, now: Date): Promise<EventDashboardDto> {
   const event = await getEvent(db, eventId, now); // 404 se não existir
@@ -42,7 +42,7 @@ export async function getEventDashboard(db: PrismaClient, eventId: string, now: 
       const pilotCount = h.categories.reduce((sum, hc) => sum + (activeBy.get(hc.eventCategoryId) ?? 0), 0);
       const heatCategories = new Set(h.categories.map((hc) => hc.eventCategoryId));
       const paidHere = confirmed.filter((r) => heatCategories.has(r.eventCategoryId)).map((r) => r.id);
-      const ready = h.gridGeneratedAt !== null && gridIsCurrent(h.gridPositions.map((g) => g.registrationId), paidHere);
+      const ready = h.gridGeneratedAt === null ? pilotCount > 0 : gridIsCurrent(h.gridPositions.map((g) => g.registrationId), paidHere);
       return {
         id: h.id,
         name: h.name,

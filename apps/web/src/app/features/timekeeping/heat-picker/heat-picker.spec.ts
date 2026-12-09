@@ -91,13 +91,12 @@ describe('HeatPicker (escolha da bateria)', () => {
     expect(el.textContent).not.toContain('Sem conexão');
   });
 
-  it('bateria sem grid aparece "Grid pendente", não é clicável e não baixa pacote', async () => {
-    const { http, request, until, text, row } = await setup();
+  it('bateria sem grid (grid opcional) também baixa o pacote e abre', async () => {
+    const { request, until, text, row } = await setup();
     (await request(LIST_URL)).flush([heatDto(ID_A, 'Bateria 1', false)]);
-    await until(() => expect(text(ID_A)).toContain('Grid pendente'));
-    expect(row(ID_A).tagName).not.toBe('A');
-    expect(row(ID_A).getAttribute('aria-disabled')).toBe('true');
-    http.expectNone(`${LIST_URL}/${ID_A}`);
+    (await request(`${LIST_URL}/${ID_A}`)).flush(packOf(ID_A, 'Bateria 1'));
+    await until(() => expect(text(ID_A)).toContain('Pronta para offline'));
+    expect(row(ID_A).tagName).toBe('A');
   });
 
   it('409 GRID_PENDING / RULES_PENDING no pacote de uma bateria não derruba as outras', async () => {
@@ -138,11 +137,12 @@ describe('HeatPicker (escolha da bateria)', () => {
     await store.add(localEvent({ heatId: ID_A, syncState: 'PENDING' }));
     await store.add(localEvent({ heatId: ID_A, syncState: 'SYNCED' }));
     (await request(LIST_URL)).flush([heatDto(ID_B, 'Bateria 2', false)]);
+    (await request(`${LIST_URL}/${ID_B}`)).flush(packOf(ID_B, 'Bateria 2'));
     await until(() => expect(text(ID_A)).toContain('2 pendentes'));
     expect(text(ID_A)).toContain('Pronta para offline');
     expect(row(ID_A).tagName).toBe('A');
     expect(row(ID_A).getAttribute('href')).toBe(`/cronometragem/${ID_A}`);
-    expect(text(ID_B)).toContain('Grid pendente');
+    await until(() => expect(text(ID_B)).toContain('Pronta para offline'));
   });
 
   it('online: pacote salvo de bateria que sumiu da lista e SEM pendentes é apagado do aparelho (não acumula)', async () => {

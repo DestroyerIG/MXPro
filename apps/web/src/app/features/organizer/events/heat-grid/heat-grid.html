@@ -9,7 +9,7 @@
       <p class="mt-1 text-sm text-ink-2">{{ g.eventName }} • {{ g.when }} • {{ g.paidLabel }}</p>
     </div>
     @if (!g.generated) {
-      <ui-status-badge tone="warn">Grid pendente</ui-status-badge>
+      <ui-status-badge tone="idle">Sem grid (opcional)</ui-status-badge>
     } @else if (g.stale) {
       <ui-status-badge tone="warn">Grid desatualizado</ui-status-badge>
     } @else {

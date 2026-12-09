@@ -19,7 +19,7 @@ import { dashboardUrl, pickDefaultEvent, toEventDashboard, todayInDefaultZone } 
 /** Como cada situação de bateria aparece (texto + tom do selo). */
 const HEAT_STATUS: Record<DashboardHeatDto['status'], { label: string; tone: StatusTone }> = {
   READY: { label: 'Pronta', tone: 'ok' },
-  GRID_PENDING: { label: 'Grid pendente', tone: 'warn' },
+  GRID_PENDING: { label: 'Grid desatualizado', tone: 'warn' },
   WAITING: { label: 'Aguardando', tone: 'idle' },
 };
 

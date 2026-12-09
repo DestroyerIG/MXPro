@@ -6,7 +6,7 @@
       <h1 class="text-2xl font-bold">{{ g.categoryName }} • {{ dayLabel() }}</h1>
       <p class="mt-1 text-sm text-ink-2">Digite minutos, segundos e milésimos de cada especial (ex.: 4 : 12 . 310) ou cole o tempo inteiro (4:12.310). Salva sozinho.</p>
       @if (hasControls()) {
-        <p class="mt-1 text-sm text-ink-2">Nos CH, digite hora e minuto da passagem (ex.: 09 : 47) ou cole 09:47.</p>
+        <p class="mt-1 text-sm text-ink-2">Na largada e nos CH, digite hora e minuto (ex.: 09 : 47) ou cole 09:47. A largada digitada vale no lugar da do grid.</p>
       }
     </div>
     <div class="flex items-center gap-2">
@@ -45,10 +45,10 @@
     </div>
   }
 
-  @if (needsStartGrid() && !readonly()) {
+  @if (withoutStartGrid() && !readonly()) {
     <div role="status" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-4 py-3 text-sm">
-      <p class="font-bold">Gere o grid de largada para lançar os CH.</p>
-      <a [routerLink]="startGridLink()" class="font-bold text-brand-text underline-offset-2 hover:underline">Ir para o grid de largada</a>
+      <p>Sem grid de largada: digite a largada de cada piloto quando ele largar. Os CH só contam depois da largada.</p>
+      <a [routerLink]="startGridLink()" class="font-bold text-brand-text underline-offset-2 hover:underline">Gerar grid (opcional)</a>
     </div>
   }
 
@@ -87,7 +87,15 @@
               <td class="font-bold">{{ r.raceNumber }}</td>
               <td class="min-w-40 font-bold">{{ r.fullName }}</td>
               @if (hasControls()) {
-                <td class="tabular-nums">{{ startText(r, g.timeZone) }}</td>
+                <td class="min-w-32 align-top">
+                  <ng-container *ngTemplateOutlet="clockCell; context: { $implicit: r, column: startColumn }" />
+                  @if (gridStartText(r, g.timeZone); as gridStart) {
+                    <span class="mt-0.5 block text-xs text-ink-2">Grid {{ gridStart }}</span>
+                  }
+                  <span aria-live="polite" class="mt-0.5 block text-xs" [class.text-danger-text]="cellEdit(r, startColumn.key)?.status === 'error'" [class.text-ink-2]="cellEdit(r, startColumn.key)?.status !== 'error'">
+                    {{ statusText(cellEdit(r, startColumn.key)) }}
+                  </span>
+                </td>
               }
               @for (s of g.specials; track s.key) {
                 <td class="min-w-44 align-top">
@@ -128,39 +136,9 @@
               }
               @for (c of g.controls; track c.key; let i = $index) {
                 <td class="min-w-32 align-top">
-                  <!-- Duas caixas (hora : minuto) da passagem no CH. Mesmo esquema das especiais: o grupo grava ao perder o foco. -->
-                  <div
-                    data-cell
-                    role="group"
-                    class="flex items-center gap-0.5 tabular-nums"
-                    [attr.aria-label]="c.name + ' do nº ' + r.raceNumber"
-                    (focusout)="onClockFocusOut($event, r, c)"
-                  >
-                    @for (p of clockParts; track p.part; let last = $last) {
-                      <input
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="off"
-                        [attr.data-part]="p.part"
-                        [attr.maxlength]="clockMaxLength"
-                        [attr.placeholder]="p.placeholder"
-                        [class]="'w-10 h-9 rounded-md border bg-surface px-1 text-center text-sm text-ink disabled:opacity-50 ' + (cellEdit(r, c.key)?.status === 'error' ? 'border-danger' : 'border-control')"
-                        [attr.aria-label]="c.name + ' do nº ' + r.raceNumber + ', ' + p.label"
-                        [attr.aria-invalid]="cellEdit(r, c.key)?.status === 'error' ? 'true' : null"
-                        [value]="controlParts(r, c.key)[p.part]"
-                        [readOnly]="readonly()"
-                        [disabled]="controlLocked(r)"
-                        (input)="onClockInput(r, c.key, p.part, $event)"
-                        (keydown.enter)="nextFromClock($event, p.part)"
-                        (paste)="onClockPaste($event, r, c.key)"
-                      />
-                      @if (!last) {
-                        <span aria-hidden="true" class="font-bold text-ink-2">:</span>
-                      }
-                    }
-                  </div>
-                  @if (!needsStartGrid() && r.startAt === null) {
-                    <span class="mt-0.5 block text-xs text-ink-2">Fora do grid</span>
+                  <ng-container *ngTemplateOutlet="clockCell; context: { $implicit: r, column: c }" />
+                  @if (r.startAt === null) {
+                    <span class="mt-0.5 block text-xs text-ink-2">Sem largada</span>
                   } @else if (deviationText(r, c, i); as deviation) {
                     <span class="mt-0.5 block text-xs text-ink-2">{{ deviation }}</span>
                   }
@@ -215,3 +193,37 @@
 } @else {
   <div aria-busy="true" class="mt-4 h-64 animate-pulse rounded-md bg-line"><span class="sr-only">Carregando a grade…</span></div>
 }
+
+<!-- Célula hh:mm reaproveitada pela largada e pelos CH (ngTemplateOutlet: o mesmo trecho de template com dados diferentes). -->
+<ng-template #clockCell let-r let-column="column">
+  <!-- Duas caixas (hora : minuto) do CH ou da largada. Mesmo esquema das especiais: o grupo grava ao perder o foco. -->
+  <div
+    data-cell
+    role="group"
+    class="flex items-center gap-0.5 tabular-nums"
+    [attr.aria-label]="column.name + ' do nº ' + r.raceNumber"
+    (focusout)="onClockFocusOut($event, r, column)"
+  >
+    @for (p of clockParts; track p.part; let last = $last) {
+      <input
+        type="text"
+        inputmode="numeric"
+        autocomplete="off"
+        [attr.data-part]="p.part"
+        [attr.maxlength]="clockMaxLength"
+        [attr.placeholder]="p.placeholder"
+        [class]="'w-10 h-9 rounded-md border bg-surface px-1 text-center text-sm text-ink disabled:opacity-50 ' + (cellEdit(r, column.key)?.status === 'error' ? 'border-danger' : 'border-control')"
+        [attr.aria-label]="column.name + ' do nº ' + r.raceNumber + ', ' + p.label"
+        [attr.aria-invalid]="cellEdit(r, column.key)?.status === 'error' ? 'true' : null"
+        [value]="controlParts(r, column.key)[p.part]"
+        [readOnly]="readonly()"
+        (input)="onClockInput(r, column.key, p.part, $event)"
+        (keydown.enter)="nextFromClock($event, p.part)"
+        (paste)="onClockPaste($event, r, column.key)"
+      />
+      @if (!last) {
+        <span aria-hidden="true" class="font-bold text-ink-2">:</span>
+      }
+    }
+  </div>
+</ng-template>

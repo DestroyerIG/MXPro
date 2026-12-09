@@ -104,7 +104,7 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
   it('sem grid: mostra os padrões, gera enviando os parâmetros e exibe horários no fuso do evento', async () => {
     const fixture = await setup(grid());
     expect(el.querySelector('h1')?.textContent).toContain('Grid de largada - Enduro Pro');
-    expect(el.textContent).toContain('Grid pendente');
+    expect(el.textContent).toContain('Sem grid (opcional)');
     expect(input('Primeira largada (HH:mm)').value).toBe('08:00');
     expect(input('Intervalo (segundos)').value).toBe('60');
     expect(input('Pilotos por horário').value).toBe('1');
@@ -329,7 +329,7 @@ describe('EnduroGrid (grid de largada do enduro)', () => {
     await settle();
     await fixture.whenStable();
     expect(rows()).toEqual([]);
-    expect(el.textContent).toContain('Grid pendente');
+    expect(el.textContent).toContain('Sem grid (opcional)');
   });
 
   it('Baixar PDF pede o arquivo da rota .pdf', async () => {

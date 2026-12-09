@@ -8,6 +8,11 @@ import type { CategoryDayState } from './official.js';
 
 /** Prefixo das chaves de controle de horário (CH); as de especial começam com `es_`. */
 export const CONTROL_KEY_PREFIX = 'ch_';
+/**
+ * Chave da largada digitada pela secretaria (sem grid, ou para corrigir o horário do grid). Gravada como o CH:
+ * minuto do dia × 60 000. Quando existe, vale no lugar da largada do grid.
+ */
+export const START_KEY = 'largada';
 /** Último minuto do dia (23:59) em ms: a passagem do CH é gravada como minuto do dia × 60 000. */
 export const MAX_CONTROL_TIME_MS = 1439 * 60_000;
 
@@ -19,8 +24,10 @@ export interface EnduroGridRowDto {
   bike: string;
   /** Tempo vigente por chave de especial, em ms (célula vazia não aparece). */
   times: Record<string, number>;
-  /** Largada do piloto no grid do dia (ISO); null = grid não gerado ou piloto fora do grid. */
+  /** Largada que vale para os CH (ISO): a digitada, senão a do grid; null = sem largada. */
   startAt: string | null;
+  /** Largada digitada (minuto do dia, fuso do evento); null = não digitada (vale a do grid, se houver). */
+  typedStartMinute: number | null;
   /** Passagem vigente por chave de CH, como minuto do dia (0–1439) no fuso do evento (célula vazia não aparece). */
   controls: Record<string, number>;
   result: {
@@ -45,7 +52,7 @@ export interface EnduroGridDto {
   /** CH na ordem do percurso; `idealOffsetMinutes` é o tempo ideal desde a largada do piloto. */
   controls: EnduroControl[];
   chPenalty: EnduroChPenalty;
-  /** Há grid de largada gerado para esta categoria e dia (sem ele os CH não podem ser lançados). */
+  /** Há grid de largada gerado para esta categoria e dia (opcional: sem ele, a largada é digitada piloto a piloto). */
   startGridGenerated: boolean;
   /** Fuso do evento (IANA): a tela mostra a largada (`startAt`, UTC) nele, o mesmo em que os CH são digitados. */
   timeZone: string;
@@ -64,7 +71,7 @@ export const saveEnduroTimesSchema = z.object({
         specialKey: z.string().min(1, 'Especial inválida.').max(20, 'Especial inválida.'),
         /**
          * Nulo apaga o tempo (vira um novo registro, nunca um DELETE). Especial: duração de 1 s a 24 h.
-         * CH (`ch_…`): horário de passagem = minuto do dia × 60 000 (0 a 23:59).
+         * CH (`ch_…`) e largada (`largada`): horário = minuto do dia × 60 000 (0 a 23:59).
          */
         timeMs: z.number('Tempo inválido.').nullable(),
         reason: z.string().trim().min(5, 'Informe o motivo (mínimo de 5 caracteres).').max(500, 'O motivo deve ter até 500 caracteres.').optional(),
@@ -73,7 +80,7 @@ export const saveEnduroTimesSchema = z.object({
         const ms = item.timeMs;
         if (ms === null) return;
         const issue = (message: string) => ctx.addIssue({ code: 'custom', path: ['timeMs'], message });
-        if (item.specialKey.startsWith(CONTROL_KEY_PREFIX)) {
+        if (item.specialKey.startsWith(CONTROL_KEY_PREFIX) || item.specialKey === START_KEY) {
           if (!Number.isInteger(ms) || ms < 0 || ms > MAX_CONTROL_TIME_MS || ms % 60_000 !== 0) issue('Horário inválido.');
           return;
         }

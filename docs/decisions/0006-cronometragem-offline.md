@@ -80,6 +80,10 @@ apagaria essa informação.
 - O pacote offline da bateria traz os pilotos do **grid gerado** (nº, nome, inscrição e categoria; nenhum outro
   dado pessoal) e as regras vigentes de cada categoria.
 - Sem grid, a API responde `409 GRID_PENDING` e a lista mostra a bateria como "grid pendente", sem abrir.
+- **Atualização (09/12/2026):** o grid passou a ser **opcional** (não há hora certa de largar; o organizador decide).
+  Bateria sem grid baixa o pacote com os confirmados das categorias dela, pela ordem do nº de largada; com grid, vem a
+  ordem do grid e os confirmados de depois entram no fim. O ao vivo segue a mesma lista. `GRID_PENDING` não é mais
+  enviado pelo pacote; no painel do evento ele só marca grid já gerado e desatualizado.
 - **Diferença do spec (§5.5):** quem baixa o pacote é só a **lista de baterias**, a cada abertura dela (ou no
   "Atualizar"). A tela de pista **não** atualiza o pacote em segundo plano: usa o que foi salvo ao escolher a
   bateria. Piloto confirmado depois do download aparece como "Fora da lista" até voltar à lista e abrir de novo.

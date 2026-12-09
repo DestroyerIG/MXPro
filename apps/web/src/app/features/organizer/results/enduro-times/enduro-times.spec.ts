@@ -28,6 +28,7 @@ function row(registrationId: string, raceNumber: string, patch: Partial<EnduroGr
     bike: 'KTM 300',
     times: {},
     startAt: null,
+    typedStartMinute: null,
     controls: {},
     result: { position: null, totalMs: null, gapMs: null, status: 'INCOMPLETE', points: 0, chPenaltyMs: 0, controls: [] },
     ...patch,
@@ -694,7 +695,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     const CH2 = 'ch_bbbbbbbb';
     const START = '2099-03-13T12:00:00.000Z'; // 09:00 em America/Sao_Paulo
 
-    /** Grade com dois CH: o nº 27 largou às 09:00 e passou no CH1 às 09:32 (+2 min, +1:00); o nº 14 está fora do grid. */
+    /** Grade com dois CH: o nº 27 largou às 09:00 (grid) e passou no CH1 às 09:32 (+2 min, +1:00); o nº 14 está sem largada. */
     function chGrid(patch: Partial<EnduroGridDto> = {}): EnduroGridDto {
       return grid({
         controls: [
@@ -716,8 +717,11 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
     }
 
     const rows = () => el.querySelectorAll('tbody tr');
-    /** As duas caixas (hora, minuto) do CH `n` na linha `r` (as células de CH vêm depois das duas especiais). */
-    const clock = (r: number, n: 1 | 2) => [...rows()[r].querySelectorAll<HTMLElement>('[role="group"]')[1 + n].querySelectorAll<HTMLInputElement>('input')];
+    const groups = (r: number) => rows()[r].querySelectorAll<HTMLElement>('[role="group"]');
+    /** As duas caixas (hora, minuto) da largada na linha `r` (primeira célula editável). */
+    const start = (r: number) => [...groups(r)[0].querySelectorAll<HTMLInputElement>('input')];
+    /** As duas caixas (hora, minuto) do CH `n` na linha `r` (depois da largada e das duas especiais). */
+    const clock = (r: number, n: 1 | 2) => [...groups(r)[2 + n].querySelectorAll<HTMLInputElement>('input')];
     const cells = (r: number) => [...rows()[r].querySelectorAll('td')].map((td) => text(td));
     const input = (box: HTMLInputElement, value: string) => {
       box.focus();
@@ -735,7 +739,8 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       await setup(chGrid());
       const heads = [...el.querySelectorAll('thead th')].map((th) => text(th));
       expect(heads).toEqual(['Nº', 'Piloto', 'Largada', 'ES1', 'ES2', 'CH1 ideal +0:30', 'CH2 ideal +1:30', 'Penal. CH', 'Total', 'Dif.', 'Pos.', 'Pts']);
-      expect(cells(0)[2]).toBe('09:00'); // fuso do evento
+      expect(cells(0)[2]).toContain('Grid 09:00'); // largada do grid, no fuso do evento
+      expect(start(0).map((b) => b.value)).toEqual(['', '']); // nada digitado
       expect(clock(0, 1).map((b) => b.value)).toEqual(['09', '32']);
       expect(cells(0)[5]).toContain('+2 min');
       expect(cells(0)[7]).toBe('+1:00');
@@ -744,7 +749,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
 
     it('Largada aparece no fuso do evento (Manaus, UTC-4)', async () => {
       await setup(chGrid({ timeZone: 'America/Manaus' }));
-      expect(cells(0)[2]).toBe('08:00'); // 12:00 UTC
+      expect(cells(0)[2]).toContain('Grid 08:00'); // 12:00 UTC
     });
 
     it('Enter na hora vai para o minuto do mesmo CH; no minuto, para a próxima célula', async () => {
@@ -779,8 +784,8 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       expect(hh.value).toBe('10');
       expect(document.activeElement).toBe(mm);
       input(mm, '05');
-      // A próxima célula seria o CH do nº 14, mas ele está fora do grid: o foco pula para a ES1 dele.
-      expect(document.activeElement).toBe(cell('second', 1));
+      // A próxima célula é a largada do nº 14 (a linha de baixo).
+      expect(document.activeElement).toBe(start(1)[0]);
       leave(mm);
       await fixture.whenStable();
       await wait(BATCH_MS * 3);
@@ -828,22 +833,40 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       expect(text(dialog)).toContain('CH1: 09:32 → 09:35');
     });
 
-    it('sem grid de largada: CH desabilitados e aviso com link para o grid do dia', async () => {
+    it('sem grid de largada (opcional): aviso com link, largada e CH liberados, "Sem largada" no CH', async () => {
       await setup(chGrid({ startGridGenerated: false, rows: [row(REG_1, '27'), row(REG_2, '14')] }));
-      expect(text(el)).toContain('Gere o grid de largada para lançar os CH.');
-      const link = [...el.querySelectorAll('a')].find((a) => text(a) === 'Ir para o grid de largada')!;
+      expect(text(el)).toContain('Sem grid de largada: digite a largada de cada piloto quando ele largar.');
+      const link = [...el.querySelectorAll('a')].find((a) => text(a) === 'Gerar grid (opcional)')!;
       expect(link.getAttribute('href')).toBe(`/painel/eventos/${EVENT_ID}/enduro/${CATEGORY_ID}/${DAY}/grid`);
-      expect([...clock(0, 1), ...clock(1, 2)].every((b) => b.disabled)).toBe(true);
-      expect(cell('first', 1).disabled).toBe(false); // especiais continuam liberadas
+      expect([...start(0), ...clock(0, 1), ...clock(1, 2)].some((b) => b.disabled)).toBe(false);
+      expect(cells(0)[5]).toContain('Sem largada');
+      expect(cells(0)[2]).not.toContain('Grid');
     });
 
-    it('piloto fora do grid: CH dele desabilitados com "Fora do grid"', async () => {
-      await setup(chGrid());
-      expect(clock(1, 1).every((b) => b.disabled)).toBe(true);
-      expect(cells(1)[5]).toContain('Fora do grid');
-      expect(cells(1)[2]).toBe('-');
-      expect(clock(0, 1).some((b) => b.disabled)).toBe(false);
-      expect(text(el)).not.toContain('Gere o grid de largada');
+    it('digitar a largada grava specialKey "largada" com o minuto do dia', async () => {
+      const fixture = await setup(chGrid({ startGridGenerated: false }));
+      const [hh, mm] = start(1);
+      input(hh, '08');
+      input(mm, '15');
+      leave(mm);
+      await fixture.whenStable();
+      await wait(BATCH_MS * 3);
+      const req = http.expectOne(`${URL}/times`);
+      expect(req.request.body).toEqual({ times: [{ registrationId: REG_2, specialKey: 'largada', timeMs: 495 * 60_000 }] });
+      req.flush(chGrid());
+    });
+
+    it('largada digitada aparece nas caixas, sem a do grid embaixo; corrigir pede motivo', async () => {
+      const base = chGrid().rows[0];
+      const fixture = await setup(chGrid({ rows: [{ ...base, typedStartMinute: 545, startAt: '2099-03-13T12:05:00.000Z' }] }));
+      expect(start(0).map((b) => b.value)).toEqual(['09', '05']);
+      expect(cells(0)[2]).not.toContain('Grid');
+      const [hh, mm] = start(0);
+      input(hh, '09');
+      input(mm, '07');
+      leave(mm);
+      await fixture.whenStable();
+      expect(text(el.querySelector('dialog')!)).toContain('Largada: 09:05 → 09:07');
     });
 
     it('OUT_OF_TIME mostra "Fora do tempo máximo" na posição', async () => {
@@ -853,7 +876,7 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       expect(cells(0)[8]).toBe('-');
     });
 
-    it('409 ENDURO_NOT_IN_GRID fica como erro na célula e não é repetido', async () => {
+    it('409 com erro apontando a célula fica como erro nela e não é repetido', async () => {
       const fixture = await setup(chGrid());
       const [hh, mm] = clock(0, 2);
       input(hh, '10');
@@ -875,38 +898,12 @@ describe('EnduroTimes (grade de tempos do enduro)', () => {
       http.expectNone(`${URL}/times`);
     });
 
-    it('409 ENDURO_GRID_REQUIRED marca só os CH do lote; a especial do mesmo lote é reenviada', async () => {
-      const fixture = await setup(chGrid());
-      await type(cell('second', 2), '4:12.300', fixture);
-      const [hh, mm] = clock(0, 2);
-      input(hh, '10');
-      input(mm, '05');
-      leave(mm);
-      await fixture.whenStable();
-      await wait(BATCH_MS * 3);
-      const first = http.expectOne(`${URL}/times`);
-      expect(first.request.body.times).toHaveLength(2);
-      first.flush({ code: 'ENDURO_GRID_REQUIRED', message: 'Gere o grid de largada antes de lançar os CH.' }, { status: 409, statusText: 'Conflict' });
-      await settle();
-      TestBed.tick();
-      http.match(URL).forEach((r) => r.flush(chGrid()));
-      await settle();
-      await fixture.whenStable();
-      expect(cells(0)[6]).toContain('Gere o grid de largada antes de lançar os CH.');
-      await wait(BATCH_MS * 3);
-      const second = http.expectOne(`${URL}/times`);
-      expect(second.request.body).toEqual({ times: [{ registrationId: REG_2, specialKey: 'es_bbbbbbbb', timeMs: 252_300 }] });
-      second.flush(chGrid());
-      await wait(RETRY_MS * 4);
-      http.expectNone(`${URL}/times`);
-    });
-
     it('sem CH nas regras: sem Largada, sem Penal. CH e sem aviso de grid', async () => {
       await setup(grid({ startGridGenerated: false }));
       expect(text(el.querySelector('thead')!)).not.toContain('Largada');
       expect(text(el.querySelector('thead')!)).not.toContain('Penal. CH');
-      expect(text(el)).not.toContain('Gere o grid de largada');
-      expect(text(el)).not.toContain('Nos CH');
+      expect(text(el)).not.toContain('Sem grid de largada');
+      expect(text(el)).not.toContain('Na largada e nos CH');
     });
   });
 });
