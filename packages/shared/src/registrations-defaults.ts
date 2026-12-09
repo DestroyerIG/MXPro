@@ -44,6 +44,8 @@ export interface PublicEventCategoryDto {
   description: string | null;
   modality: Modality;
   entryFeeCents: number;
+  /** Taxa do Mercado Pago que o piloto paga além do valor (0 no Pix manual ou sem taxa configurada). */
+  serviceFeeCents: number;
   /** Vagas restantes (null = sem limite). Reservas aguardando Pix contam como ocupadas. */
   spotsLeft: number | null;
 }
@@ -52,7 +54,10 @@ export interface PublicEventCategoryDto {
 export interface PixChargeDto {
   paymentId: string;
   status: 'PENDING' | 'PAID' | 'EXPIRED' | 'REFUNDED' | 'CANCELED';
+  /** Total do Pix (inscrição + taxa). */
   amountCents: number;
+  /** Taxa do Mercado Pago repassada ao piloto, já dentro de `amountCents` (0 no Pix manual). */
+  feeCents: number;
   /** Pix "copia e cola"; o QR Code é desenhado a partir dele. */
   pixCopyPaste: string;
   expiresAt: string;
@@ -139,5 +144,6 @@ export interface StaffRegistrationDto {
    */
   balanceCents: number | null;
   /** Pix da diferença em aberto (gerado pelo organizador para mandar ao piloto); nulo sem cobrança em aberto. */
-  differencePix: { paymentId: string; amountCents: number; pixCopyPaste: string; expiresAt: string } | null;
+  /** Pix da diferença em aberto: `amountCents` é o total (diferença + taxa do Mercado Pago). */
+  differencePix: { paymentId: string; amountCents: number; feeCents: number; pixCopyPaste: string; expiresAt: string } | null;
 }

@@ -48,6 +48,24 @@
           <input uiControl type="text" inputmode="numeric" autocomplete="off" [formField]="receivingForm.manualPixWhatsapp" />
         </ui-form-field>
       </div>
+      <fieldset class="grid gap-3 border-t border-line pt-4">
+        <legend class="text-sm font-bold">Taxa do Mercado Pago paga pelo piloto</legend>
+        <p class="text-sm text-ink-2">
+          Só no modo Mercado Pago (no Pix manual não há taxa). A taxa é calculada por dentro: você recebe o valor
+          da inscrição e o piloto paga a diferença, também no Pix da diferença de categoria. Deixe 0 para não repassar.
+        </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <ui-form-field label="Percentual (%)" hint="Ex.: 0,99" [error]="fieldError('serviceFeePercent')">
+            <input uiControl type="text" inputmode="decimal" autocomplete="off" [formField]="receivingForm.serviceFeePercent" />
+          </ui-form-field>
+          <ui-form-field label="Valor fixo (R$)" hint="Ex.: 0,40" [error]="fieldError('serviceFeeFixed')">
+            <input uiControl type="text" inputmode="decimal" autocomplete="off" [formField]="receivingForm.serviceFeeFixed" />
+          </ui-form-field>
+        </div>
+        @if (feeExample(); as example) {
+          <p class="text-sm font-bold">{{ example }}</p>
+        }
+      </fieldset>
       @if (saveError(); as message) {
         <p role="alert" class="rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">{{ message }}</p>
       }

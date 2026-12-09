@@ -25,6 +25,8 @@ const MP_SETTINGS: PaymentSettingsDto = {
   manualPixName: null,
   manualPixCity: null,
   manualPixWhatsapp: null,
+  serviceFeePercentBp: 0,
+  serviceFeeFixedCents: 0,
 };
 
 describe('FinancePage (conta do Mercado Pago)', () => {
@@ -159,7 +161,7 @@ describe('FinancePage (conta do Mercado Pago)', () => {
 
     it('mostra o modo salvo, os dados e as dicas', async () => {
       await setup(CONNECTED, {
-        settings: { paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: '5583999990000' },
+        settings: { paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: '5583999990000', serviceFeePercentBp: 0, serviceFeeFixedCents: 0 },
       });
       expect(el.textContent).toContain('Mercado Pago (confirma sozinho)');
       expect(el.textContent).toContain('Pix manual (a secretaria confirma)');
@@ -187,11 +189,32 @@ describe('FinancePage (conta do Mercado Pago)', () => {
         manualPixName: 'Clube MX',
         manualPixCity: 'Campina Grande',
         manualPixWhatsapp: '',
+        serviceFeePercentBp: 0,
+        serviceFeeFixedCents: 0,
       });
-      req.flush({ paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande', manualPixWhatsapp: null });
+      req.flush({ ...MP_SETTINGS, paymentMode: 'MANUAL_PIX', manualPixKey: 'pix@clube.com.br', manualPixName: 'Clube MX', manualPixCity: 'Campina Grande' });
       await settle();
       await fixture.whenStable();
       expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Forma de recebimento salva.');
+    });
+
+    it('taxa do Mercado Pago: mostra o exemplo, valida e envia em centésimos/centavos', async () => {
+      await setup(CONNECTED);
+      type(field('Percentual'), '25');
+      button('Salvar forma de recebimento')!.click();
+      await settle();
+      expect(el.textContent).toContain('Use no máximo 20%.');
+      http.expectNone(PAYMENT_SETTINGS_URL);
+      type(field('Percentual'), '0,99');
+      type(field('Valor fixo'), '0,40');
+      await settle();
+      expect(el.textContent).toContain('Ex.: inscrição de R$ 150,00: o piloto paga R$ 151,91 e você recebe R$ 150,00.');
+      button('Salvar forma de recebimento')!.click();
+      await settle();
+      const req = http.expectOne(PAYMENT_SETTINGS_URL);
+      expect(req.request.body).toMatchObject({ paymentMode: 'MERCADO_PAGO', serviceFeePercentBp: 99, serviceFeeFixedCents: 40 });
+      req.flush({ ...MP_SETTINGS, serviceFeePercentBp: 99, serviceFeeFixedCents: 40 });
+      await settle();
     });
 
     it('erro da API: mensagem geral e erro ao lado do campo', async () => {

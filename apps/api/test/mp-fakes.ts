@@ -27,7 +27,8 @@ export function fakeOrders() {
   const api = {
     createPixOrder: vi.fn<MercadoPagoOrders['createPixOrder']>((token, input) => {
       created.push({ token, input });
-      const amount = `${input.amountCents / 100}.00`;
+      // Como o Mercado Pago devolve: reais com 2 casas ("151.50").
+      const amount = (input.amountCents / 100).toFixed(2);
       const n = next++;
       const order: MercadoPagoOrder = {
         id: `ORD0000${n}`,

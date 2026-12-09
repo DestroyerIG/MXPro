@@ -104,6 +104,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 - **Recebimento pelo Mercado Pago:** na tela Financeiro, o organizador conecta a conta do Mercado Pago do contratante
   (OAuth com PKCE): o sistema nunca vê a senha, guarda os tokens criptografados e renova o acesso sozinho antes de
   vencer. Os Pix das inscrições serão gerados nessa conta.
+- **Taxa do Mercado Pago paga pelo piloto:** percentual e/ou valor fixo configuráveis no Financeiro, calculados por
+  dentro (o organizador recebe o valor da inscrição). Vale também no Pix da diferença de categoria; no Pix manual não
+  há taxa. O piloto vê o total antes de se inscrever.
 - **Inscrição pelo celular com Pix:** link público do evento com o formulário do escopo (nome, nº de largada,
   categoria, moto, equipe e aceite do termo); a primeira inscrição cria a conta do piloto. Vaga e número ficam
   reservados por 30 minutos; a tela de pagamento mostra o QR Code e o "copia e cola" e muda sozinha para

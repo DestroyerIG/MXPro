@@ -7,7 +7,7 @@
       @case ('PENDING_PAYMENT') {
         @if (r.pix; as pix) {
           <div class="rounded-lg border border-line bg-surface p-4">
-            <app-pix-qr class="mx-auto max-w-64" [payload]="pix.pixCopyPaste" [label]="'QR Code do Pix de ' + r.fee" />
+            <app-pix-qr class="mx-auto max-w-64" [payload]="pix.pixCopyPaste" [label]="'QR Code do Pix de ' + r.pixAmount" />
             <p class="mt-3 text-center text-sm text-ink-2">Escaneie o QR Code no app do banco</p>
             <button uiButton type="button" variant="secondary" size="lg" class="mt-3 w-full" (click)="copy(pix.pixCopyPaste)">
               {{ copied() ? 'Código copiado' : 'Copiar código Pix' }}
@@ -39,7 +39,7 @@
           <div role="status" class="mt-4 rounded-lg border-2 border-warn bg-surface p-4 text-center">
             <p class="font-bold">Aguardando pagamento…</p>
             <p class="mt-1 text-sm text-ink-2">
-              {{ r.fee }} • {{ pix.manual ? 'Reserva válida até' : 'Pix válido até' }} {{ r.pixUntil }}
+              {{ r.pixLine }} • {{ pix.manual ? 'Reserva válida até' : 'Pix válido até' }} {{ r.pixUntil }}
               @if (remaining(); as left) {
                 (faltam {{ left }})
               }

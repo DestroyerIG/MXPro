@@ -7,6 +7,7 @@ describe('mensagem da diferença de categoria', () => {
     eventName: 'Copa Verão - Etapa 2',
     categoryName: 'MX1',
     amountCents: 5000,
+    feeCents: 0,
     pixCopyPaste: '00020101PIX-1',
   };
 
@@ -17,6 +18,12 @@ describe('mensagem da diferença de categoria', () => {
     expect(text).toContain('categoria MX1');
     expect(text).toContain('R$ 50,00');
     expect(text).toContain('Pix copia e cola: 00020101PIX-1');
+  });
+
+  it('com taxa do Mercado Pago: diferença e total do Pix', () => {
+    expect(differenceMessage({ ...contact, amountCents: 5051, feeCents: 51 })).toContain(
+      'Falta pagar a diferença de R$ 50,00 (R$ 50,51 no Pix, com a taxa do Mercado Pago).',
+    );
   });
 
   it('WhatsApp sem número, com o texto codificado', () => {

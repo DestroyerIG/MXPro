@@ -1,15 +1,19 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { FormField as SignalFormField, form, submit } from '@angular/forms/signals';
+import { FormField as SignalFormField, form, submit, validate } from '@angular/forms/signals';
 import {
   MP_CONNECT_RESULTS,
   type MercadoPagoConnectResult,
   type MercadoPagoConnectionDto,
   type PaymentMode,
   type PaymentSettingsDto,
+  MAX_SERVICE_FEE_FIXED_CENTS,
+  MAX_SERVICE_FEE_PERCENT_BP,
+  serviceFeeCents,
 } from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { toApiProblem } from '../../../core/http/api-problem';
+import { centsToInput, formatBrl, parseBrl } from '../../../shared/format/money';
 import { Button } from '../../../shared/ui/button/button';
 import { Card } from '../../../shared/ui/card/card';
 import { Control, FormField } from '../../../shared/ui/form-field/form-field';
@@ -35,7 +39,21 @@ interface ReceivingFormModel {
   manualPixName: string;
   manualPixCity: string;
   manualPixWhatsapp: string;
+  /** Percentual da taxa do Mercado Pago, ex.: "0,99". */
+  serviceFeePercent: string;
+  /** Valor fixo da taxa em reais, ex.: "0,40". */
+  serviceFeeFixed: string;
 }
+
+/**
+ * Percentual com até 2 casas ("0,99") ↔ centésimos de ponto (99). É a mesma conta de reais ↔ centavos,
+ * então reaproveita o parser de dinheiro (só texto e inteiros, sem float).
+ */
+const parsePercentBp = (text: string): number | null => (text.trim() === '' ? 0 : parseBrl(text.replace('%', '')));
+const parseFixedCents = (text: string): number | null => (text.trim() === '' ? 0 : parseBrl(text));
+const feeError = (message: string) => ({ kind: 'service-fee', message });
+/** Exemplo mostrado ao lado da taxa. */
+const EXAMPLE_FEE_BASE_CENTS = 15_000;
 
 const EMPTY_SETTINGS: PaymentSettingsDto = {
   paymentMode: 'MERCADO_PAGO',
@@ -43,6 +61,8 @@ const EMPTY_SETTINGS: PaymentSettingsDto = {
   manualPixName: null,
   manualPixCity: null,
   manualPixWhatsapp: null,
+  serviceFeePercentBp: 0,
+  serviceFeeFixedCents: 0,
 };
 
 const toFormModel = (s: PaymentSettingsDto): ReceivingFormModel => ({
@@ -51,6 +71,8 @@ const toFormModel = (s: PaymentSettingsDto): ReceivingFormModel => ({
   manualPixName: s.manualPixName ?? '',
   manualPixCity: s.manualPixCity ?? '',
   manualPixWhatsapp: s.manualPixWhatsapp ?? '',
+  serviceFeePercent: centsToInput(s.serviceFeePercentBp),
+  serviceFeeFixed: centsToInput(s.serviceFeeFixedCents),
 });
 
 const DATE = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -90,7 +112,28 @@ export class FinancePage {
   protected readonly model = linkedSignal<ReceivingFormModel>(() =>
     toFormModel(this.settings.hasValue() ? this.settings.value() : EMPTY_SETTINGS),
   );
-  protected readonly receivingForm = form(this.model);
+  protected readonly receivingForm = form(this.model, (p) => {
+    validate(p.serviceFeePercent, ({ value }) => {
+      const bp = parsePercentBp(value());
+      if (bp === null) return feeError('Use um número com até 2 casas, ex.: 0,99.');
+      return bp > MAX_SERVICE_FEE_PERCENT_BP ? feeError('Use no máximo 20%.') : undefined;
+    });
+    validate(p.serviceFeeFixed, ({ value }) => {
+      const cents = parseFixedCents(value());
+      if (cents === null) return feeError('Use um valor em reais, ex.: 0,40.');
+      return cents > MAX_SERVICE_FEE_FIXED_CENTS ? feeError('Use no máximo R$ 100,00.') : undefined;
+    });
+  });
+
+  /** "Inscrição de R$ 150,00 → o piloto paga R$ 151,50 e você recebe R$ 150,00." */
+  protected readonly feeExample = computed(() => {
+    const m = this.model();
+    const percentBp = parsePercentBp(m.serviceFeePercent);
+    const fixedCents = parseFixedCents(m.serviceFeeFixed);
+    if (percentBp === null || fixedCents === null || percentBp > MAX_SERVICE_FEE_PERCENT_BP || (percentBp === 0 && fixedCents === 0)) return null;
+    const total = EXAMPLE_FEE_BASE_CENTS + serviceFeeCents(EXAMPLE_FEE_BASE_CENTS, { percentBp, fixedCents });
+    return `Ex.: inscrição de ${formatBrl(EXAMPLE_FEE_BASE_CENTS)}: o piloto paga ${formatBrl(total)} e você recebe ${formatBrl(EXAMPLE_FEE_BASE_CENTS)}.`;
+  });
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
   /** Erros por campo devolvidos pela API, com o valor recusado: o erro some quando o usuário edita o campo. */
@@ -98,7 +141,9 @@ export class FinancePage {
 
   protected fieldError(name: keyof ReceivingFormModel): string | null {
     const e = this.serverErrors()[name];
-    return e && e.value === this.model()[name] ? e.message : null;
+    if (e && e.value === this.model()[name]) return e.message;
+    const state = this.receivingForm[name]();
+    return state.touched() ? (state.errors()[0]?.message ?? null) : null;
   }
 
   /**
@@ -119,14 +164,20 @@ export class FinancePage {
           manualPixName: m.manualPixName.trim(),
           manualPixCity: m.manualPixCity.trim(),
           manualPixWhatsapp: m.manualPixWhatsapp.trim(),
+          // Validados no formulário (submit só chega aqui sem erro).
+          serviceFeePercentBp: parsePercentBp(m.serviceFeePercent) ?? 0,
+          serviceFeeFixedCents: parseFixedCents(m.serviceFeeFixed) ?? 0,
         });
         this.settings.set(saved);
         this.toasts.show('Forma de recebimento salva.', { tone: 'ok' });
       } catch (err) {
         const problem = toApiProblem(err);
         const rejected: Record<string, { message: string; value: string }> = {};
+        // Os campos da taxa têm outro nome na API (centésimos/centavos); o erro volta para o campo da tela.
+        const apiToForm: Record<string, keyof ReceivingFormModel> = { serviceFeePercentBp: 'serviceFeePercent', serviceFeeFixedCents: 'serviceFeeFixed' };
         for (const [field, message] of Object.entries(problem.fields)) {
-          if (field in m) rejected[field] = { message, value: m[field as keyof ReceivingFormModel] };
+          const name = apiToForm[field] ?? field;
+          if (name in m) rejected[name] = { message, value: m[name as keyof ReceivingFormModel] };
         }
         this.serverErrors.set(rejected);
         this.saveError.set(problem.message);

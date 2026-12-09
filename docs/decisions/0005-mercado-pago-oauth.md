@@ -109,6 +109,19 @@ formas, e ambas exigem o segredo.
   tela cobre o caso de não chegar nenhum aviso válido);
 - se o CPF do pagador é obrigatório no Pix em produção (hoje só enviamos o e-mail).
 
+## Taxa do Mercado Pago paga pelo piloto (pedido do contratante, 09/12/2026)
+
+- Configurada na tela Financeiro: **percentual** (centésimos de ponto, `99` = 0,99%, até 20%) **e/ou valor fixo**
+  (centavos, até R$ 100), em `settings.service_fee_percent_bp` e `settings.service_fee_fixed_cents`. Padrão: zero.
+- **Cálculo por dentro**, porque o Mercado Pago cobra sobre o total já com a taxa:
+  `total = ⌈(valor + fixo) ÷ (1 − percentual)⌉`. O organizador recebe o valor da inscrição; o piloto paga a
+  diferença. Função pura `serviceFeeCents` em `packages/shared`, com testes (inteiros, sem float).
+- Vale para o Pix da inscrição e para o **Pix da diferença** de categoria. **No Pix manual não há taxa.**
+- Cada pagamento guarda a parte que é taxa (`payments.fee_cents`, dentro de `amount_cents`). O saldo da inscrição
+  desconta a taxa (`valor − (pago − taxa) + devolvido`); a conferência do webhook continua sobre o total.
+- O piloto vê a taxa antes de se inscrever (página pública: valor + taxa por categoria) e na tela de pagamento.
+- O valor é fixado quando o Pix é gerado: mudar a taxa não altera Pix já emitido.
+
 ## Consequências
 
 - **Para quem instala o sistema:**

@@ -113,22 +113,26 @@ enum PaymentMode {
 /// Configurações do contratante (sistema single-tenant: existe UMA linha, id = 1).
 /// Identidade visual aplicada em telas públicas, telão e PDFs (§2.7).
 model Settings {
-  id                Int               @id @default(1)
-  brandName         String            @map("brand_name")
+  id                   Int               @id @default(1)
+  brandName            String            @map("brand_name")
   /// Trecho inicial do nome destacado na cor da marca quando não há logo (ex.: "MX").
-  brandNameAccent   String?           @map("brand_name_accent")
+  brandNameAccent      String?           @map("brand_name_accent")
   /// Cor principal em #RRGGBB. O front deriva os demais tons com contraste AA.
-  primaryColor      String            @map("primary_color")
-  logoUrl           String?           @map("logo_url")
-  publicNameDisplay PublicNameDisplay @default(FULL_NAME) @map("public_name_display")
+  primaryColor         String            @map("primary_color")
+  logoUrl              String?           @map("logo_url")
+  publicNameDisplay    PublicNameDisplay @default(FULL_NAME) @map("public_name_display")
   /// Como as inscrições são recebidas: Mercado Pago (confirma sozinho) ou Pix manual (a secretaria confirma).
-  paymentMode       PaymentMode       @default(MERCADO_PAGO) @map("payment_mode")
-  manualPixKey      String?           @map("manual_pix_key")
-  manualPixName     String?           @map("manual_pix_name")
-  manualPixCity     String?           @map("manual_pix_city")
+  paymentMode          PaymentMode       @default(MERCADO_PAGO) @map("payment_mode")
+  manualPixKey         String?           @map("manual_pix_key")
+  manualPixName        String?           @map("manual_pix_name")
+  manualPixCity        String?           @map("manual_pix_city")
   /// Só dígitos, com DDI (ex.: 5583999990000).
-  manualPixWhatsapp String?           @map("manual_pix_whatsapp")
-  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  manualPixWhatsapp    String?           @map("manual_pix_whatsapp")
+  /// Taxa do Mercado Pago repassada ao piloto, calculada por dentro (só no modo Mercado Pago).
+  /// Percentual em centésimos de ponto (99 = 0,99%) e fixo em centavos.
+  serviceFeePercentBp  Int               @default(0) @map("service_fee_percent_bp")
+  serviceFeeFixedCents Int               @default(0) @map("service_fee_fixed_cents")
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("settings")
 }
@@ -504,6 +508,8 @@ model Payment {
   /// Id da cobrança no gateway (o webhook chega com ele).
   providerChargeId String         @map("provider_charge_id")
   amountCents      Int            @map("amount_cents")
+  /// Parte de `amountCents` que é taxa do Mercado Pago repassada ao piloto (não conta no saldo da inscrição).
+  feeCents         Int            @default(0) @map("fee_cents")
   /// A inscrição (ENTRY) ou a diferença de uma troca de categoria (CATEGORY_DIFFERENCE).
   purpose          PaymentPurpose @default(ENTRY)
   status           PaymentStatus  @default(PENDING)

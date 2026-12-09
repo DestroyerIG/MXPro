@@ -10,7 +10,10 @@ export interface DifferenceContact {
   pilotEmail: string | null;
   eventName: string;
   categoryName: string;
+  /** Total do Pix (diferença + taxa). */
   amountCents: number;
+  /** Taxa do Mercado Pago dentro do total (0 no Pix manual). */
+  feeCents: number;
   pixCopyPaste: string;
 }
 
@@ -18,7 +21,9 @@ export function differenceMessage(c: DifferenceContact): string {
   const firstName = c.pilotName.trim().split(/\s+/)[0] ?? c.pilotName;
   return [
     `Olá, ${firstName}! Sua inscrição no ${c.eventName} foi trocada para a categoria ${c.categoryName}.`,
-    `Falta pagar a diferença de ${formatBrl(c.amountCents)}.`,
+    c.feeCents > 0
+      ? `Falta pagar a diferença de ${formatBrl(c.amountCents - c.feeCents)} (${formatBrl(c.amountCents)} no Pix, com a taxa do Mercado Pago).`
+      : `Falta pagar a diferença de ${formatBrl(c.amountCents)}.`,
     `Pix copia e cola: ${c.pixCopyPaste}`,
   ].join('\n\n');
 }

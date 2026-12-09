@@ -35,6 +35,8 @@ const MANUAL = {
   manualPixName: 'Clube Trilha Sul',
   manualPixCity: 'Joao Pessoa',
   manualPixWhatsapp: '5583999990000',
+  serviceFeePercentBp: 0,
+  serviceFeeFixedCents: 0,
 };
 
 describe('GET /api/settings/payment', () => {
@@ -43,6 +45,7 @@ describe('GET /api/settings/payment', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       paymentMode: 'MERCADO_PAGO', manualPixKey: null, manualPixName: null, manualPixCity: null, manualPixWhatsapp: null,
+      serviceFeePercentBp: 0, serviceFeeFixedCents: 0,
     });
   });
 
@@ -59,6 +62,20 @@ describe('GET /api/settings/payment', () => {
 });
 
 describe('PUT /api/settings/payment', () => {
+  it('taxa do Mercado Pago: salva percentual e fixo, mantém ao salvar só o modo, recusa fora do limite', async () => {
+    const token = await sessionAs('ORGANIZER');
+    const res = await put(token, { paymentMode: 'MERCADO_PAGO', serviceFeePercentBp: 99, serviceFeeFixedCents: 40 });
+    expect(res.json()).toMatchObject({ serviceFeePercentBp: 99, serviceFeeFixedCents: 40 });
+    expect((await put(token, { paymentMode: 'MERCADO_PAGO' })).json()).toMatchObject({ serviceFeePercentBp: 99, serviceFeeFixedCents: 40 });
+    const tooHigh = await put(token, { paymentMode: 'MERCADO_PAGO', serviceFeePercentBp: 2001, serviceFeeFixedCents: -1 });
+    expect(tooHigh.statusCode).toBe(400);
+    expect(tooHigh.json().details).toEqual([
+      { field: 'serviceFeePercentBp', message: 'Use no máximo 20%.' },
+      { field: 'serviceFeeFixedCents', message: 'O valor fixo não pode ser negativo.' },
+    ]);
+    expect((await put(token, { paymentMode: 'MERCADO_PAGO', serviceFeePercentBp: 0.5 })).statusCode).toBe(400);
+  });
+
   it('organizador salva o Pix manual e grava auditoria com antes/depois', async () => {
     const token = await sessionAs('ORGANIZER');
     const res = await put(token, MANUAL);

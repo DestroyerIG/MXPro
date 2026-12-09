@@ -22,7 +22,7 @@ function registration(patch: Partial<RegistrationDto> = {}): RegistrationDto {
     entryFeeCents: 15000,
     holdExpiresAt: inMinutes(28),
     confirmedAt: null,
-    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28), mode: 'MERCADO_PAGO', manual: null },
+    pix: { paymentId: 'pay-1', status: 'PENDING', amountCents: 15000, feeCents: 0, pixCopyPaste: '00020126580014br.gov.bcb.pix0136chave', expiresAt: inMinutes(28), mode: 'MERCADO_PAGO', manual: null },
     paymentReceived: false,
     ...patch,
   };
@@ -62,6 +62,14 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
     expect(el.textContent).toMatch(/faltam 2\d:\d{2}/);
     expect(el.textContent).toContain('Nº de largada');
     expect(el.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('00020126580014br.gov.bcb.pix0136chave');
+  });
+
+  it('Pix com taxa do Mercado Pago: total no QR e de onde vem a diferença', async () => {
+    const pix = { ...registration().pix!, amountCents: 15150, feeCents: 150 };
+    await setup(registration({ pix }));
+    expect(el.querySelector('[role="status"]')?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'R$ 151,50 (R$ 150,00 + R$ 1,50 de taxa do Mercado Pago) • Pix válido até',
+    );
   });
 
   it('sem logo, nenhuma imagem; com logo, <img> com ?v= e alt do evento', async () => {
@@ -148,6 +156,7 @@ describe('PaymentPage (/minhas-inscricoes/:id)', () => {
       paymentId: 'pay-2',
       status: 'PENDING' as const,
       amountCents: 15000,
+      feeCents: 0,
       pixCopyPaste: '00020126360014br.gov.bcb.pix0114pix@clube.com.br',
       expiresAt: inMinutes(48 * 60),
       mode: 'MANUAL_PIX' as const,
