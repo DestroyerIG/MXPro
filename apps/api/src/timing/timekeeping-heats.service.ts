@@ -51,23 +51,31 @@ export async function listTimekeepingHeats(db: PrismaClient, now: Date): Promise
 export async function getHeatPack(db: PrismaClient, heatId: string, now: Date): Promise<HeatPackDto> {
   const heat = await db.heat.findUnique({ where: { id: heatId }, include: heatInclude });
   if (!heat) throw new AppError(404, 'HEAT_NOT_FOUND', 'Bateria não encontrada.');
-  if (heat.gridGeneratedAt === null) throw new AppError(409, 'GRID_PENDING', 'O grid desta bateria ainda não foi gerado.');
-
-  const positions = await db.gridPosition.findMany({
-    where: { heatId, registration: { status: 'CONFIRMED' } },
-    orderBy: { position: 'asc' },
-    select: {
-      registration: {
-        select: {
-          id: true,
-          raceNumber: true,
-          eventCategoryId: true,
-          pilot: { select: { name: true } },
-          eventCategory: { select: { categoryId: true } },
-        },
-      },
-    },
-  });
+  // O grid é opcional (não há hora certa de largar; o organizador decide). Com grid, os pilotos vêm na ordem dele;
+  // confirmado fora do grid (pagou depois de gerar) ou bateria sem grid: pela ordem do nº de largada.
+  const registrationSelect = {
+    id: true,
+    raceNumber: true,
+    eventCategoryId: true,
+    pilot: { select: { name: true } },
+    eventCategory: { select: { categoryId: true } },
+  } satisfies Prisma.RegistrationSelect;
+  const [positions, confirmed] = await Promise.all([
+    db.gridPosition.findMany({
+      where: { heatId, registration: { status: 'CONFIRMED' } },
+      orderBy: { position: 'asc' },
+      select: { registration: { select: registrationSelect } },
+    }),
+    db.registration.findMany({
+      where: { status: 'CONFIRMED', eventCategoryId: { in: heat.categories.map((c) => c.eventCategoryId) } },
+      select: registrationSelect,
+    }),
+  ]);
+  const inGrid = new Set(positions.map((p) => p.registration.id));
+  const outside = confirmed
+    .filter((r) => !inGrid.has(r.id))
+    .sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }) || a.pilot.name.localeCompare(b.pilot.name, 'pt-BR'));
+  const registrations = [...positions.map((p) => p.registration), ...outside];
 
   const categories = [];
   for (const hc of heat.categories) {
@@ -88,7 +96,7 @@ export async function getHeatPack(db: PrismaClient, heatId: string, now: Date): 
 
   return {
     heat: { ...toDto(heat), timeZone: heat.event.timeZone },
-    entries: positions.map(({ registration: r }) => ({
+    entries: registrations.map((r) => ({
       registrationId: r.id,
       raceNumber: r.raceNumber,
       pilotName: r.pilot.name,

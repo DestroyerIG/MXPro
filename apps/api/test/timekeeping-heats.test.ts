@@ -137,12 +137,29 @@ describe('GET /api/timekeeping/heats/:heatId (pacote offline)', () => {
     expect(JSON.stringify(pack)).not.toMatch(/email|phone|cpf/i);
   });
 
-  it('sem grid: 409 GRID_PENDING', async () => {
-    const { ev, mx2, url } = await setup();
+  it('sem grid (opcional): confirmados das categorias da bateria pela ordem do nº de largada', async () => {
+    const { ev, mx2, r1, r2, r3, url } = await setup();
     await org('PUT', `/api/events/${ev.id}/categories/${mx2.id}/rules`, { config: MOTOCROSS_TEMPLATE });
+    await db.registration.update({ where: { id: r2.id }, data: { status: 'CANCELED' } });
     const res = await tk('GET', url);
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'GRID_PENDING', message: 'O grid desta bateria ainda não foi gerado.' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().heat.gridReady).toBe(false);
+    expect(res.json().entries.map((e: { registrationId: string }) => e.registrationId)).toEqual([r1.id, r3.id]);
+  });
+
+  it('com grid: confirmado depois de gerar entra no fim, pela ordem do nº', async () => {
+    const { ev, mx2, heat, r1, r2, r3, url } = await setup();
+    await org('PUT', `/api/events/${ev.id}/categories/${mx2.id}/rules`, { config: MOTOCROSS_TEMPLATE });
+    await db.gridPosition.createMany({
+      data: [
+        { heatId: heat.id, registrationId: r3.id, position: 1 },
+        { heatId: heat.id, registrationId: r2.id, position: 2 },
+      ],
+    });
+    await db.heat.update({ where: { id: heat.id }, data: { gridGeneratedAt: now, gridMethod: 'GRID_REGISTRATION_ORDER' } });
+    const res = await tk('GET', url);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().entries.map((e: { registrationId: string }) => e.registrationId)).toEqual([r3.id, r2.id, r1.id]);
   });
 
   it('categoria sem regras salvas: 409 RULES_PENDING', async () => {

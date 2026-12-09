@@ -136,12 +136,13 @@ export async function resolveHeat(
     if (heat.event.status !== 'PUBLISHED' && heat.event.status !== 'FINISHED') return null;
   }
 
+  const registrationSelect = { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } } as const;
   const [settings, grid, eventRows] = await Promise.all([
     db.settings.findUnique({ where: { id: SETTINGS_ID }, select: { publicNameDisplay: true } }),
     db.gridPosition.findMany({
       where: { heatId },
       orderBy: { position: 'asc' },
-      select: { registration: { select: { id: true, raceNumber: true, team: true, bike: true, eventCategoryId: true, pilot: { select: { name: true } } } } },
+      select: { registration: { select: registrationSelect } },
     }),
     db.timingEvent.findMany({ where: { heatId }, select: { id: true, type: true, registrationId: true, deviceTimestamp: true, payload: true } }),
   ]);
@@ -156,8 +157,14 @@ export async function resolveHeat(
   const citedIds = startEvent?.payload?.configVersionIds ?? [];
 
   const heatEcIds = heat.categories.map((c) => c.eventCategoryId);
-  const gridRegs = grid.map((g) => g.registration);
-  // Inscritos de fora do grid com passagem efetiva (a pista identificou pelo nº ou houve vínculo): sem eles
+  // O grid é opcional: bateria sem grid lista os confirmados das categorias dela, pela ordem do nº de largada.
+  const gridRegs =
+    grid.length > 0
+      ? grid.map((g) => g.registration)
+      : (await db.registration.findMany({ where: { status: 'CONFIRMED', eventCategoryId: { in: heatEcIds } }, select: registrationSelect })).sort(
+          (a, b) => a.raceNumber.localeCompare(b.raceNumber, 'pt-BR', { numeric: true }) || a.pilot.name.localeCompare(b.pilot.name, 'pt-BR'),
+        );
+  // Inscritos de fora do grid (ou da lista sem grid) com passagem efetiva (a pista identificou pelo nº ou houve vínculo): sem eles
   // as voltas sumiriam do resultado. Entram depois do grid, em qualquer status de inscrição.
   const gridIds = new Set(gridRegs.map((r) => r.id));
   const offGridIds = [...new Set(effective.flatMap((e) => (e.registrationId && !gridIds.has(e.registrationId) ? [e.registrationId] : [])))];

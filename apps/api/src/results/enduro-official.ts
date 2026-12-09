@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@mxpro/db';
 import { computeEnduroDay } from '@mxpro/rules-engine';
 import type { EnduroOfficialRow, EnduroOfficialSnapshot, EnduroTimeCorrection, OfficialDayRow } from '@mxpro/shared';
-import { currentEnduroTimes, enduroContext, enduroEntry, enduroStarts } from '../enduro/enduro-times.service.ts';
+import { currentEnduroTimes, effectiveStartAt, enduroContext, enduroEntry, enduroStarts } from '../enduro/enduro-times.service.ts';
 
 /**
  * Snapshot oficial do Enduro (spec §6.5). O cálculo é o `computeEnduroDay` (o mesmo da grade); aqui só se
@@ -96,7 +96,7 @@ export async function buildEnduroSnapshot(db: Db, eventId: string, eventCategory
       gapMs: c.gapMs,
       status: c.status,
       points: c.points,
-      startAt: starts?.get(c.registrationId)?.toISOString() ?? null,
+      startAt: effectiveStartAt(c.registrationId, times.get(c.registrationId), starts, day, ec.event.timeZone),
       passages: config.controls.map((k) => passages[k.key] ?? null),
       controls: c.controls,
       chPenaltyMs: c.chPenaltyMs,

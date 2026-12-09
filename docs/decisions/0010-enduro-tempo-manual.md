@@ -142,7 +142,7 @@ atraso máximo), opcionais com padrão: config salva antes continua válida e ca
 - **Largada:** vem de `enduro_start_positions.startAt`, convertida para minuto do dia no fuso do evento e **truncada**
   (o grid usa intervalos de 30 s; quem larga 08:00:30 conta como 08:00). A API só aceita passagem de CH com grid
   gerado (`409 ENDURO_GRID_REQUIRED`) e de piloto que está nele (`409 ENDURO_NOT_IN_GRID`); sem largada o CH não conta.
-  Apagar uma passagem (null) continua permitido.
+  Apagar uma passagem (null) continua permitido. *(Substituído em 09/12/2026; ver "Grid opcional" no fim.)*
 - **Trava do grid:** o grid do dia só trava quando há ao menos uma passagem de CH **vigente** (o último registro de
   alguma célula inscrição × CH tem horário). Tempo de especial não depende da largada e não trava: assim, digitar as ES
   antes de gerar o grid (largada no papel) ou acrescentar CH às regras depois não cria um beco sem saída. Apagar todas
@@ -175,3 +175,15 @@ atraso máximo), opcionais com padrão: config salva antes continua válida e ca
   não existe.
 - Ficam para depois: CH com penalidade, importação do arquivo do cronômetro, ao vivo e telão do enduro, e o acumulado
   entre dias.
+
+## Atualização (09/12/2026) — Grid opcional e largada digitada
+
+- O grid de largada deixou de ser obrigatório: não há hora certa de largar, e o organizador decide. A API não recusa
+  mais passagem de CH sem grid (`ENDURO_GRID_REQUIRED`) nem de piloto fora dele (`ENDURO_NOT_IN_GRID`).
+- **Largada digitada:** a secretaria digita a hora em que cada piloto largou, na coluna "Largada" da grade. Ela é
+  gravada na mesma tabela append-only, com a chave reservada `largada` e o formato do CH (minuto do dia × 60 000). Por
+  isso tem a mesma correção com motivo, auditoria e oficialização.
+- A largada que vale é a digitada; sem ela, vale a do grid. Sem nenhuma das duas, a passagem no CH fica gravada e só
+  passa a contar quando houver largada. A grade mostra "Sem largada" no CH e "Grid hh:mm" embaixo da largada vinda do
+  grid. O snapshot oficial guarda a largada que valeu.
+- A trava do grid não mudou: só passagem de CH vigente trava o regerar. Largada digitada não trava.

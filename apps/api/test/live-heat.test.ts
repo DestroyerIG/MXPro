@@ -164,6 +164,13 @@ describe('computeLiveHeat', () => {
     ]);
   });
 
+  it('sem grid (opcional): confirmados das categorias da bateria pela ordem do nº', async () => {
+    const s = await setup();
+    await db.gridPosition.deleteMany({ where: { heatId: s.heat.id } });
+    const dto = (await computeLiveHeat(db, s.heat.id, 1, now))!;
+    expect(dto.categories[0]!.rows.map((r) => r.raceNumber)).toEqual(['14', '22']);
+  });
+
   it('sem largada e sem horário previsto: day nulo', async () => {
     const s = await setup();
     expect((await computeLiveHeat(db, s.heat.id, 1, now))!.heat.day).toBeNull();

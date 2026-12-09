@@ -6,12 +6,13 @@ import {
   type EnduroGridRowDto,
   type EnduroOfficialSnapshot,
   isEnduroSnapshot,
+  START_KEY,
   saveEnduroTimesSchema,
 } from '@mxpro/shared';
 import { AppError } from '../errors.ts';
 import { existingEvent, fieldError } from '../events/event-guard.ts';
 import { loadRevisions } from '../results/revisions.ts';
-import { utcMsToZonedMinuteOfDay } from './zoned-time.ts';
+import { utcMsToZonedMinuteOfDay, zonedToUtcMs } from './zoned-time.ts';
 
 /**
  * Tempos digitados do Enduro (spec §6). Cada gravação é um registro novo em `enduro_stage_times`
@@ -20,7 +21,8 @@ import { utcMsToZonedMinuteOfDay } from './zoned-time.ts';
  *
  * A passagem num controle de horário (CH) usa a mesma tabela: `specialKey` é a chave `ch_…` do CH e
  * `timeMs` é o minuto do dia (fuso do evento) × 60 000. Assim correção com motivo, auditoria, bloqueio do
- * grid e oficialização valem igual para especiais e CH.
+ * grid e oficialização valem igual para especiais e CH. A largada digitada (`largada`) segue o mesmo formato do CH
+ * e, quando existe, vale no lugar da largada do grid: o grid é opcional (o organizador decide a hora de largar).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -52,11 +54,12 @@ export async function currentEnduroTimes(db: Db, eventCategoryId: string, day: s
   return out;
 }
 
-/** Separa as células vigentes de uma inscrição: tempos de especial (ms) e passagens de CH (minuto do dia). */
+/** Separa as células vigentes de uma inscrição: tempos de especial (ms) e passagens de CH (minuto do dia). A largada digitada fica de fora. */
 export function splitEnduroCells(cells: Record<string, number> = {}): { times: Record<string, number>; controls: Record<string, number> } {
   const times: Record<string, number> = {};
   const controls: Record<string, number> = {};
   for (const [key, value] of Object.entries(cells)) {
+    if (key === START_KEY) continue;
     if (key.startsWith(CONTROL_KEY_PREFIX)) controls[key] = Math.floor(value / 60_000);
     else times[key] = value;
   }
@@ -75,7 +78,27 @@ export async function enduroStarts(db: Db, eventCategoryId: string, day: string)
   return list ? new Map(list.positions.map((p) => [p.registrationId, p.startAt])) : null;
 }
 
-/** Entrada do motor para uma inscrição: especiais, passagens nos CH e o minuto de largada (truncado). */
+/** Largada digitada da inscrição, como minuto do dia; null = não digitada. */
+export const typedStartMinute = (cells: Record<string, number> | undefined): number | null =>
+  cells?.[START_KEY] === undefined ? null : Math.floor(cells[START_KEY] / 60_000);
+
+/** Largada que vale (ISO): a digitada (no fuso do evento, no dia da prova), senão a do grid; null = sem largada. */
+export function effectiveStartAt(
+  registrationId: string,
+  cells: Record<string, number> | undefined,
+  starts: Map<string, Date> | null,
+  day: string,
+  timeZone: string,
+): string | null {
+  const typed = typedStartMinute(cells);
+  if (typed !== null) {
+    const hhmm = `${String(Math.floor(typed / 60)).padStart(2, '0')}:${String(typed % 60).padStart(2, '0')}`;
+    return new Date(zonedToUtcMs(day, hhmm, timeZone)).toISOString();
+  }
+  return starts?.get(registrationId)?.toISOString() ?? null;
+}
+
+/** Entrada do motor para uma inscrição: especiais, passagens nos CH e o minuto de largada (digitada, senão a do grid, truncada). */
 export function enduroEntry(
   reg: { id: string; raceNumber: string },
   cells: Record<string, number> | undefined,
@@ -84,7 +107,8 @@ export function enduroEntry(
 ): EnduroEntry {
   const { times, controls } = splitEnduroCells(cells);
   const startAt = starts?.get(reg.id);
-  return { registrationId: reg.id, raceNumber: reg.raceNumber, times, controls, startMinute: startAt ? utcMsToZonedMinuteOfDay(startAt.getTime(), timeZone) : null };
+  const startMinute = typedStartMinute(cells) ?? (startAt ? utcMsToZonedMinuteOfDay(startAt.getTime(), timeZone) : null);
+  return { registrationId: reg.id, raceNumber: reg.raceNumber, times, controls, startMinute };
 }
 
 /** Categoria do evento, só Enduro, com a config vigente e o dia validado. */
@@ -143,6 +167,7 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
       bike: r.bike,
       times: Object.fromEntries(snapshot.specials.flatMap((s, i) => (r.specials[i] === null || r.specials[i] === undefined ? [] : [[s.key, r.specials[i] as number]]))),
       startAt: r.startAt ?? null,
+      typedStartMinute: null,
       controls: Object.fromEntries(controls.flatMap((c, i) => (r.passages?.[i] === null || r.passages?.[i] === undefined ? [] : [[c.key, r.passages[i] as number]]))),
       result: {
         position: r.position,
@@ -172,7 +197,8 @@ async function buildGrid(db: Db, eventId: string, eventCategoryId: string, day: 
         team: r.team,
         bike: r.bike,
         times: cells.times,
-        startAt: starts?.get(r.id)?.toISOString() ?? null,
+        startAt: effectiveStartAt(r.id, times.get(r.id), starts, day, event.timeZone),
+        typedStartMinute: typedStartMinute(times.get(r.id)),
         controls: controlCells,
         result: { position: c.position, totalMs: c.totalMs, gapMs: c.gapMs, status: c.status, points: c.points, chPenaltyMs: c.chPenaltyMs, controls: c.controls },
       };
@@ -218,7 +244,7 @@ export async function saveEnduroTimes(
     const official = await tx.officialResult.findFirst({ where: { eventCategoryId, day }, orderBy: { revision: 'desc' }, select: { reopenedAt: true } });
     if (official && official.reopenedAt === null) throw new AppError(409, 'RESULT_OFFICIAL', 'Este resultado está oficializado. Reabra para corrigir.');
 
-    const keys = new Set([...config.specials.map((s) => s.key), ...config.controls.map((c) => c.key)]);
+    const keys = new Set([...config.specials.map((s) => s.key), ...config.controls.map((c) => c.key), START_KEY]);
     const regIds = [...new Set(times.map((t) => t.registrationId))];
     const valid = new Set((await tx.registration.findMany({ where: { id: { in: regIds }, eventCategoryId, status: 'CONFIRMED' }, select: { id: true } })).map((r) => r.id));
     times.forEach((t, i) => {
@@ -229,18 +255,7 @@ export async function saveEnduroTimes(
       }
     });
 
-    // CH só com grid de largada: a passagem bloqueia o grid do dia (como qualquer tempo), e sem largada o CH não
-    // conta. Apagar (null) continua permitido, para limpar dado lançado errado.
-    const controlEntries = times.map((t, i) => ({ t, i })).filter(({ t }) => t.specialKey.startsWith(CONTROL_KEY_PREFIX) && t.timeMs !== null);
-    if (controlEntries.length > 0) {
-      const starts = await enduroStarts(tx, eventCategoryId, day);
-      if (!starts) throw new AppError(409, 'ENDURO_GRID_REQUIRED', 'Gere o grid de largada antes de lançar os CH.');
-      const outside = controlEntries.find(({ t }) => !starts.has(t.registrationId));
-      if (outside) {
-        const message = 'Este piloto não está no grid de largada do dia.';
-        throw new AppError(409, 'ENDURO_NOT_IN_GRID', message, [{ field: `times.${outside.i}.registrationId`, message }]);
-      }
-    }
+    // O CH não exige grid: sem largada (do grid ou digitada) a passagem fica gravada e só não conta ainda.
 
     // Na mesma célula repetida no lote, vale a última.
     const cells = new Map<string, { index: number; item: (typeof times)[number] }>();

@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@mxpro/db';
 import { DEFAULT_CH_PENALTY, ENDURO_TEMPLATE } from '@mxpro/rules-engine';
-import type { CategoryDaySummaryDto, EnduroGridDto } from '@mxpro/shared';
+import { type CategoryDaySummaryDto, type EnduroGridDto, START_KEY } from '@mxpro/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
@@ -329,7 +329,7 @@ describe('controles de horário (CH)', () => {
         ...specials(c, 50_000),
         t(c, CH1, hm(9, 41)), // +40 min: passou do máximo de 30
         t(c, CH2, hm(10, 1)),
-        ...specials(d, 40_000), // fora do grid: sem CH (a API recusa), fica INCOMPLETE
+        ...specials(d, 40_000), // fora do grid e sem largada digitada: sem CH, fica INCOMPLETE
       ],
     });
     expect(res.statusCode).toBe(200);
@@ -361,28 +361,53 @@ describe('controles de horário (CH)', () => {
     expect(stored.timeMs).toBe(hm(9, 2));
   });
 
-  it('sem grid gerado: 409 ENDURO_GRID_REQUIRED e nada é gravado (o grid continua livre para gerar)', async () => {
-    const { reg, post, grid, startGrid } = await setup({ config: CONFIG_CH });
+  it('sem grid (opcional): o CH é gravado e só conta depois da largada digitada', async () => {
+    const { reg, post, grid } = await setup({ config: CONFIG_CH });
     const a = await reg('Ana', '1');
-    const res = await post({ times: [t(a, ES1, 60_000), t(a, CH1, hm(9, 0))] });
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'ENDURO_GRID_REQUIRED', message: 'Gere o grid de largada antes de lançar os CH.' });
-    expect(await db.enduroStageTime.count()).toBe(0);
-    expect((await grid()).startGridGenerated).toBe(false);
-    await startGrid();
+    const specials = [t(a, ES1, 60_000), t(a, ES2, 60_000), t(a, ES3, 60_000)];
+    const res = await post({ times: [...specials, t(a, CH1, hm(9, 0)), t(a, CH2, hm(10, 0))] });
+    expect(res.statusCode).toBe(200);
+    const before = res.json() as EnduroGridDto;
+    expect(before.startGridGenerated).toBe(false);
+    expect(before.rows[0]).toMatchObject({ startAt: null, typedStartMinute: null, controls: { [CH1]: 540, [CH2]: 600 }, result: { status: 'INCOMPLETE', controls: [null, null] } });
+
+    const started = await post({ times: [t(a, START_KEY, hm(8, 0))] });
+    expect(started.statusCode).toBe(200);
+    const row = (started.json() as EnduroGridDto).rows[0]!;
+    expect(row).toMatchObject({
+      startAt: '2027-03-13T11:00:00.000Z', // 08:00 em São Paulo
+      typedStartMinute: 480,
+      times: { [ES1]: 60_000, [ES2]: 60_000, [ES3]: 60_000 }, // a largada não vira especial
+      result: { status: 'FINISHED', position: 1, chPenaltyMs: 0, controls: [{ passage: 540, deviation: 0 }, { passage: 600, deviation: 0 }] },
+    });
+    expect(Object.keys(row.times)).toEqual([ES1, ES2, ES3]);
+    expect(await grid()).toEqual(started.json());
   });
 
-  it('piloto fora do grid: 409 ENDURO_NOT_IN_GRID; especial dele continua aceita', async () => {
+  it('largada digitada vale no lugar da do grid; piloto fora do grid também pode largar', async () => {
     const { reg, post, startGrid } = await setup({ config: CONFIG_CH });
-    await reg('Ana', '1');
-    await startGrid();
+    const a = await reg('Ana', '1');
+    const b = await reg('Bruno', '2');
+    await startGrid(); // Ana 08:00:00, Bruno 08:00:30
     const d = await reg('Davi', '4'); // confirmado depois do grid
-    const res = await post({ times: [t(d, CH1, hm(9, 0))] });
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'ENDURO_NOT_IN_GRID', message: 'Este piloto não está no grid de largada do dia.' });
-    expect(res.json().details).toEqual([{ field: 'times.0.registrationId', message: 'Este piloto não está no grid de largada do dia.' }]);
-    expect((await post({ times: [t(d, ES1, 60_000)] })).statusCode).toBe(200);
-    expect(await db.enduroStageTime.count()).toBe(1);
+    const res = await post({ times: [t(b, START_KEY, hm(8, 10)), t(b, CH1, hm(9, 10)), t(d, START_KEY, hm(8, 20)), t(d, CH1, hm(9, 20))] });
+    expect(res.statusCode).toBe(200);
+    const rows = new Map((res.json() as EnduroGridDto).rows.map((r) => [r.registrationId, r]));
+    expect(rows.get(a)).toMatchObject({ startAt: '2027-03-13T11:00:00.000Z', typedStartMinute: null });
+    expect(rows.get(b)).toMatchObject({ startAt: '2027-03-13T11:10:00.000Z', typedStartMinute: 490, result: { controls: [{ passage: 550, deviation: 0 }, null] } });
+    expect(rows.get(d)).toMatchObject({ startAt: '2027-03-13T11:20:00.000Z', typedStartMinute: 500, result: { controls: [{ passage: 560, deviation: 0 }, null] } });
+  });
+
+  it('largada digitada: horário em minutos inteiros e correção com motivo', async () => {
+    const { reg, post } = await setup({ config: CONFIG_CH });
+    const a = await reg('Ana', '1');
+    const bad = await post({ times: [t(a, START_KEY, hm(8, 0) + 30_000)] });
+    expect(bad.statusCode).toBe(400);
+    expect((await post({ times: [t(a, START_KEY, hm(8, 0))] })).statusCode).toBe(200);
+    expect((await post({ times: [t(a, START_KEY, hm(8, 5))] })).statusCode).toBe(400); // sem motivo
+    const fixed = await post({ times: [t(a, START_KEY, hm(8, 5), MOTIVO)] });
+    expect(fixed.statusCode).toBe(200);
+    expect((fixed.json() as EnduroGridDto).rows[0]!.typedStartMinute).toBe(485);
   });
 
   it('apagar passagem (null) é permitido mesmo fora do grid, para limpar dado antigo', async () => {
