@@ -93,7 +93,7 @@ Permissões são checadas **no backend** em toda rota; esconder botão no front 
 - **Inscrição pelo celular (link público do evento):** nome completo, nº de largada, categoria, moto, equipe, aceite do termo de responsabilidade → pagamento.
 - **Pix com QR Code + "copia e cola"**; tela "Aguardando pagamento…" que muda sozinha para "Inscrição confirmada!" quando o webhook confirmar.
 - **Lista de inscritos (secretaria):** filtros por categoria/status (Pagos, Pendentes, Sem vistoria), busca por nome ou número, colunas Nº, Piloto, Categoria, Moto, Pagamento, Vistoria; rodapé com totais (ex.: 128 inscritos • 112 pagos • 96 vistorias aprovadas).
-- Geração de **grid e números de largada**; número de largada único por categoria/evento.
+- Geração de **grid e números de largada**; o mesmo nº pode ser usado por pilotos diferentes na mesma categoria (pista e resultado diferenciam pelo nome).
 
 ### 4.3 Cronometragem (tablet/celular, PWA offline)
 - Cabeçalho: bateria + categoria, nome do cronometrista, **relógio da bateria** com "restantes + N voltas", badge **EM PROVA** e **OFFLINE – N pendentes / Sincroniza ao reconectar**.

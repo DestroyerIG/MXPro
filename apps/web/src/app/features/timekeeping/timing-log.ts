@@ -1,6 +1,6 @@
 import { effectiveTimingEvents } from '@mxpro/rules-engine';
 import type { TimingEventDto } from '@mxpro/shared';
-import { type HeatEntry, type TimingEvent, entryKeyOf } from './timing.model';
+import { type HeatEntry, type TimingEvent, entryKeyOf, numberLabels } from './timing.model';
 
 /**
  * Derivações do log de eventos de cronometragem (funções puras, sem Angular).
@@ -75,7 +75,7 @@ export function recentPasses(
   heatStartedAt: number,
   limit: number,
 ): PassView[] {
-  const numberOf = new Map(entries.map((e) => [e.key, e.raceNumber]));
+  const numberOf = numberLabels(entries);
   const at = new Map(events.map((e) => [e.id, e.deviceTimestamp]));
   return [...lapsByPilot(events, heatStartedAt)]
     // Nº do cartão; sem cartão (pacote não conhece a inscrição), o nº gravado no próprio evento.

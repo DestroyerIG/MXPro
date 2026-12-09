@@ -10,6 +10,7 @@ import {
   type TimingEvent,
   type TimingEventType,
   entryKeyOf,
+  numberLabels,
   toHeatEntries,
   toHeatInfo,
 } from './timing.model';
@@ -249,9 +250,11 @@ export class TimingSession {
     }
   }
 
+  /** Nº do cartão para os avisos; com nº repetido na bateria, vem o primeiro nome junto (`numberLabels`). */
   raceNumberOf(key: string | null): string {
-    return this.entries().find((e) => e.key === key)?.raceNumber ?? '';
+    return key === null ? '' : (this.entryLabels().get(key) ?? '');
   }
+  private readonly entryLabels = computed(() => numberLabels(this.entries()));
 
   /** Horário corrigido de agora: a tela captura no toque e entrega depois (ex.: teclado do fora da lista). */
   stamp(): number {

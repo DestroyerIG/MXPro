@@ -22,6 +22,11 @@ export interface LiveRowDto {
   gap: LiveGap | null;
   status: LiveRowStatus;
   penaltyMs: number;
+  /**
+   * Inscrição da linha. Só na revisão do painel (o ao vivo público não leva): o nº pode repetir na mesma
+   * categoria, então a linha acha o piloto por aqui, não pelo nº.
+   */
+  registrationId?: string;
 }
 
 export interface LiveCategoryDto {

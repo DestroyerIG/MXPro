@@ -141,13 +141,12 @@ describe('primeira inscrição (cria a conta)', () => {
 });
 
 describe('regras da vaga e do número', () => {
-  it('número em uso na categoria: recusa no campo e NEM a conta é criada (tudo ou nada)', async () => {
+  it('mesmo número na categoria para outro piloto: aceito (pilotos diferentes podem ter o mesmo nº)', async () => {
     const { mx2, url } = await setup();
     await post(url, form(mx2.id));
     const res = await post(url, form(mx2.id, { account: account('outro@mxpro.test') }));
-    expect(res.statusCode).toBe(400);
-    expect(res.json().details).toEqual([{ field: 'raceNumber', message: 'O número 27 já está em uso nesta categoria. Escolha outro.' }]);
-    expect(await db.user.count({ where: { email: 'outro@mxpro.test' } })).toBe(0);
+    expect(res.statusCode).toBe(201);
+    expect(await db.registration.count({ where: { eventCategoryId: mx2.id, raceNumber: '27' } })).toBe(2);
   });
 
   it('número de uma reserva VENCIDA fica livre de novo', async () => {
@@ -233,15 +232,14 @@ describe('pagamento', () => {
     expect(mp.api.createPixOrder).toHaveBeenCalledTimes(2);
   });
 
-  it('número pego por outro enquanto a reserva estava vencida: novo Pix recusado no campo do número', async () => {
+  it('mesmo nº pego por outro enquanto a reserva estava vencida: novo Pix sai normalmente (o nº pode repetir)', async () => {
     const { mx2, url } = await setup();
     const res = await post(url, form(mx2.id));
     const id = res.json().registration.id as string;
     now = minutes(40);
     await post(url, form(mx2.id, { account: account('outro@mxpro.test') }));
     const renewed = await app.inject({ method: 'POST', url: `/api/registrations/${id}/pix`, cookies: { [SESSION_COOKIE]: cookieOf(res)! } });
-    expect(renewed.statusCode).toBe(400);
-    expect(renewed.json().details[0].field).toBe('raceNumber');
+    expect(renewed.statusCode).toBe(200);
   });
 
   it('"pago sem vaga": a tela sabe que o Pix foi recebido e NÃO deixa gerar outro', async () => {
@@ -251,7 +249,8 @@ describe('pagamento', () => {
     const id = res.json().registration.id as string;
     const orderId = mp.last();
     now = minutes(40);
-    await post(url, form(mx2.id, { account: account('outro@mxpro.test') })); // pegou o número 27
+    await db.eventCategory.update({ where: { id: mx2.id }, data: { maxEntries: 1 } });
+    await post(url, form(mx2.id, { account: account('outro@mxpro.test') })); // pegou a única vaga
     mp.set(orderId, 'processed', 'accredited'); // o primeiro Pix foi pago tarde demais
     const seen = (await get(`/api/registrations/${id}`, cookie)).json();
     expect(seen).toMatchObject({ status: 'EXPIRED', paymentReceived: true, pix: null });

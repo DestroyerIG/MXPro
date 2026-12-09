@@ -176,8 +176,8 @@ export interface ReviewPersonDto {
   fullName: string;
   team: string | null;
   /**
-   * Categoria do catálogo (o mesmo `categoryId` de `LiveCategoryDto`). Numa bateria mista o mesmo nº pode
-   * existir em duas categorias: a linha da tabela acha a inscrição pelo par (categoria, nº), que é único.
+   * Categoria do catálogo (o mesmo `categoryId` de `LiveCategoryDto`). A linha da tabela acha a inscrição
+   * pelo `registrationId` da linha (o nº pode repetir, até na mesma categoria).
    */
   categoryId: string;
 }

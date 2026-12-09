@@ -40,6 +40,10 @@ Mesmo que um service erre, o PostgreSQL recusa:
   - é texto de 1 a 3 dígitos, porque **"05" e "5" são placas diferentes** (a tela de pista já usa texto);
   - é único por categoria do evento entre as inscrições **ativas** (aguardando pagamento ou confirmadas). Esse é um
     índice único **parcial**: inscrições vencidas ou canceladas ficam no histórico sem prender o número.
+  - **Atualização (09/12/2026):** o número **pode repetir** na categoria para pilotos diferentes (pedido do
+    contratante). O índice saiu (migration `20261209200000_numero_largada_repetido`); a pista mostra o primeiro nome
+    junto do nº repetido, o nº digitado "fora da lista" que bate com mais de um piloto fica para vincular à mão, e
+    a revisão do resultado acha o piloto pelo `registrationId` da linha.
 - **Um piloto, uma inscrição ativa por categoria:** também por índice parcial. Depois de vencida, ele pode se
   inscrever de novo.
 - **Prazo de reserva:** só existe em `PENDING_PAYMENT`, e é obrigatório nesse status. `CONFIRMED` exige data de

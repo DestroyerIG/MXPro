@@ -450,7 +450,8 @@ model Registration {
   pilotId              String                @map("pilot_id") @db.Uuid
   pilot                User                  @relation("RegistrationPilot", fields: [pilotId], references: [id], onDelete: Restrict)
   /// Nº de largada como TEXTO ("05" e "5" são placas diferentes), de 1 a 3 dígitos.
-  /// Único por categoria do evento entre as inscrições ativas (índice parcial na migration).
+  /// Pode repetir na mesma categoria (pilotos diferentes com o mesmo nº): a pista e o resultado
+  /// diferenciam pelo nome. Único continua sendo o piloto por categoria (índice parcial na migration).
   raceNumber           String                @map("race_number") @db.VarChar(3)
   /// Moto (ex.: "Honda CRF 250F").
   bike                 String

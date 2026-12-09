@@ -225,22 +225,22 @@ describe('pago depois de a reserva vencer (ADR 0004)', () => {
     return { ...s, pix, orderId };
   }
 
-  it('com vaga e número livres: confirma', async () => {
+  it('com vaga: confirma', async () => {
     const { registration, pix, orderId } = await paidLate();
     mp.set(orderId, 'processed', 'accredited'); // …mas o banco do piloto liquidou depois
     expect(await syncPayment(deps(), pix.paymentId)).toBe('paid');
     expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: ['PAID'] });
   });
 
-  it('número já pego por outro piloto: fica "pago sem vaga" para a secretaria resolver', async () => {
+  it('mesmo nº de outro piloto (o nº pode repetir): confirma', async () => {
     const { registration, pix, orderId, event, ec } = await paidLate();
     const other = await createUser(db, { email: 'outro@mxpro.test', role: 'PILOT' });
     await db.registration.create({
       data: { eventId: event.id, eventCategoryId: ec.id, pilotId: other.id, raceNumber: '27', bike: 'KTM', entryFeeCents: 15000, holdExpiresAt: minutes(30) },
     });
     mp.set(orderId, 'processed', 'accredited');
-    expect(await syncPayment(deps(), pix.paymentId)).toBe('paid-no-slot');
-    expect(await state(registration.id)).toMatchObject({ reg: 'EXPIRED', payments: ['PAID'] });
+    expect(await syncPayment(deps(), pix.paymentId)).toBe('paid');
+    expect(await state(registration.id)).toMatchObject({ reg: 'CONFIRMED', payments: ['PAID'] });
   });
 
   it('categoria lotada: fica "pago sem vaga"', async () => {

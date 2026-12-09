@@ -363,6 +363,9 @@ describe('categoria no dia', () => {
       ]),
     );
     expect(d.heats[0].people.some((p: { registrationId: string }) => p.registrationId === s.d.id)).toBe(false);
+    // A revisão leva a inscrição de cada linha (o nº pode repetir na categoria); o ao vivo público, não.
+    const rows = d.heats[0].categories[0].rows as { raceNumber: string; registrationId?: string }[];
+    expect(rows.find((r) => r.raceNumber === '14')?.registrationId).toBe(s.a.id);
     expect(d.unresolved).toEqual([expect.objectContaining({ heatId: s.heat.id, raceNumber: '99' })]);
     expect(d.day).toMatchObject({ categoryId: s.mx2.cat.id, day: DAY, heatIds: [s.heat.id], provisional: false });
     expect(d.day.rows[0]).toMatchObject({ raceNumber: '14', position: 1 });

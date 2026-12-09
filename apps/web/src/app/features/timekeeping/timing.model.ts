@@ -27,6 +27,21 @@ export interface HeatEntry {
   provisional: boolean;
 }
 
+/**
+ * Nº para mostrar ao cronometrista nos avisos e nas últimas passagens. O nº pode repetir na bateria (pilotos
+ * diferentes): aí vem o primeiro nome junto ("27 Ana") para não confundir. Cartão provisório fica só com o nº.
+ */
+export function numberLabels(entries: readonly HeatEntry[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const e of entries) if (!e.provisional) count.set(e.raceNumber, (count.get(e.raceNumber) ?? 0) + 1);
+  return new Map(
+    entries.map((e) => {
+      const repeated = !e.provisional && (count.get(e.raceNumber) ?? 0) > 1;
+      return [e.key, repeated ? `${e.raceNumber} ${e.pilotName.trim().split(/\s+/)[0]}` : e.raceNumber];
+    }),
+  );
+}
+
 /** Chave do cartão a que um evento pertence. */
 export function entryKeyOf(e: Pick<TimingEventDto, 'registrationId' | 'payload'>): string {
   return e.registrationId ?? `#${e.payload.raceNumber ?? ''}`;

@@ -70,7 +70,7 @@
   só por digitar um e-mail, sem verificação, abriria um furo de segurança, e o sistema ainda não envia e-mail.
 - O termo de responsabilidade (e, para piloto novo, a política de privacidade) é gravado como consentimento
   `method = PAPER`, com a versão vigente e quem registrou. A inscrição grava `AuditLog` (`registration.manual_create`).
-- Valem o nº de largada único na categoria e o limite de vagas. A janela pública de inscrição não vale: a equipe
+- Vale o limite de vagas (o nº de largada pode repetir na categoria desde 09/12/2026). A janela pública de inscrição não vale: a equipe
   cadastra no dia da prova. Quem tenta se inscrever pelo site com e-mail de piloto cadastrado à mão vê "Este e-mail já
   foi cadastrado pela organização. Procure a secretaria.".
 
