@@ -24,6 +24,19 @@ export async function enduroRoutes(app: FastifyInstance): Promise<void> {
     };
   };
 
+  /**
+   * Tempos ou largadas do dia mudaram: o telão e a página pública buscam a classificação provisória de novo.
+   * Depois do commit (o service já devolveu); falhar aqui só atrasa o ao vivo, nunca a gravação.
+   */
+  const notifyLive = async (p: { eventId: string; eventCategoryId: string; day: string }) => {
+    try {
+      const ec = await app.db.eventCategory.findUnique({ where: { id: p.eventCategoryId }, select: { categoryId: true } });
+      if (ec) app.live.publishDayChanged(p.eventId, ec.categoryId, p.day);
+    } catch (err) {
+      app.log.error({ err }, 'ao vivo: falha ao avisar a mudança do Enduro');
+    }
+  };
+
   app.get('/events/:id/enduro/:eventCategoryId/:day', { preHandler: staff }, async (request) => {
     const p = params(request.params);
     return enduroGrid(app.db, p.eventId, p.eventCategoryId, p.day);
@@ -31,7 +44,9 @@ export async function enduroRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/events/:id/enduro/:eventCategoryId/:day/times', { preHandler: staff }, async (request) => {
     const p = params(request.params);
-    return saveEnduroTimes(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!.id);
+    const dto = await saveEnduroTimes(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!.id);
+    await notifyLive(p);
+    return dto;
   });
 
   // Grid de largada (horário de cada piloto): ver, gerar e imprimir. Organizador e secretaria.
@@ -42,13 +57,17 @@ export async function enduroRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/events/:id/enduro/:eventCategoryId/:day/grid', { preHandler: staff }, async (request) => {
     const p = params(request.params);
-    return generateEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+    const dto = await generateEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+    await notifyLive(p);
+    return dto;
   });
 
   // Piloto atrasado: entra na última posição, mesmo com passagem de CH lançada. Organizador e secretaria.
   app.post('/events/:id/enduro/:eventCategoryId/:day/grid/append', { preHandler: staff }, async (request) => {
     const p = params(request.params);
-    return appendToEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+    const dto = await appendToEnduroStartGrid(app.db, p.eventId, p.eventCategoryId, p.day, request.body, request.user!, app.now());
+    await notifyLive(p);
+    return dto;
   });
 
   app.get('/events/:id/enduro/:eventCategoryId/:day/grid.pdf', { preHandler: staff }, async (request, reply) => {

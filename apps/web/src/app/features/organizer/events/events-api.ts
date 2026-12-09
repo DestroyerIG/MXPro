@@ -14,6 +14,7 @@ import type {
   EventDeletionSummaryDto,
   EventDto,
   EnduroStartGridDto,
+  BoardSettingsDto,
   EventSponsorDto,
   GenerateEnduroGridRequest,
   HeatDto,
@@ -40,6 +41,7 @@ export const eventLogoUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/logo`
 /** Prévia da logo no painel. `?v=` (logoVersion) muda a URL a cada troca: a API manda cache de um ano. */
 export const eventLogoSrc = (eventId: string, logoVersion: string) => `${eventLogoUrl(eventId)}?v=${encodeURIComponent(logoVersion)}`;
 export const eventSponsorsUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/sponsors`;
+export const eventBoardUrl = (eventId: string) => `${EVENTS_URL}/${eventId}/board`;
 export const rulesUrl = (eventId: string, eventCategoryId: string) => `${eventCategoriesUrl(eventId)}/${eventCategoryId}/rules`;
 
 /**
@@ -124,6 +126,10 @@ export class EventsApi {
 
   // ─── Patrocinadores do telão ───
   /** Substitui a lista inteira; a ordem do array é a ordem de exibição. */
+  saveBoardSettings(eventId: string, settings: BoardSettingsDto): Promise<BoardSettingsDto> {
+    return firstValueFrom(this.http.put<BoardSettingsDto>(eventBoardUrl(eventId), settings));
+  }
+
   saveSponsors(eventId: string, sponsors: SponsorInput[]): Promise<{ sponsors: EventSponsorDto[] }> {
     return firstValueFrom(this.http.put<{ sponsors: EventSponsorDto[] }>(eventSponsorsUrl(eventId), { sponsors }));
   }

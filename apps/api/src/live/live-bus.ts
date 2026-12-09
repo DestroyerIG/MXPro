@@ -11,7 +11,7 @@ import { type LiveLogger, computeLiveHeat } from './live-heat.service.ts';
  * Só lê `timing_events`; nunca grava.
  */
 
-export type LiveStreamEvent = 'heat' | 'on-air' | 'official';
+export type LiveStreamEvent = 'heat' | 'on-air' | 'official' | 'day';
 export type LiveSend = (event: LiveStreamEvent, data: unknown) => void;
 
 export interface LiveHubOptions {
@@ -45,6 +45,12 @@ export interface LiveHub {
    * são recalculadas: a tabela delas passa a mostrar (ou deixa de mostrar) o congelado. Nunca lança.
    */
   publishOfficial(eventId: string, categoryId: string, day: string, heatIds: readonly string[]): void;
+  /**
+   * A classificação da categoria no dia mudou fora da pista (tempos do Enduro digitados, grid de largada do
+   * Enduro): limpa o cache dos dias do evento e manda `day` `{ categoryId, day }` para quem assiste, que busca
+   * a geral de novo. `categoryId` é o do catálogo. Nunca lança.
+   */
+  publishDayChanged(eventId: string, categoryId: string, day: string): void;
   /**
    * O evento foi excluído (ADR 0011): tira do cache o evento, os dias e as baterias dele, esquece as versões e
    * encerra os streams abertos (a reconexão recebe 404). Nunca lança.
@@ -203,6 +209,15 @@ export function createLiveHub(deps: LiveHubDeps): LiveHub {
         for (const heatId of heatIds) notifyHeatChanged(heatId);
       } catch (err) {
         log.error({ err, eventId }, 'ao vivo: falha ao publicar o resultado oficial');
+      }
+    },
+    publishDayChanged(eventId, categoryId, day) {
+      try {
+        if (closed) return;
+        dayCache.deleteWhere((key) => key.startsWith(`${eventId}|`));
+        publish(eventId, 'day', { categoryId, day });
+      } catch (err) {
+        log.error({ err, eventId }, 'ao vivo: falha ao publicar a mudança do dia');
       }
     },
     forgetEvent(eventId, heatIds) {

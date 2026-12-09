@@ -20,6 +20,16 @@ export function msToDisplay(ms: number, decimals: 1 | 3 = 3): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}.${fraction}`;
 }
 
+/**
+ * Tempo longo (total do Enduro): "58:12.431" e, a partir de 1 hora, "1:05:12.431". Mesma regra de truncar.
+ */
+export function longTimeDisplay(ms: number): string {
+  assertMs(ms);
+  if (ms < 3_600_000) return msToDisplay(ms);
+  const rest = msToDisplay(ms % 3_600_000);
+  return `${Math.floor(ms / 3_600_000)}:${rest.padStart(9, '0')}`;
+}
+
 /** Relógio regressivo da bateria: "08:42". Arredonda o segundo para cima (só chega a 00:00 no fim). */
 export function formatCountdown(remainingMs: number): string {
   const total = Math.max(0, Math.ceil(remainingMs / 1000));

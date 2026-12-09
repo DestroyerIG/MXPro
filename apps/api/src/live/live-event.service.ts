@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
 import { type TimingEventInput, effectiveTimingEvents, heatStart } from '@mxpro/rules-engine';
 import { type LiveEventDto, type LiveHeatStatus, type LiveHeatSummaryDto, eventDayKey } from '@mxpro/shared';
+import { enduroDays } from '../enduro/enduro-times.service.ts';
 import { listSponsors } from '../events/sponsors.service.ts';
 import { deriveHeatStatus } from '../timing/heat-status.ts';
 
@@ -81,9 +82,10 @@ export async function computeLiveEvent(
   )
     .map((o) => ({ categoryId: o.eventCategory.categoryId, day: o.day, revision: o.revision }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.categoryId.localeCompare(b.categoryId));
-  // Dias: os das baterias e os com resultado oficial vigente. O Enduro não tem bateria, então o dia dele só
-  // existe para o público quando há oficial (spec §6.5).
-  const days = [...new Set([...summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])), ...officials.map((o) => o.day)])].sort();
+  // Dias: os das baterias, os com resultado oficial vigente e, com categoria de Enduro (sem bateria), todos os dias
+  // do evento: o ao vivo do Enduro mostra a classificação provisória dos tempos digitados.
+  const enduro = event.categories.some((c) => c.modality === 'ENDURO') ? enduroDays(event) : [];
+  const days = [...new Set([...summaries.flatMap((s) => (s.dto.day ? [s.dto.day] : [])), ...officials.map((o) => o.day), ...enduro])].sort();
 
   return {
     id: event.id,
@@ -99,6 +101,7 @@ export async function computeLiveEvent(
     days,
     onAirHeatId: onAir?.dto.id ?? null,
     sponsors,
+    boardAlternatesEnduro: event.boardAlternatesEnduro,
     officials,
   };
 }

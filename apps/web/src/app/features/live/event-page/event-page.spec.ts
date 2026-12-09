@@ -9,7 +9,7 @@ import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveHeatSummaryDto, LiveRow
 import { LIVE_API_URL } from '../live-api';
 import { HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
 import liveRoutes from '../live.routes';
-import { FakeEventSource, TEST_EVENT_ID, liveEvent, liveHeat, liveRow } from '../live.testing';
+import { FakeEventSource, TEST_EVENT_ID, enduroDay, liveEvent, liveHeat, liveRow } from '../live.testing';
 import { DAY_REFETCH_DEBOUNCE_MS, DAY_RETRY_MS, EventPage } from './event-page';
 
 /** 05/12/2026 13:00 UTC = 10:00 em São Paulo. */
@@ -67,6 +67,7 @@ class FakeFeed {
   readonly stale = signal(false);
   readonly mode = signal<'sse' | 'polling'>('sse');
   readonly officialChanged = signal<{ categoryId: string; day: string } | null>(null);
+  readonly dayChanged = signal<{ categoryId: string; day: string } | null>(null);
   readonly connect = vi.fn();
   readonly loadHeat = vi.fn(async (_heatId: string): Promise<void> => undefined);
   readonly loadDay = vi.fn(async (_categoryId: string, _day?: string) => DAY);
@@ -649,23 +650,62 @@ describe('EventPage (página pública ao vivo)', () => {
     const ENDURO_EVENT = (overrides: Partial<LiveEventDto> = {}) =>
       liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, { id: 'end', name: 'Enduro', modality: 'ENDURO' }], heats: [summary('h1')], ...overrides });
 
-    it('oficializada: mostra só o link "Resultado oficial (PDF)", sem bateria nem geral do dia', async () => {
-      const { el, text, tabs } = await setup(ENDURO_EVENT({ officials: [{ categoryId: 'end', day: '2026-12-05', revision: 1 }] }));
-      tabs('Categorias')[1].click();
+    /** Abre a aba Enduro com a geral `dto` vindo do servidor. */
+    async function openEnduro(event: LiveEventDto, dto: LiveDayDto = enduroDay()) {
+      const page = await setup(event);
+      feed.loadDay.mockImplementation(async () => dto);
+      page.tabs('Categorias')[1].click();
       await TestBed.inject(ApplicationRef).whenStable();
+      const rows = () =>
+        Array.from(page.el.querySelectorAll('[data-testid="enduro-official"] tbody tr')).map((tr) =>
+          Array.from(tr.querySelectorAll('td')).map((td) => td.textContent?.trim()),
+        );
+      return { ...page, rows };
+    }
+
+    it('sem oficial: classificação provisória dos tempos digitados, sem link do PDF', async () => {
+      const { el, text, rows } = await openEnduro(ENDURO_EVENT());
+      expect(feed.loadDay).toHaveBeenLastCalledWith('end', '2026-12-05');
+      expect(text()).toContain('Provisório');
+      expect(el.querySelector('[data-testid="enduro-official"] a')).toBeNull();
+      // Penalidade de CH em alguém: a coluna aparece. Quem não completou: NC, sem total nem diferença.
+      expect(rows()).toEqual([
+        ['1', '7', 'Ana Souza', '1:00.000', '1:01.500', '-', '2:01.500', '-'],
+        ['2', '9', 'Bia Lima', '1:02.000', '1:04.000', '+30 s', '2:36.000', '+34.5'],
+        ['NC', '11', 'Caio Reis', '1:03.000', '-', '-', '-', '-'],
+      ]);
+      expect(text()).toContain('NC = não completou');
+      expect(el.querySelector('[data-testid="main-heat"]')).toBeNull();
+    });
+
+    it('oficializada: selo Oficial e o link "Resultado oficial (PDF)"', async () => {
+      const { el, text } = await openEnduro(
+        ENDURO_EVENT({ officials: [{ categoryId: 'end', day: '2026-12-05', revision: 1 }] }),
+        enduroDay({ provisional: false, official: { revision: 1, officializedAt: 1 } }),
+      );
       const link = el.querySelector<HTMLAnchorElement>('[data-testid="enduro-official"] a')!;
       expect(link.textContent).toContain('Resultado oficial (PDF)');
       expect(link.getAttribute('href')).toBe(`${LIVE_API_URL}/events/${TEST_EVENT_ID}/official/end/2026-12-05.pdf`);
-      expect(el.querySelector('[data-testid="main-heat"]')).toBeNull();
+      expect(text()).toContain('Oficial · Revisão 1');
       expect(text()).not.toContain('Nenhuma bateria');
     });
 
-    it('sem oficial: "Resultado ainda não oficializado" e nenhum link', async () => {
-      const { el, text, tabs } = await setup(ENDURO_EVENT());
-      tabs('Categorias')[1].click();
+    it('sem penalidade de CH, a coluna PENAL. CH não aparece', async () => {
+      const dto = enduroDay();
+      dto.rows = dto.rows.map((r) => ({ ...r, enduro: { ...r.enduro!, chPenaltyMs: 0 } }));
+      const { text } = await openEnduro(ENDURO_EVENT(), dto);
+      expect(text()).not.toContain('PENAL. CH');
+    });
+
+    it('aviso `day` da categoria em tela busca a classificação de novo; de outra categoria, não', async () => {
+      await openEnduro(ENDURO_EVENT());
+      const calls = feed.loadDay.mock.calls.length;
+      feed.dayChanged.set({ categoryId: 'mx2', day: '2026-12-05' });
       await TestBed.inject(ApplicationRef).whenStable();
-      expect(text()).toContain('Resultado ainda não oficializado');
-      expect(el.querySelector('[data-testid="enduro-official"] a')).toBeNull();
+      expect(feed.loadDay.mock.calls.length).toBe(calls);
+      feed.dayChanged.set({ categoryId: 'end', day: '2026-12-05' });
+      await TestBed.inject(ApplicationRef).whenStable();
+      expect(feed.loadDay.mock.calls.length).toBe(calls + 1);
     });
 
     it('motocross sem nenhuma bateria mantém a mensagem de sempre (a modalidade manda)', async () => {

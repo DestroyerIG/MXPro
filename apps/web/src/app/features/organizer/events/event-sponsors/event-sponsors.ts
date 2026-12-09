@@ -1,10 +1,10 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, input, linkedSignal, signal } from '@angular/core';
-import { type EventSponsorDto, MAX_EVENT_SPONSORS } from '@mxpro/shared';
+import { type BoardSettingsDto, type EventSponsorDto, MAX_EVENT_SPONSORS } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { Button } from '../../../../shared/ui/button/button';
 import { ToastService } from '../../../../shared/ui/toast/toast.service';
-import { EventsApi, eventSponsorsUrl } from '../events-api';
+import { EventsApi, eventBoardUrl, eventSponsorsUrl } from '../events-api';
 
 interface SponsorRow {
   /** Identidade estável da linha para o `track` (a posição muda ao reordenar). */
@@ -43,6 +43,26 @@ export class EventSponsors {
 
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  // --- opção do telão: grava na hora, ao marcar/desmarcar ---
+  protected readonly board = httpResource<BoardSettingsDto>(() => eventBoardUrl(this.eventId()));
+  protected readonly boardBusy = signal(false);
+
+  protected async setAlternatesEnduro(box: HTMLInputElement): Promise<void> {
+    const checked = box.checked;
+    this.error.set(null);
+    this.boardBusy.set(true);
+    try {
+      this.board.set(await this.api.saveBoardSettings(this.eventId(), { alternatesEnduro: checked }));
+      this.toasts.show(checked ? 'O telão vai alternar com o Enduro.' : 'O telão não alterna mais com o Enduro.', { tone: 'ok' });
+    } catch (err) {
+      this.error.set(toApiProblem(err).message);
+      // O valor gravado não mudou, então o binding `[checked]` não redesenha: a caixa volta na mão.
+      box.checked = !checked;
+    } finally {
+      this.boardBusy.set(false);
+    }
+  }
 
   protected add(): void {
     if (this.rows().length >= MAX_EVENT_SPONSORS) return;

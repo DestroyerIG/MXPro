@@ -1,4 +1,4 @@
-import type { LiveEventDto, LiveHeatDto, LiveRowDto } from '@mxpro/shared';
+import type { LiveDayDto, LiveEventDto, LiveHeatDto, LiveRowDto } from '@mxpro/shared';
 
 /**
  * Apoio aos testes do ao vivo. Só usado em arquivos .spec.ts.
@@ -53,6 +53,48 @@ export class FakeEventSource {
 
 export const TEST_EVENT_ID = 'ev1';
 
+/** Geral do Enduro: 1º com os dois tempos, 2º sem o tempo da ES2 (não completou). */
+export function enduroDay(overrides: Partial<LiveDayDto> = {}): LiveDayDto {
+  return {
+    categoryId: 'end',
+    day: '2026-12-05',
+    heatIds: [],
+    provisional: true,
+    official: null,
+    specials: ['ES1', 'ES2'],
+    rows: [
+      {
+        position: 1,
+        raceNumber: '7',
+        displayName: 'Ana Souza',
+        team: null,
+        totalPoints: 25,
+        heats: [],
+        enduro: { specials: [60_000, 61_500], chPenaltyMs: 0, totalMs: 121_500, gapMs: null, status: 'FINISHED' },
+      },
+      {
+        position: 2,
+        raceNumber: '9',
+        displayName: 'Bia Lima',
+        team: null,
+        totalPoints: 22,
+        heats: [],
+        enduro: { specials: [62_000, 64_000], chPenaltyMs: 30_000, totalMs: 156_000, gapMs: 34_500, status: 'FINISHED' },
+      },
+      {
+        position: null,
+        raceNumber: '11',
+        displayName: 'Caio Reis',
+        team: null,
+        totalPoints: 0,
+        heats: [],
+        enduro: { specials: [63_000, null], chPenaltyMs: 0, totalMs: null, gapMs: null, status: 'INCOMPLETE' },
+      },
+    ],
+    ...overrides,
+  };
+}
+
 export function liveEvent(onAirHeatId: string | null = 'h1', overrides: Partial<LiveEventDto> = {}): LiveEventDto {
   return {
     id: TEST_EVENT_ID,
@@ -68,6 +110,7 @@ export function liveEvent(onAirHeatId: string | null = 'h1', overrides: Partial<
     days: ['2026-12-05'],
     onAirHeatId,
     sponsors: [],
+    boardAlternatesEnduro: false,
     officials: [],
     ...overrides,
   };

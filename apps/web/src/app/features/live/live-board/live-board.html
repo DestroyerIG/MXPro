@@ -27,6 +27,49 @@
   <main class="mt-[1.5vh] min-h-0 flex-1">
     @if (loading()) {
       <p class="grid h-full place-items-center text-[3vh] text-live-muted">Carregando…</p>
+    } @else if (enduroMode()) {
+      @if (enduroLoading()) {
+        <p class="grid h-full place-items-center text-[3vh] text-live-muted">Carregando…</p>
+      } @else if (enduroWaiting()) {
+        <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguardando os tempos</p>
+      } @else {
+        <table class="w-full border-collapse">
+          <caption class="sr-only">Classificação do Enduro</caption>
+          <thead>
+            <tr class="text-left text-[1.8vh] text-live-muted">
+              <th scope="col" class="w-[7%] px-[1.6vh] py-[1vh] font-bold">POS</th>
+              <th scope="col" class="w-[7%] px-[1.6vh] font-bold">Nº</th>
+              <th scope="col" class="px-[1.6vh] font-bold">PILOTO</th>
+              @for (name of enduroSpecials(); track $index) {
+                <th scope="col" class="px-[1.6vh] font-bold">{{ name }}</th>
+              }
+              @if (enduroHasPenalty()) {
+                <th scope="col" class="px-[1.6vh] font-bold">PENAL. CH</th>
+              }
+              <th scope="col" class="px-[1.6vh] font-bold">TOTAL</th>
+              <th scope="col" class="px-[1.6vh] font-bold">DIF.</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of enduroPageRows(); track $index) {
+              <tr class="border-t border-live-line" [class.bg-live-leader]="row.position === 1">
+                <td class="px-[1.6vh] py-[1.25vh] font-bold" [class.text-brand]="row.position !== null && row.position <= 3">{{ row.pos }}</td>
+                <td class="px-[1.6vh] font-bold">{{ row.raceNumber }}</td>
+                <td class="max-w-0 truncate px-[1.6vh] font-bold">{{ row.displayName }}</td>
+                @for (cell of row.specials; track $index) {
+                  <td class="px-[1.6vh] text-[2.2vh]">{{ cell }}</td>
+                }
+                @if (enduroHasPenalty()) {
+                  <td class="px-[1.6vh] text-[2.2vh]">{{ row.chPenalty }}</td>
+                }
+                <td class="px-[1.6vh] font-bold text-live-time">{{ row.total }}</td>
+                <td class="px-[1.6vh]">{{ row.gap }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p class="mt-[1vh] px-[1.6vh] text-[1.6vh] text-live-muted">{{ legend }}</p>
+      }
     } @else if (waitingNextHeat()) {
       <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguarde a próxima bateria</p>
     } @else if (unavailable()) {

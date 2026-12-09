@@ -1,4 +1,4 @@
-import { formatCountdown, formatGap, formatPenalty, msToDisplay, parseRaceTime } from './race-time';
+import { formatCountdown, formatGap, formatPenalty, longTimeDisplay, msToDisplay, parseRaceTime } from './race-time';
 
 describe('msToDisplay', () => {
   it('formata tempo de volta com milésimos (padrão)', () => {
@@ -77,5 +77,14 @@ describe('parseRaceTime', () => {
 
   it('volta e ida: o que msToDisplay escreve, parseRaceTime lê', () => {
     for (const ms of [0, 45_000, 62_431, 599_999]) expect(parseRaceTime(msToDisplay(ms))).toBe(ms);
+  });
+});
+
+describe('longTimeDisplay', () => {
+  it('abaixo de 1 hora é igual ao msToDisplay; a partir dela ganha as horas', () => {
+    expect(longTimeDisplay(121_500)).toBe('2:01.500');
+    expect(longTimeDisplay(3_599_999)).toBe('59:59.999');
+    expect(longTimeDisplay(3_600_000)).toBe('1:00:00.000');
+    expect(longTimeDisplay(3_600_000 + 5 * 60_000 + 12_431)).toBe('1:05:12.431');
   });
 });

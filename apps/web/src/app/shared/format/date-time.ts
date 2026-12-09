@@ -55,6 +55,15 @@ export function formatEventClock(instant: number | string, timeZone: string): st
   }).format(new Date(instant));
 }
 
+const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Dia local `AAAA-MM-DD` de um instante no fuso do evento (o "hoje" da prova). */
+export function eventDayOf(instant: number, timeZone: string): string {
+  const parts = formatter(dayKeyFormatters, timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(instant));
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 // ─── Campos de formulário <input type="datetime-local"> no fuso do evento ──────────────────
 
 /** Quanto o fuso está à frente do UTC (ms) num instante. São Paulo: -3 h. */

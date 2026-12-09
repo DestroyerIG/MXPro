@@ -2,18 +2,19 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import type { EventSponsorDto } from '@mxpro/shared';
 import { provideTestHttp } from '../../../../core/auth/session.testing';
-import { eventSponsorsUrl } from '../events-api';
+import { eventBoardUrl, eventSponsorsUrl } from '../events-api';
 import { DRAFT_STAGE_3, settle } from '../events.testing';
 import { EventSponsors } from './event-sponsors';
 
 const EVENT_ID = DRAFT_STAGE_3.id;
 const URL = eventSponsorsUrl(EVENT_ID);
+const BOARD_URL = eventBoardUrl(EVENT_ID);
 const sponsor = (n: number): EventSponsorDto => ({ id: `s${n}`, name: `Patrocinador ${n}`, logoUrl: `https://cdn.exemplo.com/${n}.png`, position: n - 1 });
 
 describe('EventSponsors (aba Patrocinadores do evento)', () => {
   let http: HttpTestingController;
 
-  async function setup(sponsors: EventSponsorDto[] = [sponsor(1), sponsor(2)], editable = true) {
+  async function setup(sponsors: EventSponsorDto[] = [sponsor(1), sponsor(2)], editable = true, alternatesEnduro = false) {
     TestBed.configureTestingModule({ providers: [provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(EventSponsors);
@@ -22,6 +23,7 @@ describe('EventSponsors (aba Patrocinadores do evento)', () => {
     fixture.detectChanges();
     await settle();
     http.expectOne(URL).flush({ sponsors });
+    http.expectOne(BOARD_URL).flush({ alternatesEnduro });
     await settle();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -116,5 +118,39 @@ describe('EventSponsors (aba Patrocinadores do evento)', () => {
     const { root, names } = await setup([sponsor(1)], false);
     expect(root.querySelector('button')).toBeNull();
     expect(names()).toEqual(['Patrocinador 1']);
+  });
+
+  describe('opção do telão: alternar com o Enduro', () => {
+    const box = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="board-alternates-enduro"]')!;
+
+    it('mostra o valor gravado e, ao marcar, grava na hora', async () => {
+      const { fixture, root } = await setup();
+      expect(box(root).checked).toBe(false);
+      box(root).click();
+      await settle();
+      const req = http.expectOne(BOARD_URL);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ alternatesEnduro: true });
+      req.flush({ alternatesEnduro: true });
+      await settle();
+      await fixture.whenStable();
+      expect(box(root).checked).toBe(true);
+    });
+
+    it('erro ao gravar: mostra a mensagem e volta ao valor gravado', async () => {
+      const { fixture, root } = await setup([], true, true);
+      box(root).click();
+      await settle();
+      http.expectOne(BOARD_URL).flush({ code: 'X', message: 'Falhou.' }, { status: 409, statusText: 'Conflito' });
+      await settle();
+      await fixture.whenStable();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain('Falhou.');
+      expect(box(root).checked).toBe(true);
+    });
+
+    it('sem permissão de editar: caixa desabilitada', async () => {
+      const { root } = await setup([], false);
+      expect(box(root).disabled).toBe(true);
+    });
   });
 });

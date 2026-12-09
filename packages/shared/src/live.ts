@@ -86,6 +86,8 @@ export interface LiveEventDto {
   days: string[];
   onAirHeatId: string | null;
   sponsors: LiveSponsorDto[];
+  /** Entre baterias, o telão alterna a última bateria encerrada e o Enduro (escolha do organizador). */
+  boardAlternatesEnduro: boolean;
   /** Categorias/dias com resultado oficial vigente (`categoryId` do catálogo). */
   officials: { categoryId: string; day: string; revision: number }[];
 }
@@ -97,6 +99,18 @@ export interface LiveDayRowDto {
   team: string | null;
   totalPoints: number;
   heats: ({ heatId: string; status: LiveRowDto['status']; position: number | null; points: number } | null)[];
+  /** Só no Enduro: tempos do dia (ms inteiros) na ordem de `LiveDayDto.specials`. */
+  enduro?: LiveEnduroCellsDto;
+}
+
+/** Linha do Enduro no ao vivo: especiais, penalidade dos CH, total e diferença para o líder. */
+export interface LiveEnduroCellsDto {
+  /** Tempo por especial, na ordem de `LiveDayDto.specials` (nulo = sem tempo). */
+  specials: (number | null)[];
+  chPenaltyMs: number;
+  totalMs: number | null;
+  gapMs: number | null;
+  status: 'FINISHED' | 'INCOMPLETE' | 'OUT_OF_TIME';
 }
 
 export interface LiveDayDto {
@@ -106,6 +120,8 @@ export interface LiveDayDto {
   provisional: boolean;
   /** Revisão oficial vigente desta categoria no dia; nulo = provisório. */
   official: { revision: number; officializedAt: number } | null;
+  /** Só no Enduro: nomes das especiais (ES1, ES2…), na ordem de `rows[i].enduro.specials`. */
+  specials?: string[];
   rows: LiveDayRowDto[];
 }
 

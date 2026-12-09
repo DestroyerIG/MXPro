@@ -210,6 +210,9 @@ model Event {
   registrationClosesAt    DateTime?        @map("registration_closes_at") @db.Timestamptz(3)
   /// "Fechar inscrições agora" (ex.: vagas esgotadas), mesmo dentro da janela.
   registrationClosedEarly Boolean          @default(false) @map("registration_closed_early")
+  /// Telão em evento com motocross e Enduro: entre uma bateria e outra, alterna a última bateria encerrada e o
+  /// Enduro. Desligado: só a bateria (o Enduro aparece enquanto nenhuma bateria correu).
+  boardAlternatesEnduro   Boolean          @default(false) @map("board_alternates_enduro")
   createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   categories              EventCategory[]

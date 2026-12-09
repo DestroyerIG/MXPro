@@ -464,24 +464,53 @@ describe('área do piloto', () => {
 describe('rotas públicas', () => {
   const dayUrl = (eventId: string, categoryId: string) => `/api/public/live/events/${eventId}/categories/${categoryId}/day?dia=${DAY}`;
 
-  it('sem oficial: o dia do Enduro não quebra, é provisório e sem linhas; com oficial: classificação sem dados pessoais', async () => {
+  it('sem oficial: provisório com os tempos digitados; com oficial: o congelado. Nunca dados pessoais', async () => {
     const w = await world();
     const s = await stage(w, 1, [{ pilot: await newPilot('Ana Souza'), raceNumber: '1', team: 'Equipe X' }, { pilot: await newPilot('Bruno Lima'), raceNumber: '2' }]);
     const before = await app.inject({ method: 'GET', url: dayUrl(s.event.id, w.category.id) });
     expect(before.statusCode).toBe(200);
-    expect(before.json()).toMatchObject({ provisional: true, official: null, rows: [], heatIds: [] });
-    // Sem oficial, o evento só de Enduro ainda não tem dia público.
-    expect((await app.inject({ method: 'GET', url: `/api/public/live/events/${s.event.id}` })).json().days).toEqual([]);
+    // Sem tempo nenhum: todo confirmado aparece como "não completou", sem posição.
+    expect(before.json()).toMatchObject({ provisional: true, official: null, heatIds: [], specials: ['ES1', 'ES2', 'ES3'] });
+    expect((before.json() as LiveDayDto).rows.map((r) => [r.position, r.enduro?.status])).toEqual([
+      [null, 'INCOMPLETE'],
+      [null, 'INCOMPLETE'],
+    ]);
+    // Evento com Enduro: os dias do evento já são públicos antes do oficial.
+    expect((await app.inject({ method: 'GET', url: `/api/public/live/events/${s.event.id}` })).json().days).toEqual([DAY]);
 
-    await s.times(s.registrations.map((r) => r.id));
-    await s.officialize();
+    // Digitou os tempos: o ao vivo já mostra a classificação provisória, com total e diferença.
+    await s.times([s.registrations[1]!.id, s.registrations[0]!.id]);
+    const live = (await app.inject({ method: 'GET', url: dayUrl(s.event.id, w.category.id) })).json() as LiveDayDto;
+    expect(live).toMatchObject({ provisional: true, official: null });
+    expect(live.rows).toEqual([
+      {
+        position: 1,
+        raceNumber: '2',
+        displayName: 'Bruno Lima',
+        team: null,
+        totalPoints: 25,
+        heats: [],
+        enduro: { specials: [61_000, 61_000, 61_000], chPenaltyMs: 0, totalMs: 183_000, gapMs: null, status: 'FINISHED' },
+      },
+      {
+        position: 2,
+        raceNumber: '1',
+        displayName: 'Ana Souza',
+        team: 'Equipe X',
+        totalPoints: 22,
+        heats: [],
+        enduro: { specials: [62_000, 62_000, 62_000], chPenaltyMs: 0, totalMs: 186_000, gapMs: 3_000, status: 'FINISHED' },
+      },
+    ]);
+
+    expect((await s.officialize()).statusCode).toBe(201);
     const res = await app.inject({ method: 'GET', url: dayUrl(s.event.id, w.category.id) });
     expect(res.statusCode).toBe(200);
     const dto: LiveDayDto = res.json();
     expect(dto).toMatchObject({ provisional: false, official: { revision: 1 }, heatIds: [] });
-    expect(dto.rows).toEqual([
-      { position: 1, raceNumber: '1', displayName: 'Ana Souza', team: 'Equipe X', totalPoints: 25, heats: [] },
-      { position: 2, raceNumber: '2', displayName: 'Bruno Lima', team: null, totalPoints: 22, heats: [] },
+    expect(dto.rows.map((r) => [r.position, r.raceNumber, r.displayName, r.enduro?.totalMs])).toEqual([
+      [1, '2', 'Bruno Lima', 183_000],
+      [2, '1', 'Ana Souza', 186_000],
     ]);
     expect(res.body).not.toContain('@');
     // A página do evento continua abrindo com a categoria Enduro e o oficial vigente.
@@ -493,6 +522,20 @@ describe('rotas públicas', () => {
     expect(auto.statusCode).toBe(200);
     expect(auto.json()).toMatchObject({ day: DAY, official: { revision: 1 } });
     expect(ev.json().officials).toEqual([{ categoryId: w.category.id, day: DAY, revision: 1 }]);
+  });
+
+  it('gravar tempos e gerar o grid avisam quem assiste (`day`), com o id do catálogo', async () => {
+    const w = await world();
+    const s = await stage(w, 1, [{ pilot: await newPilot('Ana Souza'), raceNumber: '1' }]);
+    const sent: [string, unknown][] = [];
+    const stop = app.live.subscribe(s.event.id, (event, data) => sent.push([event, data]));
+    await s.times([s.registrations[0]!.id]);
+    await s.startGrid();
+    stop();
+    expect(sent).toEqual([
+      ['day', { categoryId: w.category.id, day: DAY }],
+      ['day', { categoryId: w.category.id, day: DAY }],
+    ]);
   });
 });
 

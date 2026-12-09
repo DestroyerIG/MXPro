@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@mxpro/db';
-import { type EventSponsorDto, sponsorsUpdateSchema } from '@mxpro/shared';
+import { type BoardSettingsDto, type EventSponsorDto, boardSettingsSchema, sponsorsUpdateSchema } from '@mxpro/shared';
 import { existingEvent } from './event-guard.ts';
 
 const select = { id: true, name: true, logoUrl: true, position: true } as const;
@@ -33,4 +33,23 @@ export async function replaceSponsors(db: PrismaClient, eventId: string, body: u
     });
     return after;
   });
+}
+
+/** Opções do telão do evento. */
+export async function getBoardSettings(db: PrismaClient, eventId: string): Promise<BoardSettingsDto> {
+  await existingEvent(db, eventId);
+  const event = await db.event.findUniqueOrThrow({ where: { id: eventId }, select: { boardAlternatesEnduro: true } });
+  return { alternatesEnduro: event.boardAlternatesEnduro };
+}
+
+/** Grava as opções do telão (com auditoria). O telão aplica na próxima releitura do evento (até 60 s). */
+export async function updateBoardSettings(db: PrismaClient, eventId: string, body: unknown, userId: string): Promise<BoardSettingsDto> {
+  const before = await getBoardSettings(db, eventId);
+  const { alternatesEnduro } = boardSettingsSchema.parse(body);
+  if (before.alternatesEnduro === alternatesEnduro) return before;
+  await db.$transaction([
+    db.event.update({ where: { id: eventId }, data: { boardAlternatesEnduro: alternatesEnduro } }),
+    db.auditLog.create({ data: { entityType: 'event', entityId: eventId, action: 'event.board.update', before, after: { alternatesEnduro }, userId } }),
+  ]);
+  return { alternatesEnduro };
 }
