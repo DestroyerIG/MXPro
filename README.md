@@ -112,6 +112,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 - **Inscritos, check-in e vistoria:** lista da secretaria com filtros e busca, vistoria com quem e quando, troca do
   nº de largada com motivo registrado na auditoria, e destaque para quem pagou depois do prazo e ficou sem vaga. O
   painel do evento conta inscritos, pagos e pendentes de verdade.
+- **Troca de categoria:** o organizador troca a categoria de uma inscrição, com motivo. Se a nova for mais cara, gera
+  um Pix só da diferença e manda ao piloto por WhatsApp ou e-mail; se for mais barata, devolve por fora e registra a
+  devolução. A lista mostra "Falta R$ X" ou "Devolver R$ X" até resolver.
 - **Grid de largada:** por bateria, com todos os inscritos pagos, pela regra de largada da categoria: sorteio (a
   semente fica registrada, então o resultado pode ser refeito e conferido) ou ordem de inscrição. Avisa quando
   alguém pagou depois de gerado e sinaliza quem está sem vistoria; bateria com grid em dia aparece como "Pronta"

@@ -78,6 +78,24 @@ export const confirmPaymentSchema = z.object({
 });
 export type ConfirmPaymentRequest = z.input<typeof confirmPaymentSchema>;
 
+const moneyReason = (what: string) =>
+  z
+    .string(`Informe o motivo${what}.`)
+    .trim()
+    .min(3, `Informe o motivo${what} (ao menos 3 caracteres).`)
+    .max(200, 'Use no máximo 200 caracteres.');
+
+/** Troca de categoria pelo organizador (o piloto se inscreveu na categoria errada). Motivo vai para a auditoria. */
+export const changeCategorySchema = z.object({
+  eventCategoryId: z.uuid('Escolha a nova categoria.'),
+  reason: moneyReason(' da troca'),
+});
+export type ChangeCategoryRequest = z.input<typeof changeCategorySchema>;
+
+/** Diferença recebida por fora (dinheiro, comprovante do Pix manual) ou devolvida ao piloto: motivo auditado. */
+export const differenceReasonSchema = z.object({ reason: moneyReason('') });
+export type DifferenceReasonRequest = z.input<typeof differenceReasonSchema>;
+
 /**
  * Inscrição manual (secretaria): piloto já cadastrado ou novo (e-mail opcional, sem senha) e o termo
  * assinado em papel. Nº, moto e equipe seguem as regras da inscrição pública.

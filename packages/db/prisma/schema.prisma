@@ -422,6 +422,12 @@ enum InspectionStatus {
   REJECTED
 }
 
+/// Para que é a cobrança: a inscrição em si, ou a diferença depois de o organizador trocar a categoria.
+enum PaymentPurpose {
+  ENTRY
+  CATEGORY_DIFFERENCE
+}
+
 enum PaymentStatus {
   PENDING
   PAID
@@ -462,6 +468,9 @@ model Registration {
   /// Valor cobrado em CENTAVOS, copiado da categoria na hora da inscrição: mudar o preço
   /// depois não altera inscrições já feitas.
   entryFeeCents        Int                   @map("entry_fee_cents")
+  /// Quanto o organizador já devolveu ao piloto (troca para categoria mais barata), em CENTAVOS.
+  /// Saldo da inscrição = valor − pagamentos recebidos + devolvido (positivo: falta pagar; negativo: devolver).
+  refundedCents        Int                   @default(0) @map("refunded_cents")
   /// Vaga reservada até aqui enquanto aguarda o Pix (30 min). Nulo fora de PENDING_PAYMENT.
   holdExpiresAt        DateTime?             @map("hold_expires_at") @db.Timestamptz(3)
   confirmedAt          DateTime?             @map("confirmed_at") @db.Timestamptz(3)
@@ -487,23 +496,25 @@ model Registration {
 /// Cobrança Pix de uma inscrição. Uma inscrição pode ter várias (o Pix venceu e o piloto gerou
 /// outro). Quem marca PAGO é o webhook do gateway, nunca o front (docs/arquitetura.md §5.5).
 model Payment {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  registrationId   String        @map("registration_id") @db.Uuid
-  registration     Registration  @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  id               String         @id @default(uuid(7)) @db.Uuid
+  registrationId   String         @map("registration_id") @db.Uuid
+  registration     Registration   @relation(fields: [registrationId], references: [id], onDelete: Restrict)
   /// Gateway que emitiu a cobrança ("mercadopago"; "seed" nos dados fictícios de desenvolvimento).
   provider         String
   /// Id da cobrança no gateway (o webhook chega com ele).
-  providerChargeId String        @map("provider_charge_id")
-  amountCents      Int           @map("amount_cents")
-  status           PaymentStatus @default(PENDING)
+  providerChargeId String         @map("provider_charge_id")
+  amountCents      Int            @map("amount_cents")
+  /// A inscrição (ENTRY) ou a diferença de uma troca de categoria (CATEGORY_DIFFERENCE).
+  purpose          PaymentPurpose @default(ENTRY)
+  status           PaymentStatus  @default(PENDING)
   /// Pix "copia e cola" (BR Code). O QR Code é desenhado a partir deste texto.
-  pixCopyPaste     String        @map("pix_copy_paste")
-  expiresAt        DateTime      @map("expires_at") @db.Timestamptz(3)
-  paidAt           DateTime?     @map("paid_at") @db.Timestamptz(3)
+  pixCopyPaste     String         @map("pix_copy_paste")
+  expiresAt        DateTime       @map("expires_at") @db.Timestamptz(3)
+  paidAt           DateTime?      @map("paid_at") @db.Timestamptz(3)
   /// Última consulta ao gateway: a tela "Aguardando pagamento" consulta no máximo de tempos em tempos.
-  lastCheckedAt    DateTime?     @map("last_checked_at") @db.Timestamptz(3)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastCheckedAt    DateTime?      @map("last_checked_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([provider, providerChargeId])
   @@index([registrationId])

@@ -131,4 +131,13 @@ export interface StaffRegistrationDto {
   inspectedAt: string | null;
   inspectedBy: { id: string; name: string } | null;
   createdAt: string;
+  /** Valor da inscrição na categoria atual, em centavos (muda na troca de categoria). */
+  entryFeeCents: number;
+  /**
+   * Saldo de inscrição confirmada, em centavos: valor − recebido + devolvido. Positivo = falta o piloto pagar
+   * (troca para categoria mais cara); negativo = o organizador deve devolver; 0 = em dia. Nulo fora de CONFIRMED.
+   */
+  balanceCents: number | null;
+  /** Pix da diferença em aberto (gerado pelo organizador para mandar ao piloto); nulo sem cobrança em aberto. */
+  differencePix: { paymentId: string; amountCents: number; pixCopyPaste: string; expiresAt: string } | null;
 }

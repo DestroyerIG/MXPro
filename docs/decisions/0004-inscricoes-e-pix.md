@@ -104,6 +104,28 @@ a regra funcionar.
 - **Resolver um "pago sem vaga"** (confirmar como exceção ou estornar) pelo sistema chega com o Financeiro. Até lá,
   a secretaria fala com o piloto.
 
+## Troca de categoria e diferença de valor (pedido do contratante, 09/12/2026)
+
+O piloto se inscreveu na categoria errada e o **organizador** troca (migration `troca_categoria`).
+
+- **Quem e quando:** só o organizador, com motivo (auditoria `registration.category.change` com categoria e valor
+  antes/depois). Só inscrição ativa (confirmada ou aguardando pagamento), em evento não encerrado, para outra
+  categoria do mesmo evento, com vaga e sem outra inscrição ativa do piloto nela. Piloto que **já tem tempo lançado**
+  (passagem ou tempo de enduro) não troca: mudaria resultado registrado.
+- **Valor:** a inscrição passa a valer o preço da categoria nova (`entryFeeCents`). A posição no grid antigo sai (o
+  grid da nova fica desatualizado até gerar de novo). Cobrança em aberto, com o valor antigo, vence.
+  - **Aguardando pagamento:** o piloto gera outro Pix, já no preço novo. Categoria nova gratuita: confirma na hora.
+  - **Confirmada:** continua confirmada. A diferença é um **saldo derivado**, nunca guardado:
+    `saldo = valor − pagamentos recebidos + devolvido`. Positivo: falta pagar; negativo: devolver.
+- **Diferença a pagar:** o organizador gera o **Pix da diferença** (`payments.purpose = CATEGORY_DIFFERENCE`), que vale
+  48 h, na forma de recebimento atual (Mercado Pago ou Pix manual), e manda ao piloto por **WhatsApp** ou **e-mail**
+  com a mensagem pronta. O cadastro do piloto não tem telefone: o link do WhatsApp abre sem número. Pago (webhook ou
+  consulta), só o pagamento muda: a inscrição não é confirmada de novo nem cancelada no estorno. A equipe também pode
+  dar baixa no que recebeu por fora, com motivo: Pix manual em aberto vira pago; Pix do Mercado Pago em aberto vence
+  e a baixa vira um pagamento `manual`.
+- **Diferença a devolver:** o organizador devolve **fora do sistema** e registra a devolução, com motivo
+  (`registrations.refunded_cents`, só cresce, nunca negativo).
+
 ## Grid de largada (passo 6.7)
 
 - **Quem entra:** **todos os inscritos pagos** (confirmados) das categorias da bateria. Decisão do responsável pelo

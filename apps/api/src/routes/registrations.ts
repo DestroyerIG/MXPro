@@ -6,6 +6,7 @@ import {
   listMyRegistrations,
   renewPix,
 } from '../registrations/registrations.service.ts';
+import { changeCategory, createDifferencePix, receiveDifference, refundDifference } from '../registrations/category-change.service.ts';
 import { confirmPaymentManually } from '../registrations/manual-payment.service.ts';
 import { createManualRegistration, searchPilots } from '../registrations/manual-registration.service.ts';
 import { changeRaceNumber, listEventRegistrations, setInspection } from '../registrations/staff-registrations.service.ts';
@@ -95,6 +96,29 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
   app.post('/events/:id/registrations/:registrationId/confirm-payment', { preHandler: staff }, async (request) => {
     const row = await confirmPaymentManually(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
     request.log.info({ userId: request.user!.id, registrationId: row.id }, 'pagamento confirmado manualmente');
+    return row;
+  });
+
+  // ─── Troca de categoria e a diferença de valor (organizador; a baixa da diferença recebida também é da secretaria) ───
+  const organizer = app.requireRole('ORGANIZER');
+  app.patch('/events/:id/registrations/:registrationId/category', { preHandler: organizer }, async (request) => {
+    const row = await changeCategory(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id, eventCategoryId: row.category.id }, 'categoria da inscrição trocada');
+    return row;
+  });
+  app.post('/events/:id/registrations/:registrationId/difference-pix', { preHandler: organizer }, async (request) => {
+    const row = await createDifferencePix(pixDeps(app), eventId(request.params), staffRegistrationId(request.params), request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id, paymentId: row.differencePix?.paymentId }, 'Pix da diferença gerado');
+    return row;
+  });
+  app.post('/events/:id/registrations/:registrationId/difference-received', { preHandler: staff }, async (request) => {
+    const row = await receiveDifference(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id }, 'diferença recebida (baixa manual)');
+    return row;
+  });
+  app.post('/events/:id/registrations/:registrationId/difference-refunded', { preHandler: organizer }, async (request) => {
+    const row = await refundDifference(app.db, eventId(request.params), staffRegistrationId(request.params), request.body ?? {}, request.user!, app.now());
+    request.log.info({ userId: request.user!.id, registrationId: row.id }, 'diferença devolvida');
     return row;
   });
 
