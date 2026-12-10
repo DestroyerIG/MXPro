@@ -14,6 +14,7 @@ const base: RegistrationDto = {
   raceNumber: '27',
   bike: 'Honda CRF 250F',
   team: null,
+  whatsapp: null,
   status: 'CONFIRMED',
   entryFeeCents: 15000,
   holdExpiresAt: null,

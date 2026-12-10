@@ -466,6 +466,10 @@ model Registration {
   /// Moto (ex.: "Honda CRF 250F").
   bike                 String
   team                 String?
+  /// WhatsApp do piloto, só dígitos com DDI (ex.: 5583999990000): a organização avisa por ele de
+  /// diferença de valor. Obrigatório na inscrição pública; nulo nas antigas e nas manuais sem número.
+  /// Dado pessoal: só a equipe e o próprio piloto veem.
+  whatsapp             String?               @db.VarChar(13)
   status               RegistrationStatus    @default(PENDING_PAYMENT)
   /// Origem: formulário público ou cadastro manual pela secretaria.
   source               RegistrationSource    @default(PUBLIC)

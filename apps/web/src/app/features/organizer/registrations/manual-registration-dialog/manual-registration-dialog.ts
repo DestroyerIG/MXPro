@@ -7,6 +7,8 @@ import {
   type PilotSearchItemDto,
   RACE_NUMBER_PATTERN,
   type StaffRegistrationDto,
+  WHATSAPP_MESSAGE,
+  normalizeWhatsapp,
 } from '@mxpro/shared';
 import { debounceTime, map } from 'rxjs';
 import { apiErrorCode, toApiProblem } from '../../../../core/http/api-problem';
@@ -25,10 +27,12 @@ interface ManualFormModel {
   raceNumber: string;
   bike: string;
   team: string;
+  /** Opcional no balcão; a organização avisa por ele de diferença de valor. */
+  whatsapp: string;
   paperConsent: boolean;
 }
 
-const EMPTY: ManualFormModel = { query: '', name: '', email: '', categoryId: '', raceNumber: '', bike: '', team: '', paperConsent: false };
+const EMPTY: ManualFormModel = { query: '', name: '', email: '', categoryId: '', raceNumber: '', bike: '', team: '', whatsapp: '', paperConsent: false };
 const fail = (message: string) => ({ kind: 'manual', message });
 const MIN_SEARCH = 2;
 const SEARCH_DELAY_MS = 300;
@@ -107,6 +111,7 @@ export class ManualRegistrationDialog {
     validate(p.raceNumber, ({ value }) => (RACE_NUMBER_PATTERN.test(value().trim()) ? undefined : fail('Use de 1 a 3 dígitos (ex.: 27 ou 05).')));
     validate(p.bike, ({ value }) => (value().trim().length >= 2 ? undefined : fail('Informe a moto (ex.: Honda CRF 250F).')));
     validate(p.team, ({ value }) => (value().trim().length > 60 ? fail('Use no máximo 60 caracteres.') : undefined));
+    validate(p.whatsapp, ({ value }) => (value().trim() && normalizeWhatsapp(value()) === null ? fail(WHATSAPP_MESSAGE) : undefined));
     validate(p.paperConsent, ({ value }) =>
       value() ? undefined : fail('Confirme que o termo e a política de privacidade foram assinados em papel.'),
     );
@@ -193,6 +198,7 @@ export class ManualRegistrationDialog {
       const m = this.model();
       const email = m.email.trim();
       const team = m.team.trim();
+      const whatsapp = m.whatsapp.trim();
       this.busy.set(true);
       try {
         const row = await this.api.createManual(this.eventId(), {
@@ -201,6 +207,7 @@ export class ManualRegistrationDialog {
           raceNumber: m.raceNumber.trim(),
           bike: m.bike.trim(),
           ...(team ? { team } : {}),
+          ...(whatsapp ? { whatsapp } : {}),
           paperConsent: true,
         });
         this.created.emit(row);

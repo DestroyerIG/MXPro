@@ -20,6 +20,7 @@ const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   category: { id: 'mx2', name: 'MX2' },
   bike: 'Honda CRF 250F',
   team: null,
+  whatsapp: null,
   status: 'CONFIRMED',
   paymentReceived: true,
   holdExpiresAt: null,
@@ -115,6 +116,24 @@ describe('RegistrationsPage (/painel/inscricoes)', () => {
     await settle();
     await fixture.whenStable();
     expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toContain('Inscrição confirmada.');
+  });
+
+  it('WhatsApp da inscrição: aparece com o piloto e o "Enviar por WhatsApp" da diferença abre a conversa com ele', async () => {
+    const owing = row({
+      raceNumber: '27',
+      pilot: { id: '1', name: 'Rafael Menezes', email: 'r@mxpro.test' },
+      whatsapp: '5583999990000',
+      balanceCents: 5000,
+      differencePix: { paymentId: 'p1', amountCents: 5000, feeCents: 0, pixCopyPaste: '000201PIX', expiresAt: '2099-03-13T12:00:00.000Z' },
+    });
+    const fixture = await setup({ role: 'ORGANIZER', rows: [owing] });
+    expect(bodyRows()[0]![1]).toBe('Rafael Menezes r@mxpro.test WhatsApp (83) 99999-0000');
+    button('Diferença', el.querySelector('tbody')!)!.click();
+    await fixture.whenStable();
+    const difference = el.querySelector<HTMLDialogElement>('dialog[aria-labelledby=difference-title]')!;
+    expect(difference.textContent).toContain('WhatsApp (83) 99999-0000');
+    const link = [...difference.querySelectorAll('a')].find((a) => a.textContent?.includes('Enviar por WhatsApp'))!;
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/5583999990000\?text=/);
   });
 
   it('troca de categoria só para o organizador; com saldo, selo e botão "Diferença"', async () => {

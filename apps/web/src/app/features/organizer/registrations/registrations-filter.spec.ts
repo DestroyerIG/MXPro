@@ -9,6 +9,7 @@ const row = (patch: Partial<StaffRegistrationDto>): StaffRegistrationDto => ({
   category: { id: 'mx2', name: 'MX2' },
   bike: 'Honda',
   team: null,
+  whatsapp: null,
   status: 'CONFIRMED',
   paymentReceived: true,
   holdExpiresAt: null,

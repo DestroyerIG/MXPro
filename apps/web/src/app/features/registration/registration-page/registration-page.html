@@ -86,6 +86,14 @@
           <ui-form-field label="Moto" required hint="Marca e modelo, ex.: Honda CRF 250F." [error]="fieldError('bike')">
             <input uiControl type="text" [formField]="registrationForm.bike" />
           </ui-form-field>
+          <ui-form-field
+            label="WhatsApp"
+            required
+            hint="Com DDD, ex.: (83) 99999-0000. A organização usa para avisar de mudanças na sua inscrição."
+            [error]="fieldError('whatsapp')"
+          >
+            <input uiControl type="tel" inputmode="tel" autocomplete="tel" [formField]="registrationForm.whatsapp" />
+          </ui-form-field>
           <ui-form-field label="Equipe" hint="Opcional." [error]="fieldError('team')">
             <input uiControl type="text" [formField]="registrationForm.team" />
           </ui-form-field>

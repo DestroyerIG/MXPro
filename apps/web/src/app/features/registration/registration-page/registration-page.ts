@@ -2,7 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormField as SignalFormField, form, maxLength, required, submit, validate } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
-import { type PublicEventDto, RACE_NUMBER_PATTERN } from '@mxpro/shared';
+import { type PublicEventDto, RACE_NUMBER_PATTERN, WHATSAPP_MESSAGE, normalizeWhatsapp } from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { toApiProblem } from '../../../core/http/api-problem';
 import { formatDateRange, formatEventDay, formatEventTime } from '../../../shared/format/date-time';
@@ -24,6 +24,8 @@ interface RegistrationFormModel {
   raceNumber: string;
   bike: string;
   team: string;
+  /** Para a organização avisar de diferença de valor ou mudança na inscrição. */
+  whatsapp: string;
   acceptWaiver: boolean;
 }
 type FieldName = keyof RegistrationFormModel;
@@ -37,6 +39,7 @@ const EMPTY: RegistrationFormModel = {
   raceNumber: '',
   bike: '',
   team: '',
+  whatsapp: '',
   acceptWaiver: false,
 };
 
@@ -51,6 +54,7 @@ const SERVER_FIELDS: Record<string, FieldName> = {
   raceNumber: 'raceNumber',
   bike: 'bike',
   team: 'team',
+  whatsapp: 'whatsapp',
   acceptWaiver: 'acceptWaiver',
 };
 
@@ -130,6 +134,7 @@ export class RegistrationPage {
     maxLength(p.raceNumber, 3, { message: 'Use de 1 a 3 dígitos (ex.: 27 ou 05).' });
     maxLength(p.bike, 60, { message: 'Use no máximo 60 caracteres.' });
     maxLength(p.team, 60, { message: 'Use no máximo 60 caracteres.' });
+    validate(p.whatsapp, ({ value }) => (normalizeWhatsapp(value()) === null ? fail(WHATSAPP_MESSAGE) : undefined));
     validate(p.acceptWaiver, ({ value }) => (value() ? undefined : fail('Aceite o termo de responsabilidade para continuar.')));
     // Conta: só vale para quem não entrou.
     validate(p.name, ({ value }) =>
@@ -173,6 +178,7 @@ export class RegistrationPage {
           raceNumber: m.raceNumber.trim(),
           bike: m.bike.trim(),
           team: m.team.trim() || undefined,
+          whatsapp: m.whatsapp.trim(),
           acceptWaiver: true,
           ...(creatingAccount
             ? { account: { name: m.name.trim(), email: m.email.trim(), password: m.password, acceptPrivacy: true as const } }

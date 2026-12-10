@@ -87,6 +87,9 @@
       <ui-form-field label="Equipe" hint="Opcional." [error]="fieldError('team')">
         <input uiControl type="text" [formField]="manualForm.team" />
       </ui-form-field>
+      <ui-form-field label="WhatsApp" hint="Opcional. Com DDD, ex.: (83) 99999-0000." [error]="fieldError('whatsapp')">
+        <input uiControl type="tel" inputmode="tel" autocomplete="tel" [formField]="manualForm.whatsapp" />
+      </ui-form-field>
     </div>
 
     <div>

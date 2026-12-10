@@ -30,6 +30,10 @@ describe('mensagem da diferença de categoria', () => {
     expect(whatsappUrl('a b&c')).toBe('https://wa.me/?text=a%20b%26c');
   });
 
+  it('WhatsApp com o número da inscrição abre a conversa com o piloto', () => {
+    expect(whatsappUrl('a b', '5583999990000')).toBe('https://wa.me/5583999990000?text=a%20b');
+  });
+
   it('e-mail com assunto e corpo codificados', () => {
     expect(mailtoUrl('rafael@mxpro.test', 'Diferença', 'Olá\nPix')).toBe('mailto:rafael%40mxpro.test?subject=Diferen%C3%A7a&body=Ol%C3%A1%0APix');
   });

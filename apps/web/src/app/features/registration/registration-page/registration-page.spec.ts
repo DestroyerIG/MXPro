@@ -76,6 +76,7 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     type('Categoria', MX2);
     type('Nº de largada', '27');
     type('Moto', 'Honda CRF 250F');
+    type('WhatsApp', '(83) 99999-0000');
     type('Equipe', 'Equipe Exemplo');
     check('termo de responsabilidade');
   }
@@ -127,6 +128,7 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
       raceNumber: '27',
       bike: 'Honda CRF 250F',
       team: 'Equipe Exemplo',
+      whatsapp: '(83) 99999-0000',
       acceptWaiver: true,
       account: { name: 'Rafael Menezes', email: 'Rafael@MXPro.test', password: 'senha-forte-1', acceptPrivacy: true },
     });
@@ -155,6 +157,7 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
       'Escolha a categoria.',
       'Use de 1 a 3 dígitos (ex.: 27 ou 05).',
       'Informe a moto (ex.: Honda CRF 250F).',
+      'Informe o WhatsApp com DDD, ex.: (83) 99999-0000.',
       'Aceite o termo de responsabilidade para continuar.',
     ]) {
       expect(el.textContent).toContain(message);

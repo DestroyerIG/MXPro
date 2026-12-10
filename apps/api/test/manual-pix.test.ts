@@ -65,6 +65,7 @@ const form = (eventCategoryId: string, email = 'rafael@mxpro.test', raceNumber =
   raceNumber,
   bike: 'Honda CRF 250F',
   team: 'Equipe Exemplo',
+  whatsapp: '(83) 99999-0000',
   acceptWaiver: true,
   account: { name: 'Rafael Menezes', email, password: 'senha-forte-1', acceptPrivacy: true },
 });

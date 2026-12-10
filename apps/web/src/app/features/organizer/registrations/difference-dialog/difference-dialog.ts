@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, type ElementRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormField as SignalFormField, form, submit, validate } from '@angular/forms/signals';
-import { type StaffRegistrationDto } from '@mxpro/shared';
+import { type StaffRegistrationDto, formatWhatsapp } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatEventDayTime } from '../../../../shared/format/date-time';
 import { formatBrl } from '../../../../shared/format/money';
@@ -36,7 +36,9 @@ const fail = (message: string) => ({ kind: 'reason', message });
       @if (row(); as r) {
         <div class="grid gap-4 p-5">
           <h2 id="difference-title" class="text-lg font-bold">Diferença de categoria</h2>
-          <p class="-mt-2 text-sm text-ink-2">{{ r.pilot.name }} • nº {{ r.raceNumber }} • {{ r.category.name }}</p>
+          <p class="-mt-2 text-sm text-ink-2">
+            {{ r.pilot.name }} • nº {{ r.raceNumber }} • {{ r.category.name }}{{ r.whatsapp ? ' • WhatsApp ' + phone(r.whatsapp) : '' }}
+          </p>
 
           @if (toPay() > 0) {
             <p class="rounded-md border-2 border-warn px-3 py-2 font-bold">Falta o piloto pagar {{ brl(toPay()) }}.</p>
@@ -132,7 +134,8 @@ export class DifferenceDialog {
       pixCopyPaste: pix.pixCopyPaste,
     });
   });
-  protected readonly whatsapp = computed(() => whatsappUrl(this.message()));
+  protected readonly whatsapp = computed(() => whatsappUrl(this.message(), this.row()?.whatsapp ?? null));
+  protected readonly phone = formatWhatsapp;
   protected readonly mailto = computed(() => {
     const email = this.row()?.pilot.email;
     return email ? mailtoUrl(email, `Diferença de categoria - ${this.eventName()}`, this.message()) : null;

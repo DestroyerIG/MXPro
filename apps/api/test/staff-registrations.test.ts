@@ -46,7 +46,7 @@ async function setup() {
     });
   };
   const confirmed = { status: 'CONFIRMED', confirmedAt: now };
-  const r27 = await reg(mx2.id, '27', 'Rafael Menezes', confirmed);
+  const r27 = await reg(mx2.id, '27', 'Rafael Menezes', { ...confirmed, whatsapp: '5583999990000' });
   const r5 = await reg(mx2.id, '5', 'Gabriela Nunes', confirmed);
   const r88 = await reg(mx2.id, '88', 'Lucas Andrade', { holdExpiresAt: minutes(20) }); // aguardando Pix
   await reg(mx1.id, '14', 'Bruno Tavares', { holdExpiresAt: minutes(-5) }); // reserva vencida, não pagou
@@ -70,6 +70,8 @@ describe('lista de inscritos', () => {
       ['88', 'Lucas Andrade', 'MX2', 'PENDING_PAYMENT', false],
     ]);
     expect(rows[0]!.pilot.email).toMatch(/@mxpro\.test$/); // a equipe vê o contato
+    // WhatsApp da inscrição, para avisar de diferença de valor; nulo quando não informado.
+    expect(res.json().registrations.map((r: { whatsapp: string | null }) => r.whatsapp)).toEqual([null, '5583999990000', null, null]);
     // A reserva vencida foi marcada como vencida ao listar.
     expect(await db.registration.count({ where: { raceNumber: '14', status: 'EXPIRED' } })).toBe(1);
   });
