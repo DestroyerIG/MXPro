@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import type { Role } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../../core/auth/session.testing';
+import { LIVE_API_URL } from '../../../live/live-api';
 import { EVENTS_URL } from '../../events/events-api';
 import { eventDto, settle } from '../../events/events.testing';
 import { ResultsApi, resultsUrl } from '../results-api';
@@ -40,7 +41,8 @@ describe('ResultsList (/painel/resultados)', () => {
     };
   });
 
-  async function setup(role: Role = 'ORGANIZER', summaries = SUMMARIES) {
+  /** `liveEventId`: o evento que o link curto /telao abre (`/api/public/live/current`). */
+  async function setup(role: Role = 'ORGANIZER', summaries = SUMMARIES, liveEventId: string | null = EVENT.id) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
     await signInAs(role);
@@ -48,6 +50,7 @@ describe('ResultsList (/painel/resultados)', () => {
     fixture.detectChanges();
     await settle();
     http.expectOne(EVENTS_URL).flush({ events: [EVENT] });
+    http.expectOne(`${LIVE_API_URL}/current`).flush({ eventId: liveEventId });
     await settle();
     TestBed.tick();
     http.expectOne(resultsUrl(EVENT.id)).flush(summaries);
@@ -99,6 +102,27 @@ describe('ResultsList (/painel/resultados)', () => {
     await fixture.whenStable();
     expect(board()).toBe(`${location.origin}/ao-vivo/${EVENT.id}/telao?categoria=cat-mx2`);
     expect(el.textContent).toContain('a TV mostra só ela');
+    expect(text(el.querySelector('[data-testid="short-board"]')!)).toContain(`${location.host}/telao/mx2`);
+  });
+
+  it('endereço curto para digitar na TV, só no evento que o /telao abre', async () => {
+    await setup();
+    expect(text(el.querySelector('[data-testid="short-board"]')!)).toContain(`Para digitar na TV: ${location.host}/telao`);
+    TestBed.resetTestingModule();
+    await setup('ORGANIZER', SUMMARIES, 'outro-evento');
+    expect(el.querySelector('[data-testid="short-board"]')).toBeNull();
+  });
+
+  it('endereço curto com categoria: não oferece se dois nomes dão o mesmo nome curto', async () => {
+    const fixture = await setup('ORGANIZER', [
+      summaryDto({ categoryId: 'cat-a', categoryName: 'Força Livre' }),
+      summaryDto({ eventCategoryId: 'ec-2', categoryId: 'cat-b', categoryName: 'Forca livre' }),
+    ]);
+    const select = el.querySelector<HTMLSelectElement>('#board-category')!;
+    select.value = 'cat-a';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(el.querySelector('[data-testid="short-board"]')).toBeNull();
   });
 
   it('uma categoria só: sem o seletor do telão', async () => {

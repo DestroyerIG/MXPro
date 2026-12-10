@@ -78,6 +78,20 @@ describe('Rotas do app', () => {
     http.expectNone(ME_URL);
   });
 
+  it('link curto /telao abre o telão do evento atual', async () => {
+    const navigation = open('/telao');
+    const http = TestBed.inject(HttpTestingController);
+    (await vi.waitFor(() => http.expectOne('/api/public/live/current'))).flush({ eventId: null });
+    expect((await navigation).url).toBe('/ao-vivo/telao');
+  });
+
+  it('link curto /telao/<categoria> leva a categoria junto até o telão do evento', async () => {
+    const navigation = open('/telao/mx2');
+    const http = TestBed.inject(HttpTestingController);
+    (await vi.waitFor(() => http.expectOne('/api/public/live/current'))).flush({ eventId: 'ev-1' });
+    expect((await navigation).url).toBe('/ao-vivo/ev-1/telao?categoria=mx2');
+  });
+
   it('mostra a página 404 em endereço desconhecido', async () => {
     expect((await open('/nao-existe')).root.textContent).toContain('Página não encontrada');
   });
