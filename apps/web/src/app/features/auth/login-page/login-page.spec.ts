@@ -106,11 +106,12 @@ describe('LoginPage (/entrar)', () => {
     http.expectOne(LOGIN_URL).flush(sessionResponse('ORGANIZER'));
     await leftLogin();
     expect(TestBed.inject(Router).url).toBe('/painel/resultados');
-    // A tela de Resultados pede a lista de eventos (httpResource, alguns tiques depois): responde para ela
-    // poder estabilizar.
+    // A tela de Resultados pede a lista de eventos e o evento do link curto do telão (httpResource, alguns
+    // tiques depois): responde para ela poder estabilizar.
     await settle();
     await settle();
     http.match('/api/events').forEach((r) => r.flush({ events: [] }));
+    http.match('/api/public/live/current').forEach((r) => r.flush({ eventId: null }));
     await harness.fixture.whenStable();
   });
 
