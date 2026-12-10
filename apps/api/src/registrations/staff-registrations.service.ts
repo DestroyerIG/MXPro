@@ -16,7 +16,7 @@ import { expireStaleHolds, lockCategory, mapUniqueError } from './registrations.
  */
 
 const staffInclude = {
-  pilot: { select: { id: true, name: true, email: true } },
+  pilot: { select: { id: true, name: true, email: true, whatsapp: true } },
   eventCategory: { select: { id: true, category: { select: { name: true } } } },
   inspectedBy: { select: { id: true, name: true } },
   // Recebidos (saldo) e o Pix da diferença em aberto.
@@ -36,12 +36,12 @@ export function toStaffDto(r: StaffRow): StaffRegistrationDto {
   return {
     id: r.id,
     raceNumber: r.raceNumber,
-    pilot: r.pilot,
+    pilot: { id: r.pilot.id, name: r.pilot.name, email: r.pilot.email },
     source: r.source,
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     bike: r.bike,
     team: r.team,
-    whatsapp: r.whatsapp,
+    whatsapp: r.pilot.whatsapp,
     status: r.status,
     paymentReceived: paid.length > 0,
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,

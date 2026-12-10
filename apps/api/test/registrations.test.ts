@@ -142,12 +142,15 @@ describe('primeira inscrição (cria a conta)', () => {
     expect(await db.user.count({ where: { role: 'PILOT' } })).toBe(0);
   });
 
-  it('WhatsApp: gravado só com dígitos e DDI; o piloto vê o dele', async () => {
-    const { mx2, url } = await setup();
+  it('WhatsApp: vai para o cadastro do piloto, só com dígitos e DDI; nova inscrição com outro número atualiza', async () => {
+    const { mx2, fem, url } = await setup();
     const res = await post(url, form(mx2.id, { whatsapp: '+55 (83) 99999-0000' }));
     expect(res.statusCode).toBe(201);
-    expect(res.json().registration.whatsapp).toBe('5583999990000');
-    expect((await db.registration.findFirstOrThrow()).whatsapp).toBe('5583999990000');
+    expect((await db.user.findFirstOrThrow({ where: { role: 'PILOT' } })).whatsapp).toBe('5583999990000');
+
+    const second = await post(url, form(fem.id, { account: undefined, whatsapp: '83 98888-1111' }), cookieOf(res));
+    expect(second.statusCode).toBe(201);
+    expect((await db.user.findFirstOrThrow({ where: { role: 'PILOT' } })).whatsapp).toBe('5583988881111');
   });
 });
 

@@ -109,8 +109,8 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   há taxa. O piloto vê o total antes de se inscrever.
 - **Inscrição pelo celular com Pix:** link público do evento com o formulário do escopo (nome, nº de largada,
   categoria, moto, equipe, WhatsApp e aceite do termo); a primeira inscrição cria a conta do piloto. O WhatsApp é
-  para a organização avisar de diferença de valor: a lista de inscritos mostra o número e o "Enviar por WhatsApp" da
-  diferença abre a conversa com o piloto. Vaga e número ficam
+  do cadastro do piloto (ele muda em "Meu perfil") e serve para a organização avisar de diferença de valor: a lista
+  de inscritos mostra o número e o "Enviar por WhatsApp" da diferença abre a conversa com o piloto. Vaga e número ficam
   reservados por 30 minutos; a tela de pagamento mostra o QR Code e o "copia e cola" e muda sozinha para
   "Inscrição confirmada!". Textos do termo e da política de privacidade são **provisórios** até o contratante enviar
   os oficiais.
@@ -182,7 +182,8 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
 - **Área do piloto** (`/piloto`, com login): **Resumo** (etapas, vitórias e pódios de bateria, melhor dia, posição
   em cada campeonato e a próxima etapa com **Inscrever-se** ou "Inscrito"), **Campeonatos** (ranking completo da
   categoria, com a linha dele destacada), **Histórico** (cada prova oficial com a posição no dia, as baterias, os
-  pontos e o PDF oficial) e **Minhas inscrições**. O piloto só vê o ranking das categorias que disputa.
+  pontos e o PDF oficial), **Minhas inscrições** e **Meu perfil** (nome, WhatsApp e troca de senha com a senha
+  atual; ao trocar, os outros aparelhos saem da conta). O piloto só vê o ranking das categorias que disputa.
 
 - **Enduro com tempo digitado** ([ADR 0010](docs/decisions/0010-enduro-tempo-manual.md)):
   - para quem cronometra com equipamento próprio: o organizador configura especiais (ES1, ES2…), pontos e desempate
@@ -329,6 +330,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/piloto` | Área do piloto (casa do piloto depois do login): Resumo, com etapas, vitórias, pódios, posição nos campeonatos e a próxima etapa ("Inscrever-se" ou "Inscrito") | Piloto |
 | `/piloto/campeonatos` · `?campeonato=<id>&categoria=<id>` | Ranking completo da categoria que o piloto disputa, com a linha dele destacada | Piloto |
 | `/piloto/historico` · `/piloto/inscricoes` | Histórico das provas oficiais (posição no dia, baterias, pontos e PDF oficial) e as inscrições | Piloto |
+| `/piloto/perfil` | Meu perfil: nome, WhatsApp e troca de senha | Piloto |
 | `/minhas-inscricoes` · `/minhas-inscricoes/:id` | Inscrições do piloto e o pagamento: QR Code, "Copiar código Pix" e "Aguardando pagamento…" que muda sozinho para "Inscrição confirmada!" (os links de pagamento levam para cá) | Piloto |
 | `/cronometragem` | Baterias para cronometrar: baixa cada uma para uso offline ("Pronta para offline", "grid pendente"); offline, mostra só as já baixadas | Cronometrista / organizador |
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
@@ -379,6 +381,8 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `POST /api/public/events/:id/registrations` | Inscrição (sem login): na primeira vez cria a conta do piloto e já entra; reserva vaga e nº por 30 min e gera o Pix. Conta, inscrição e aceite do termo são gravados juntos (tudo ou nada); limite de tentativas por IP |
 | `GET /api/registrations/:id` · `POST …/pix` | Situação da inscrição para a tela "Aguardando pagamento" (consulta o Mercado Pago a cada ~10 s) e novo Pix depois de vencido — **o próprio piloto** (a equipe também consulta) |
 | `GET /api/me/registrations` | Inscrições do piloto logado |
+| `GET` · `PATCH /api/me/profile` | Perfil do piloto logado: nome, e-mail (só leitura) e WhatsApp; o PATCH muda nome e WhatsApp, com auditoria — **somente piloto** |
+| `POST /api/auth/password` | Troca a própria senha (pede a atual); encerra as outras sessões; mesmo limite de tentativas do login — qualquer usuário logado |
 | `GET /api/me/pilot/summary` | Resumo do piloto logado: etapas, vitórias e pódios de bateria, melhor posição num dia, campeonatos com posição e total, e a próxima etapa — **somente piloto** |
 | `GET /api/me/pilot/history` | Provas do piloto logado com oficial vigente: evento, categoria, dia, posição, pontos, baterias e o link do PDF oficial — **somente piloto** |
 | `GET /api/me/championships/:id/standings?categoryId=` | Ranking da categoria visto pelo piloto: nome público, sem o id dos outros, linha dele com `isMe`. `404 NOT_IN_CHAMPIONSHIP` se ele não disputa a categoria — **somente piloto** |

@@ -1,8 +1,8 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormField as SignalFormField, form, maxLength, required, submit, validate } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
-import { type PublicEventDto, RACE_NUMBER_PATTERN, WHATSAPP_MESSAGE, normalizeWhatsapp } from '@mxpro/shared';
+import { type PilotProfileDto, type PublicEventDto, RACE_NUMBER_PATTERN, WHATSAPP_MESSAGE, formatWhatsapp, normalizeWhatsapp } from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { toApiProblem } from '../../../core/http/api-problem';
 import { formatDateRange, formatEventDay, formatEventTime } from '../../../shared/format/date-time';
@@ -10,6 +10,7 @@ import { formatBrl } from '../../../shared/format/money';
 import { Button } from '../../../shared/ui/button/button';
 import { Control, FormField } from '../../../shared/ui/form-field/form-field';
 import { LEGAL_PROVISIONAL, LIABILITY_WAIVER, PRIVACY_POLICY } from '../legal-texts';
+import { PROFILE_URL } from '../../pilot/pilot-api';
 import { PilotFrame } from '../pilot-frame/pilot-frame';
 import { RegistrationsApi, publicEventLogoSrc, publicEventUrl } from '../registration-api';
 
@@ -125,6 +126,9 @@ export class RegistrationPage {
   }
 
   protected readonly model = signal<RegistrationFormModel>({ ...EMPTY });
+
+  /** Piloto logado: o WhatsApp do cadastro já vem no formulário (pode trocar; o novo vira o do cadastro). */
+  private readonly profile = httpResource<PilotProfileDto>(() => (this.isPilot() ? PROFILE_URL : undefined));
   protected readonly selected = computed(() => this.categories().find((c) => c.id === this.model().eventCategoryId) ?? null);
 
   protected readonly registrationForm = form(this.model, (p) => {
@@ -148,6 +152,17 @@ export class RegistrationPage {
       this.needsAccount() && !value() ? fail('Aceite a política de privacidade para criar a conta.') : undefined,
     );
   });
+
+  constructor() {
+    // Só preenche se o campo ainda está vazio: não apaga o que o piloto já digitou.
+    effect(() => {
+      const saved = this.profile.hasValue() ? this.profile.value().whatsapp : null;
+      if (!saved) return;
+      untracked(() => {
+        if (!this.model().whatsapp) this.model.update((m) => ({ ...m, whatsapp: formatWhatsapp(saved) }));
+      });
+    });
+  }
 
   protected readonly legal = { waiver: LIABILITY_WAIVER, privacy: PRIVACY_POLICY, provisional: LEGAL_PROVISIONAL };
 

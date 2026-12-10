@@ -39,14 +39,15 @@ async function setup() {
   const mx2 = (await org('POST', `/api/events/${event.id}/categories`, { categoryId: mx2Cat.id, modality: 'MOTOCROSS', entryFeeCents: 15000 })).json();
   await org('POST', `/api/events/${event.id}/heats`, { name: 'Bateria 1', eventCategoryIds: [mx2.id] });
 
-  const reg = async (ecId: string, raceNumber: string, name: string, data: Record<string, unknown>) => {
+  const reg = async (ecId: string, raceNumber: string, name: string, data: Record<string, unknown>, whatsapp: string | null = null) => {
     const pilot = await createUser(db, { email: `piloto${++pilots}@mxpro.test`, role: 'PILOT', name });
+    if (whatsapp) await db.user.update({ where: { id: pilot.id }, data: { whatsapp } });
     return db.registration.create({
       data: { eventId: event.id, eventCategoryId: ecId, pilotId: pilot.id, raceNumber, bike: 'Honda CRF 250F', entryFeeCents: 15000, ...data },
     });
   };
   const confirmed = { status: 'CONFIRMED', confirmedAt: now };
-  const r27 = await reg(mx2.id, '27', 'Rafael Menezes', { ...confirmed, whatsapp: '5583999990000' });
+  const r27 = await reg(mx2.id, '27', 'Rafael Menezes', confirmed, '5583999990000');
   const r5 = await reg(mx2.id, '5', 'Gabriela Nunes', confirmed);
   const r88 = await reg(mx2.id, '88', 'Lucas Andrade', { holdExpiresAt: minutes(20) }); // aguardando Pix
   await reg(mx1.id, '14', 'Bruno Tavares', { holdExpiresAt: minutes(-5) }); // reserva vencida, não pagou
@@ -70,7 +71,7 @@ describe('lista de inscritos', () => {
       ['88', 'Lucas Andrade', 'MX2', 'PENDING_PAYMENT', false],
     ]);
     expect(rows[0]!.pilot.email).toMatch(/@mxpro\.test$/); // a equipe vê o contato
-    // WhatsApp da inscrição, para avisar de diferença de valor; nulo quando não informado.
+    // WhatsApp do cadastro do piloto, para avisar de diferença de valor; nulo quando não informado.
     expect(res.json().registrations.map((r: { whatsapp: string | null }) => r.whatsapp)).toEqual([null, '5583999990000', null, null]);
     // A reserva vencida foi marcada como vencida ao listar.
     expect(await db.registration.count({ where: { raceNumber: '14', status: 'EXPIRED' } })).toBe(1);

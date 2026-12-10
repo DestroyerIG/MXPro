@@ -49,9 +49,11 @@ export async function createManualRegistration(
           where: { eventCategoryId: ec.id, pilotId, OR: [{ status: 'CONFIRMED' }, { status: 'PENDING_PAYMENT', holdExpiresAt: { gt: now } }] },
         });
         if (dup > 0) throw new AppError(409, 'ALREADY_REGISTERED', 'Este piloto já tem inscrição nesta categoria.');
+        // WhatsApp informado no balcão atualiza o cadastro; em branco, fica o que o piloto já tinha.
+        if (input.whatsapp) await tx.user.update({ where: { id: pilotId }, data: { whatsapp: input.whatsapp } });
       } else {
         const user = await tx.user.create({
-          data: { name: pilot.name, email: pilot.email ?? null, passwordHash: null, role: 'PILOT' },
+          data: { name: pilot.name, email: pilot.email ?? null, passwordHash: null, role: 'PILOT', whatsapp: input.whatsapp },
           select: { id: true },
         });
         pilotId = user.id;
@@ -68,7 +70,6 @@ export async function createManualRegistration(
           raceNumber: input.raceNumber,
           bike: input.bike,
           team: input.team,
-          whatsapp: input.whatsapp,
           // Sem cobrança online: não entra como receita do Pix (não há Payment).
           entryFeeCents: 0,
           status: 'CONFIRMED',

@@ -34,6 +34,10 @@ model User {
   /// Nulo para piloto cadastrado pela secretaria sem e-mail.
   email                String?              @unique
   name                 String
+  /// WhatsApp do piloto, só dígitos com DDI (ex.: 5583999990000): a organização avisa por ele de diferença
+  /// de valor. Pedido na inscrição pública e editável em "Meu perfil"; nulo em quem ainda não informou.
+  /// Dado pessoal: só a equipe e o próprio piloto veem.
+  whatsapp             String?              @db.VarChar(13)
   /// Hash argon2id. A senha em texto nunca é armazenada.
   /// Nulo = conta sem acesso (piloto cadastrado pela secretaria); nunca loga.
   passwordHash         String?              @map("password_hash")
@@ -466,10 +470,6 @@ model Registration {
   /// Moto (ex.: "Honda CRF 250F").
   bike                 String
   team                 String?
-  /// WhatsApp do piloto, só dígitos com DDI (ex.: 5583999990000): a organização avisa por ele de
-  /// diferença de valor. Obrigatório na inscrição pública; nulo nas antigas e nas manuais sem número.
-  /// Dado pessoal: só a equipe e o próprio piloto veem.
-  whatsapp             String?               @db.VarChar(13)
   status               RegistrationStatus    @default(PENDING_PAYMENT)
   /// Origem: formulário público ou cadastro manual pela secretaria.
   source               RegistrationSource    @default(PUBLIC)

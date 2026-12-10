@@ -51,10 +51,12 @@ export async function seedRegistrations(prisma: PrismaClient, passwordHash: stri
   const holdUntil = new Date(now.getTime() + HOLD_MS);
 
   for (const p of PILOTS) {
+    // Fictício: DDD 83 e prefixo 90000 + nº do piloto.
+    const whatsapp = `558390000${String(p.n).padStart(4, '0')}`;
     const user = await prisma.user.upsert({
       where: { email: p.email },
-      create: { email: p.email, name: p.name, role: 'PILOT', passwordHash },
-      update: { name: p.name, role: 'PILOT', active: true },
+      create: { email: p.email, name: p.name, role: 'PILOT', passwordHash, whatsapp },
+      update: { name: p.name, role: 'PILOT', active: true, whatsapp },
       select: { id: true },
     });
 
@@ -66,8 +68,6 @@ export async function seedRegistrations(prisma: PrismaClient, passwordHash: stri
       raceNumber: p.raceNumber,
       bike: p.bike,
       team: p.team ?? null,
-      // Fictício: DDD 83 e prefixo 90000 + nº do piloto.
-      whatsapp: `558390000${String(p.n).padStart(4, '0')}`,
       entryFeeCents: FEES[p.category],
       status: p.paid ? ('CONFIRMED' as const) : ('PENDING_PAYMENT' as const),
       holdExpiresAt: p.paid ? null : holdUntil,

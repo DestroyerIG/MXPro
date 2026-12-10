@@ -18,7 +18,6 @@ function registration(patch: Partial<RegistrationDto> = {}): RegistrationDto {
     raceNumber: '27',
     bike: 'Honda CRF 250F',
     team: 'Equipe Exemplo',
-    whatsapp: null,
     status: 'PENDING_PAYMENT',
     entryFeeCents: 15000,
     holdExpiresAt: inMinutes(28),

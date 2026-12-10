@@ -11,7 +11,7 @@ export * from './registrations-defaults.js';
  */
 
 /** WhatsApp como o piloto digitou; sai normalizado (`5583999990000`). */
-const whatsappSchema = z
+export const whatsappSchema = z
   .string(WHATSAPP_MESSAGE)
   .transform((v, ctx) => {
     const digits = normalizeWhatsapp(v);

@@ -7,6 +7,7 @@ const TABS = [
   { path: '/piloto/campeonatos', label: 'Campeonatos', exact: false },
   { path: '/piloto/historico', label: 'Histórico', exact: false },
   { path: '/piloto/inscricoes', label: 'Minhas inscrições', exact: false },
+  { path: '/piloto/perfil', label: 'Meu perfil', exact: false },
 ];
 
 /**

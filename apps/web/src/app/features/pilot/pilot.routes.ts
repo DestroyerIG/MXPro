@@ -30,6 +30,11 @@ export default [
         loadComponent: () => import('../registration/my-registrations/my-registrations').then((m) => m.MyRegistrationsList),
         title: 'Minhas inscrições | MXPro',
       },
+      {
+        path: 'perfil',
+        loadComponent: () => import('./pilot-profile/pilot-profile').then((m) => m.PilotProfile),
+        title: 'Meu perfil | MXPro',
+      },
     ],
   },
 ] satisfies Routes;
