@@ -120,7 +120,6 @@ function toDto(r: RegistrationRow, now: Date, whatsapp: string | null): Registra
     raceNumber: r.raceNumber,
     bike: r.bike,
     team: r.team,
-    whatsapp: r.whatsapp,
     status: r.status,
     entryFeeCents: r.entryFeeCents,
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,
@@ -257,7 +256,7 @@ export async function createRegistration(
       let newUser: { id: string; name: string; email: string; role: 'PILOT' } | null = null;
       if (account && passwordHash) {
         const user = await tx.user.create({
-          data: { name: account.name, email: account.email, passwordHash, role: 'PILOT' },
+          data: { name: account.name, email: account.email, passwordHash, role: 'PILOT', whatsapp: input.whatsapp },
           select: { id: true, name: true, email: true },
         });
         newUser = { id: user.id, name: user.name, email: account.email, role: 'PILOT' };
@@ -266,6 +265,9 @@ export async function createRegistration(
           data: { userId: pilotId, kind: 'PRIVACY_POLICY', documentVersion: CONSENT_DOCUMENT_VERSION, ip: ctx.meta.ip ?? null, userAgent: ctx.meta.userAgent?.slice(0, 300) ?? null },
         });
       }
+
+      // Piloto que já tinha conta: o WhatsApp do formulário vira o do cadastro (o mais recente vale).
+      if (!newUser) await tx.user.update({ where: { id: pilotId! }, data: { whatsapp: input.whatsapp } });
 
       const free = ec.entryFeeCents === 0;
       const registration = await tx.registration.create({
@@ -276,7 +278,6 @@ export async function createRegistration(
           raceNumber: input.raceNumber,
           bike: input.bike,
           team: input.team,
-          whatsapp: input.whatsapp,
           entryFeeCents: ec.entryFeeCents,
           status: free ? 'CONFIRMED' : 'PENDING_PAYMENT',
           confirmedAt: free ? now : null,

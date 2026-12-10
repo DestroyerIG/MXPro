@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { getPilotProfile, updatePilotProfile } from '../auth/profile.service.ts';
 import { notInChampionship, pilotChampionshipStandings, pilotHistory, pilotSummary } from '../championship/pilot.service.ts';
 
 const standingsQuery = z.object({ categoryId: z.uuid('Informe uma categoria válida.') });
@@ -10,6 +11,10 @@ const standingsQuery = z.object({ categoryId: z.uuid('Informe uma categoria vál
  */
 export async function pilotRoutes(app: FastifyInstance): Promise<void> {
   const pilot = app.requireRole('PILOT');
+
+  // "Meu perfil": nome e WhatsApp do próprio piloto (o e-mail é o login e não muda por aqui).
+  app.get('/me/profile', { preHandler: pilot }, async (request) => getPilotProfile(app.db, request.user!.id));
+  app.patch('/me/profile', { preHandler: pilot }, async (request) => updatePilotProfile(app.db, request.user!.id, request.body));
 
   app.get('/me/pilot/summary', { preHandler: pilot }, async (request) => pilotSummary(app.db, request.user!.id, app.now()));
 

@@ -85,6 +85,19 @@ describe('inscrição manual: piloto novo', () => {
     expect(bad.json().details).toEqual([{ field: 'whatsapp', message: 'Informe o WhatsApp com DDD, ex.: (83) 99999-0000.' }]);
   });
 
+  it('piloto existente: WhatsApp informado atualiza o cadastro; em branco mantém o que ele tinha', async () => {
+    const { ec, url } = await setup();
+    const pilot = await createUser(db, { email: 'rafael@mxpro.test', role: 'PILOT', name: 'Rafael Menezes' });
+    await db.user.update({ where: { id: pilot.id }, data: { whatsapp: '5583999990000' } });
+    const blank = await sec('POST', url, body(ec.id, { existingPilotId: pilot.id }, { whatsapp: '' }));
+    expect(blank.json().whatsapp).toBe('5583999990000');
+
+    const ec2 = (await org('POST', `/api/events/${ec.eventId}/categories`, { categoryId: (await org('POST', '/api/categories', { name: 'MX2' })).json().id, modality: 'MOTOCROSS', entryFeeCents: 0 })).json();
+    const changed = await sec('POST', url, body(ec2.id, { existingPilotId: pilot.id }, { whatsapp: '(83) 98888-1111' }));
+    expect(changed.statusCode).toBe(201);
+    expect(changed.json().whatsapp).toBe('5583988881111');
+  });
+
   it('e-mail vazio vale como ausente (cria sem e-mail)', async () => {
     const { ec, url } = await setup();
     const res = await sec('POST', url, body(ec.id, { name: 'Rafael Menezes', email: '' }));

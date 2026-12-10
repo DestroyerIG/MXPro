@@ -720,6 +720,11 @@ describe('TimingBoard (tela de pista)', () => {
 
   describe('duplicata provável entre aparelhos', () => {
     it('marca REPETIDO? no cartão e oferece Desfazer na passagem mais nova', async () => {
+      // Relógio parado: "acabou de aparecer" não pode depender da velocidade da máquina (no CI, mais de 500 ms
+      // passavam entre a faixa aparecer e o clique, e a trava já tinha liberado o toque).
+      const frozenAt = Date.now();
+      const freeze = vi.spyOn(Date, 'now').mockReturnValue(frozenAt);
+      onTestFinished(() => freeze.mockRestore());
       const { el, card, until, stable } = await setup({
         // 27 já tem passagem ~62 s atrás deste aparelho; outro aparelho lançou 1 s depois.
         extra: (now) => [localEvent({ registrationId: regId('27'), deviceId: 'tablet-2', deviceTimestamp: now - 61_000, syncState: 'SYNCED', origin: 'REMOTE' })],
@@ -731,13 +736,9 @@ describe('TimingBoard (tela de pista)', () => {
       undo.click(); // acabou de aparecer na faixa: a trava ignora o toque
       await stable();
       expect(card('27').getAttribute('aria-label')).toContain('8 voltas');
-      const restore = clockAhead(600);
-      try {
-        undo.click();
-        await until(() => expect(card('27').getAttribute('aria-label')).toContain('7 voltas'));
-      } finally {
-        restore();
-      }
+      freeze.mockReturnValue(frozenAt + 600); // passada a trava
+      undo.click();
+      await until(() => expect(card('27').getAttribute('aria-label')).toContain('7 voltas'));
       expect(card('27').textContent).not.toContain('REPETIDO?');
     });
   });

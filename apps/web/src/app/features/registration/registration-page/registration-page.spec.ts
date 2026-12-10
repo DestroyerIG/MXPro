@@ -6,6 +6,7 @@ import type { PublicEventDto, RegistrationDto, Role } from '@mxpro/shared';
 import { ME_URL } from '../../../core/auth/session.service';
 import { TEST_USERS, provideTestHttp, sessionResponse, signInAs } from '../../../core/auth/session.testing';
 import { settle } from '../../organizer/events/events.testing';
+import { PROFILE_URL } from '../../pilot/pilot-api';
 import { publicEventUrl } from '../registration-api';
 import { RegistrationPage } from './registration-page';
 
@@ -40,7 +41,7 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
   let el: HTMLElement;
   let navigate: ReturnType<typeof vi.spyOn>;
 
-  async function setup({ role = null as Role | null, event = EVENT as PublicEventDto | null } = {}) {
+  async function setup({ role = null as Role | null, event = EVENT as PublicEventDto | null, whatsapp = null as string | null } = {}) {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: [provideRouter([{ path: '**', component: Blank }]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
@@ -53,6 +54,8 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     const req = http.expectOne(publicEventUrl(EVENT_ID));
     if (event) req.flush(event);
     else req.flush({ code: 'EVENT_NOT_FOUND', message: 'x' }, { status: 404, statusText: 'Not Found' });
+    // Piloto logado: o formulário busca o perfil para trazer o WhatsApp do cadastro.
+    if (role === 'PILOT') http.expectOne(PROFILE_URL).flush({ name: TEST_USERS.PILOT.name, email: TEST_USERS.PILOT.email, whatsapp });
     await settle();
     await fixture.whenStable();
     el = fixture.nativeElement as HTMLElement;
@@ -195,6 +198,11 @@ describe('RegistrationPage (/inscricao/:eventId)', () => {
     await settle();
     http.expectNone(ME_URL); // sessão já conhecida
     expect(navigate).toHaveBeenCalledWith(['/minhas-inscricoes', 'reg-1']);
+  });
+
+  it('piloto logado: o WhatsApp do cadastro já vem preenchido', async () => {
+    await setup({ role: 'PILOT', whatsapp: '5583999990000' });
+    expect(field('WhatsApp').value).toBe('(83) 99999-0000');
   });
 
   it('vaga esgotada na hora de enviar: mensagem junto do botão e as vagas são recarregadas', async () => {

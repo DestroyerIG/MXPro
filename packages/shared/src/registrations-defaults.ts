@@ -112,8 +112,6 @@ export interface RegistrationDto {
   raceNumber: string;
   bike: string;
   team: string | null;
-  /** WhatsApp informado na inscrição (dígitos com DDI); nulo nas inscrições antigas ou manuais sem número. */
-  whatsapp: string | null;
   status: RegistrationStatus;
   entryFeeCents: number;
   /** Até quando a vaga fica reservada aguardando o Pix. */
@@ -154,7 +152,7 @@ export interface StaffRegistrationDto {
   category: { id: string; name: string };
   bike: string;
   team: string | null;
-  /** WhatsApp do piloto (dígitos com DDI): para a equipe avisar de diferença de valor. Nulo se não informado. */
+  /** WhatsApp do cadastro do piloto (dígitos com DDI): para a equipe avisar de diferença de valor. Nulo se não informado. */
   whatsapp: string | null;
   status: RegistrationStatus;
   /** Algum Pix foi pago. Com status EXPIRED = "pago sem vaga" (a organização resolve). */

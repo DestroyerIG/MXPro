@@ -1,5 +1,6 @@
 import { loginRequestSchema, type SessionResponse } from '@mxpro/shared';
 import type { FastifyInstance } from 'fastify';
+import { changePassword } from '../auth/profile.service.ts';
 
 /** Login, logout e "quem sou eu". Rotas finas: validam e delegam ao AuthService. */
 export async function authRoutes(app: FastifyInstance): Promise<void> {
@@ -24,6 +25,16 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     app.clearSessionCookie(reply);
     return reply.status(204).send();
   });
+
+  // Troca de senha pela própria pessoa (pede a atual). Mesmo limite do login: a senha atual não pode ser adivinhada.
+  app.post(
+    '/auth/password',
+    { preHandler: app.authenticate, config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } },
+    async (request, reply) => {
+      await changePassword(app.db, request.user!.id, request.cookies[app.sessionCookie]!, request.body);
+      return reply.status(204).send();
+    },
+  );
 
   app.get('/auth/me', { preHandler: app.authenticate }, async (request) => {
     // `user` e `sessionExpiresAt` foram preenchidos pelo authenticate (uma consulta só ao banco).
