@@ -17,7 +17,7 @@ export async function resetDb(db: PrismaClient): Promise<void> {
   await db.$executeRawUnsafe(
     'TRUNCATE TABLE "enduro_stage_times", "timing_events", "grid_positions", "audit_logs", "oauth_states", "user_access_tokens", "mercado_pago_accounts", "consents", "payment_webhook_events", "payments", "registrations", "race_config_versions", ' +
       '"heat_categories", "heats", "event_categories", "events", "categories", "championships", ' +
-      '"sessions", "users", "settings" RESTART IDENTITY CASCADE',
+      '"screens", "sessions", "users", "settings" RESTART IDENTITY CASCADE',
   );
 }
 

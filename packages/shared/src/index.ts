@@ -22,3 +22,4 @@ export * from './pix-brcode.js';
 export * from './payment-settings.js';
 export * from './service-fee.js';
 export * from './staff-users.js';
+export * from './screens.js';

@@ -154,6 +154,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
     categorias de baterias mistas e pagina baterias grandes; `?bateria=<id>` fixa uma bateria;
     `?categoria=<id>` fixa uma categoria (sem rodízio; entre baterias, o último resultado dela; o link sai
     pronto em Resultados, "Telão mostra");
+  - **telões por código** (`/telao`): a TV mostra um código de 4 números; em **Telões** (`/painel/teloes`) a equipe
+    digita o código, dá um nome à TV e escolhe o evento e a categoria. A TV lembra a escolha, e o painel troca à
+    distância o que cada TV mostra e indica se ela está conectada (ADR 0013);
   - **patrocinadores** do evento (nome e URL do logo) em rodízio no rodapé do telão, cadastrados pelo organizador;
   - sem conexão, aparece "Sem conexão. Classificação atualizada às HH:MM"; ao voltar, retoma sozinho;
   - só nº, nome (completo ou iniciais, conforme a configuração) e equipe: nenhum dado pessoal nas rotas públicas.
@@ -320,6 +323,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/inscricoes` | Inscritos - **Nova inscrição** (manual, já confirmada, sem Pix) - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
+| `/painel/teloes` | Telões: conectar TV pelo código, trocar evento/categoria de cada uma à distância, ver se está conectada e desconectar | Organizador / secretaria |
 | `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir (a secretaria também abre a lista; só os itens de Enduro têm link, para a grade) | Organizador / secretaria |
 | `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
 | `/painel/resultados/:eventId/enduro/:eventCategoryId/:day` | Grade de tempos do enduro (piloto × especial): digitar, corrigir com motivo e ver o resultado calculado; só leitura com o dia oficializado | Organizador / secretaria |
@@ -336,7 +340,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
 | `/ao-vivo/:eventId` | Página pública do evento para celular: abas por categoria e dia, bateria em andamento, encerradas e geral do dia | Público (sem login) |
-| `/telao` · `/telao/<categoria>` | Endereço curto para digitar na TV (ex.: `/telao/mx2`): leva a `/ao-vivo/telao`, com a categoria pelo nome curto | Público (sem login) |
+| `/telao` | Tela da TV: mostra um código de 4 números até ser conectada em Telões; depois, o telão do evento e da categoria escolhidos no painel (ADR 0013) | Público (sem login) |
 | `/ao-vivo/:eventId/telao` · `?bateria=<id>` · `?categoria=<id ou nome curto>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
@@ -408,6 +412,11 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `PUT`/`DELETE /api/events/:id/logo` | Logo do evento enviada como arquivo (`{ contentType, dataBase64 }`; PNG, JPEG ou WebP, até 1 MB; SVG recusado; bytes conferidos no servidor, `400 INVALID_LOGO`). Guardada no Postgres; o `DELETE` responde 204 mesmo sem logo e ambos vão para a auditoria — **somente organizador** |
 | `GET /api/events/:id/logo` | Bytes da logo para a prévia no painel, em qualquer status (`404 LOGO_NOT_FOUND` sem logo) — organizador e secretaria |
 | `GET /api/public/events/:id/logo` | Logo do evento **publicado** (cache longo; a URL leva `?v=<logoVersion>`); rascunho, encerrado, cancelado ou sem logo: `404` — público |
+| `POST /api/public/screens` | A TV pede um código: `{ token, code, expiresAt }` (4 números, 10 min; o token só aparece aqui e só o hash vai para o banco). 20/min por IP — público |
+| `GET /api/public/screens/me` | O que a TV mostra, com o token no cabeçalho `x-screen-token`: `PENDING` (código) ou `PAIRED` (`name, eventId, categoryId`). Código vencido, token desconhecido ou TV desconectada: `404 SCREEN_NOT_FOUND` — público |
+| `GET /api/screens` | TVs conectadas: nome, evento, categoria e `online` (perguntou nos últimos 45 s) — organizador e secretaria |
+| `POST /api/screens/pair` | Conecta a TV `{ code, name, eventId, categoryId\|null }`. Código errado/vencido, evento não publicado ou categoria fora do evento: `400` no campo. 10/min. Auditado — organizador e secretaria |
+| `PATCH`/`DELETE /api/screens/:id` | Troca `{ name, eventId, categoryId }` (a TV vê em até 10 s) ou desconecta (a TV volta a mostrar um código). Auditados — organizador e secretaria |
 | `GET /api/public/live/current` | Evento publicado mais próximo de hoje (`{ eventId }`), para `/ao-vivo` sem evento — público |
 | `GET /api/public/live/events/:eventId` | Evento ao vivo: datas, local, fuso, categorias, dias, baterias com status e horário, patrocinadores e a bateria no ar. Só `PUBLISHED`/`FINISHED`; senão `404` — público |
 | `GET /api/public/live/heats/:heatId` | Classificação da bateria calculada pelo motor (também é o polling de reserva). Só nº, nome de exibição e equipe — público |

@@ -18,6 +18,7 @@ export const ORGANIZER_NAV: readonly NavItem[] = [
   { path: 'inscricoes', label: 'Inscrições', description: 'Lista de inscritos com filtros, pagamento, vistoria, número de largada e grid.' },
   { path: 'cronometragem', label: 'Cronometragem', description: 'Baterias e especiais para cronometrar, e acesso à tela de pista.' },
   { path: 'resultados', label: 'Resultados', description: 'Resultados por bateria, fechamento e resultado oficial em PDF e planilha.' },
+  { path: 'teloes', label: 'Telões', description: 'TVs que mostram a classificação ao vivo, conectadas por código.' },
   { path: 'campeonato', label: 'Campeonato', description: 'Pontuação etapa a etapa, descarte e desempate.' },
   { path: 'financeiro', label: 'Financeiro', description: 'Pagamentos Pix, conciliação, estornos e baixas manuais.' },
   { path: 'equipe', label: 'Equipe', description: 'Usuários da organização e seus perfis (secretaria, cronometristas).', roles: ['ORGANIZER'] },

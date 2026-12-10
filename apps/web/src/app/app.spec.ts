@@ -78,18 +78,16 @@ describe('Rotas do app', () => {
     http.expectNone(ME_URL);
   });
 
-  it('link curto /telao abre o telão do evento atual', async () => {
-    const navigation = open('/telao');
+  it('/telao abre a tela da TV (código de pareamento) sob demanda, sem consultar a sessão', async () => {
+    const { harness, root } = await open('/telao');
     const http = TestBed.inject(HttpTestingController);
-    (await vi.waitFor(() => http.expectOne('/api/public/live/current'))).flush({ eventId: null });
-    expect((await navigation).url).toBe('/ao-vivo/telao');
-  });
-
-  it('link curto /telao/<categoria> leva a categoria junto até o telão do evento', async () => {
-    const navigation = open('/telao/mx2');
-    const http = TestBed.inject(HttpTestingController);
-    (await vi.waitFor(() => http.expectOne('/api/public/live/current'))).flush({ eventId: 'ev-1' });
-    expect((await navigation).url).toBe('/ao-vivo/ev-1/telao?categoria=mx2');
+    (await vi.waitFor(() => http.expectOne('/api/public/screens'))).flush({ token: 'a'.repeat(43), code: '4827', expiresAt: '2099-03-13T12:10:00.000Z' });
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(root.textContent).toContain('4827');
+    });
+    http.expectNone(ME_URL);
+    harness.fixture.destroy(); // para o ciclo de perguntas da TV
   });
 
   it('mostra a página 404 em endereço desconhecido', async () => {

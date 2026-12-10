@@ -1,0 +1,76 @@
+<header class="flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold">Telões</h1>
+    <p class="mt-1 text-sm text-ink-2">
+      TVs que mostram a classificação ao vivo. Você escolhe daqui o evento e a categoria de cada uma, sem ir até a TV.
+    </p>
+  </div>
+  <button uiButton type="button" (click)="openPair()">Conectar TV</button>
+</header>
+
+<section aria-label="Como conectar uma TV" class="mt-4 rounded-md border border-line bg-surface px-4 py-3 text-sm">
+  <p class="font-bold">Como conectar uma TV</p>
+  <ol class="mt-1 list-decimal pl-5 text-ink-2">
+    <li>No navegador da TV, abra <strong class="font-mono text-ink" data-testid="tv-address">{{ tvAddress }}</strong>.</li>
+    <li>Aparece um código de 4 números. Clique em <strong class="text-ink">Conectar TV</strong> e digite o código.</li>
+    <li>Escolha o evento e o que mostrar. A TV muda sozinha para o telão e lembra a escolha nas próximas vezes.</li>
+  </ol>
+</section>
+
+@if (list.error()) {
+  <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">
+    Não foi possível carregar os telões agora.
+    <button uiButton type="button" size="sm" variant="secondary" class="ml-2" (click)="list.reload()">Tentar de novo</button>
+  </p>
+} @else if (list.isLoading() && !list.hasValue()) {
+  <p class="mt-4 text-sm text-ink-2" role="status">Carregando os telões…</p>
+} @else if (!screens().length) {
+  <p class="mt-4 text-sm text-ink-2">Nenhuma TV conectada ainda.</p>
+}
+
+@if (screens().length) {
+  <div class="mt-4 overflow-x-auto rounded-md">
+    <table uiTable>
+      <thead>
+        <tr>
+          <th scope="col">TV</th>
+          <th scope="col">Mostrando</th>
+          <th scope="col">Situação</th>
+          <th scope="col"><span class="sr-only">Ações</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (s of screens(); track s.id) {
+          <tr>
+            <td class="font-bold">{{ s.name }}</td>
+            <td>{{ showing(s) }}</td>
+            <td>
+              <ui-status-badge [tone]="s.online ? 'ok' : 'idle'">{{ s.online ? 'Conectada' : 'Sem sinal' }}</ui-status-badge>
+            </td>
+            <td>
+              <span class="flex justify-end gap-2">
+                <button uiButton type="button" size="sm" variant="secondary" [disabled]="busyIds().has(s.id)" [attr.aria-label]="'Alterar ' + s.name" (click)="openEdit(s)">
+                  Alterar
+                </button>
+                <button uiButton type="button" size="sm" variant="danger" [disabled]="busyIds().has(s.id)" [attr.aria-label]="'Desconectar ' + s.name" (click)="askRemove(s)">
+                  Desconectar
+                </button>
+              </span>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-2 text-xs text-ink-2">"Sem sinal": a TV está desligada, sem internet ou com outra página aberta.</p>
+}
+
+<app-screen-dialog (saved)="onSaved($event)" />
+<ui-confirm-dialog
+  [heading]="'Desconectar ' + (pendingRemove()?.name ?? '') + '?'"
+  confirmLabel="Desconectar"
+  tone="danger"
+  (confirmed)="confirmRemove()"
+>
+  A TV para de mostrar o telão e volta a exibir um código. Para usar de novo, conecte com o código novo.
+</ui-confirm-dialog>

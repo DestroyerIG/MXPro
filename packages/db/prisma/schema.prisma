@@ -229,6 +229,7 @@ model Event {
   registrations           Registration[]
   sponsors                EventSponsor[]
   sponsorImages           EventSponsorImage[]
+  screens                 Screen[]
   officialResults         OfficialResult[]
   /// Logo enviada como arquivo (tabela separada: listas de eventos não carregam os bytes).
   logo                    EventLogo?
@@ -310,6 +311,7 @@ model Category {
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   events      EventCategory[]
+  screens     Screen[]
 
   @@map("categories")
 }
@@ -796,4 +798,35 @@ model EnduroStartPosition {
   @@id([listId, position])
   @@unique([listId, registrationId])
   @@map("enduro_start_positions")
+}
+
+// ─── Telões ────────────────────────────────────────────────────────────────────────────────
+
+/// TV (telão) conectada por código de pareamento. A TV abre /telao, ganha um token secreto (guardado nela) e
+/// mostra um código de 4 números; alguém da equipe digita o código no painel e escolhe o evento e a categoria.
+/// Depois a TV pergunta de tempos em tempos o que mostrar, e o painel troca à distância.
+/// Sem `pairedAt` = ainda aguardando o código (some quando o código vence).
+model Screen {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  /// SHA-256 (hex) do token guardado na TV (como a sessão: quem ler o banco não se passa pela TV).
+  tokenHash        String    @unique @map("token_hash")
+  /// Código mostrado na TV enquanto aguarda (4 números). Nulo depois de conectada.
+  pairingCode      String?   @unique @map("pairing_code") @db.Char(4)
+  pairingExpiresAt DateTime? @map("pairing_expires_at") @db.Timestamptz(3)
+  /// Nome dado no painel (ex.: "TV da largada"). Nulo enquanto aguarda.
+  name             String?   @db.VarChar(40)
+  /// Evento mostrado. Nulo = conectada sem evento (ex.: o evento foi apagado).
+  eventId          String?   @map("event_id") @db.Uuid
+  event            Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  /// Categoria fixada (do catálogo). Nulo = todas, em rodízio.
+  categoryId       String?   @map("category_id") @db.Uuid
+  category         Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  pairedAt         DateTime? @map("paired_at") @db.Timestamptz(3)
+  /// Última vez que a TV perguntou o que mostrar ("conectada" no painel).
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([eventId])
+  @@map("screens")
 }

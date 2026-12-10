@@ -2,7 +2,6 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { CategoryDaySummaryDto, EventDto } from '@mxpro/shared';
-import { slugify } from '@mxpro/shared/slug';
 import { SessionService } from '../../../../core/auth/session.service';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { formatCalendarDay, formatDateRange } from '../../../../shared/format/date-time';
@@ -13,7 +12,6 @@ import { type TabItem, Tabs } from '../../../../shared/ui/tabs/tabs';
 import { pickDefaultEvent, todayInDefaultZone } from '../../event-dashboard/event-dashboard.service';
 import { EVENT_STATUS } from '../../events/event-status';
 import { EVENTS_URL } from '../../events/events-api';
-import { LIVE_API_URL } from '../../../live/live-api';
 import { stateBadge } from '../category-day-state';
 import { ReopenDialog } from '../reopen-dialog/reopen-dialog';
 import { type OfficialFormat, ResultsApi, resultsUrl } from '../results-api';
@@ -95,29 +93,8 @@ export class ResultsList {
     const page = new URL(`ao-vivo/${e.id}`, this.document.baseURI).href;
     const category = this.boardCategories().some((c) => c.id === this.boardCategory()) ? this.boardCategory() : '';
     const board = `${page}/telao${category ? `?categoria=${encodeURIComponent(category)}` : ''}`;
-    return { page, board, short: this.shortBoard(e.id, category), published: e.status === 'PUBLISHED' || e.status === 'FINISHED' };
+    return { page, board, published: e.status === 'PUBLISHED' || e.status === 'FINISHED' };
   });
-
-  /**
-   * Evento que o link curto `/telao` abre (o publicado mais próximo de hoje). O link curto só aparece
-   * para esse evento: em outro, a TV abriria a prova errada.
-   */
-  private readonly liveCurrent = httpResource<{ eventId: string | null }>(() => `${LIVE_API_URL}/current`);
-
-  /**
-   * Endereço curto, sem `https://`, para digitar no navegador da TV: `site/telao` ou `site/telao/mx2`.
-   * Com a categoria fixada, usa o nome curto dela; se outro nome der o mesmo nome curto, não oferece.
-   */
-  private shortBoard(eventId: string, categoryId: string): string | null {
-    if (!this.liveCurrent.hasValue() || this.liveCurrent.value().eventId !== eventId) return null;
-    const url = new URL('telao', this.document.baseURI);
-    const base = `${url.host}${url.pathname}`;
-    if (!categoryId) return base;
-    const name = this.boardCategories().find((c) => c.id === categoryId)?.name ?? '';
-    const slug = slugify(name);
-    const clash = this.boardCategories().filter((c) => slugify(c.name) === slug).length > 1;
-    return slug && !clash ? `${base}/${slug}` : null;
-  }
   /** "Link copiado!" por 2 s depois de copiar. */
   protected readonly copied = signal(false);
   private copiedTimer?: ReturnType<typeof setTimeout>;

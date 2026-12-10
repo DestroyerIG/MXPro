@@ -86,6 +86,13 @@ export default [
         title: 'Revisão do resultado | MXPro',
       },
       {
+        // Organizador e secretaria: quem estiver na pista troca o que cada TV mostra.
+        path: 'teloes',
+        canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
+        loadComponent: () => import('./screens/screens-page').then((m) => m.ScreensPage),
+        title: 'Telões | MXPro',
+      },
+      {
         path: 'campeonato',
         canMatch: [requireRoles('ORGANIZER', 'SECRETARY')],
         loadComponent: () => import('./championship/championship-page/championship-page').then((m) => m.ChampionshipPage),
@@ -103,7 +110,7 @@ export default [
         loadComponent: () => import('./team/team-page').then((m) => m.TeamPage),
         title: 'Equipe | MXPro',
       },
-      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados', 'campeonato', 'equipe', 'configuracoes'].includes(item.path)).map((item) => ({
+      ...ORGANIZER_NAV.filter((item) => !['', 'cronometragem', 'eventos', 'categorias', 'financeiro', 'inscricoes', 'resultados', 'teloes', 'campeonato', 'equipe', 'configuracoes'].includes(item.path)).map((item) => ({
         path: item.path,
         component: ComingSoon,
         title: `${item.label} | MXPro`,
