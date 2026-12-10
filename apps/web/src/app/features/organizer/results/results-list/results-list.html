@@ -26,12 +26,9 @@
       {{ copied() ? 'Link copiado!' : 'Copiar link do telão' }}
     </button>
     <a uiButton variant="secondary" size="sm" [href]="links.page" target="_blank" rel="noopener">Abrir página ao vivo</a>
-    @if (links.short; as short) {
-      <p class="w-full text-sm text-ink" data-testid="short-board">
-        Para digitar na TV: <strong class="font-mono">{{ short }}</strong>
-        <span class="block text-xs text-ink-2">Abre sempre a prova publicada mais próxima de hoje (esta, agora).</span>
-      </p>
-    }
+    <p class="w-full text-xs text-ink-2">
+      Para deixar numa TV sem digitar este link, conecte a TV pelo código em <a routerLink="/painel/teloes" class="font-bold text-brand-text underline">Telões</a>.
+    </p>
     @if (boardCategory()) {
       <p class="w-full text-xs text-ink-2">
         Com uma categoria fixada, a TV mostra só ela: a bateria dela em prova ou, entre baterias, o último resultado dela.

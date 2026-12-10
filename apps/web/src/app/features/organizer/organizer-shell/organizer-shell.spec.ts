@@ -27,11 +27,11 @@ describe('OrganizerShell (layout do painel)', () => {
     return { harness, root, links };
   }
 
-  it('mostra os 10 itens do menu na ordem do escopo', async () => {
+  it('mostra os 11 itens do menu na ordem do escopo', async () => {
     const { links } = await open('/painel');
     expect(links.map((a) => a.textContent?.trim())).toEqual([
       'Painel', 'Eventos', 'Categorias', 'Inscrições', 'Cronometragem',
-      'Resultados', 'Campeonato', 'Financeiro', 'Equipe', 'Configurações',
+      'Resultados', 'Telões', 'Campeonato', 'Financeiro', 'Equipe', 'Configurações',
     ]);
   });
 
@@ -52,7 +52,7 @@ describe('OrganizerShell (layout do painel)', () => {
     const { links } = await open('/painel');
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/painel', '/painel/eventos', '/painel/categorias', '/painel/inscricoes', '/painel/cronometragem',
-      '/painel/resultados', '/painel/campeonato', '/painel/financeiro', '/painel/equipe', '/painel/configuracoes',
+      '/painel/resultados', '/painel/teloes', '/painel/campeonato', '/painel/financeiro', '/painel/equipe', '/painel/configuracoes',
     ]);
   });
 
