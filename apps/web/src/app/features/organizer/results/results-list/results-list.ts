@@ -77,12 +77,23 @@ export class ResultsList {
 
   protected readonly error = signal<string | null>(null);
 
+  /** Categorias do evento (de todos os dias, sem repetir), para fixar uma no telão. */
+  protected readonly boardCategories = computed(() => {
+    const seen = new Map<string, string>();
+    for (const s of this.all()) if (!seen.has(s.categoryId)) seen.set(s.categoryId, s.categoryName);
+    return [...seen].map(([id, name]) => ({ id, name }));
+  });
+  /** Categoria fixada no link do telão (`?categoria=`); vazio = todas, em rodízio. */
+  protected readonly boardCategory = signal('');
+
   /** Links públicos do evento escolhido (endereço completo, para colar no navegador da TV). */
   protected readonly liveLinks = computed(() => {
     const e = this.selectedEvent();
     if (!e) return null;
     const page = new URL(`ao-vivo/${e.id}`, this.document.baseURI).href;
-    return { page, board: `${page}/telao`, published: e.status === 'PUBLISHED' || e.status === 'FINISHED' };
+    const category = this.boardCategories().some((c) => c.id === this.boardCategory()) ? this.boardCategory() : '';
+    const board = `${page}/telao${category ? `?categoria=${encodeURIComponent(category)}` : ''}`;
+    return { page, board, published: e.status === 'PUBLISHED' || e.status === 'FINISHED' };
   });
   /** "Link copiado!" por 2 s depois de copiar. */
   protected readonly copied = signal(false);
@@ -105,6 +116,7 @@ export class ResultsList {
 
   protected selectEvent(id: string): void {
     this.dayChoice.set(null);
+    this.boardCategory.set('');
     void this.router.navigate([], { queryParams: { evento: id }, replaceUrl: true });
   }
 

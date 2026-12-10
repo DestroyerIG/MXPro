@@ -71,7 +71,7 @@
         <p class="mt-[1vh] px-[1.6vh] text-[1.6vh] text-live-muted">{{ legend }}</p>
       }
     } @else if (waitingNextHeat()) {
-      <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguarde a próxima bateria</p>
+      <p class="grid h-full place-items-center text-[3.6vh] font-bold text-live-muted">Aguarde a próxima bateria{{ pinnedCategoryName() ? ' da ' + pinnedCategoryName() : '' }}</p>
     } @else if (unavailable()) {
       <p class="grid h-full place-items-center text-[3vh] text-live-muted">Classificação indisponível nesta categoria.</p>
     } @else if (pageRows().length) {

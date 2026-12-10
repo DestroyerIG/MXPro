@@ -36,6 +36,7 @@ const CONTROLS_IDLE_MS = 3_000;
  * Feito para TV: tipografia proporcional à tela, tema escuro fixo, sem interação obrigatória.
  * Segue a bateria no ar; `?bateria=<id>` fixa uma bateria. Evento com Enduro e nenhuma bateria em prova:
  * roda pelas categorias de Enduro com a classificação do dia (provisória até oficializar).
+ * `?categoria=<id do catálogo>` fixa uma categoria: a TV mostra só ela, sem rodízio (uma TV por categoria).
  */
 @Component({
   selector: 'app-live-board',
@@ -53,17 +54,53 @@ export class LiveBoard {
    */
   readonly eventId = input.required<string>();
   readonly bateria = input<string>();
+  readonly categoria = input<string>();
 
   protected readonly feed = inject(LiveFeed);
   private readonly document = inject(DOCUMENT);
 
+  // --- categoria fixada ---
+  /**
+   * A de `?categoria` quando ela existe no evento (enquanto o evento não chega, vale a da URL). Categoria
+   * desconhecida é ignorada: o telão volta ao normal em vez de ficar preso numa tela vazia.
+   */
+  private readonly pinnedCategory = computed(() => {
+    const id = this.categoria();
+    const event = this.feed.event();
+    if (!id || (event && !event.categories.some((c) => c.id === id))) return null;
+    return id;
+  });
+  protected readonly pinnedCategoryName = computed(() => {
+    const id = this.pinnedCategory();
+    return id === null ? null : (this.feed.event()?.categories.find((c) => c.id === id)?.name ?? null);
+  });
+  private readonly pinnedEnduro = computed(() => {
+    const id = this.pinnedCategory();
+    return id !== null && this.feed.event()?.categories.find((c) => c.id === id)?.modality === 'ENDURO';
+  });
+
   // --- qual bateria mostrar ---
-  /** A de `?bateria` quando ela existe no evento; senão a bateria no ar. */
+  /**
+   * A de `?bateria` quando ela existe no evento; senão a bateria no ar. Com categoria fixada: a bateria no ar
+   * se ela tem a categoria; senão a que está em prova com ela; senão a última encerrada dela (o resultado
+   * fica na TV até a próxima bateria da categoria largar).
+   */
   private readonly heatId = computed(() => {
     const pinned = this.bateria();
     const event = this.feed.event();
     if (pinned && (!event || event.heats.some((h) => h.id === pinned) || this.feed.heats().has(pinned))) return pinned;
-    return this.feed.onAirHeatId();
+    const onAir = this.feed.onAirHeatId();
+    const category = this.pinnedCategory();
+    if (category === null) return onAir;
+    if (!event || this.pinnedEnduro()) return null;
+    const own = event.heats.filter((h) => h.categoryIds.includes(category));
+    if (onAir !== null && own.some((h) => h.id === onAir)) return onAir;
+    const running = own.find((h) => h.status === 'IN_PROGRESS');
+    if (running) return running.id;
+    const finished = own
+      .filter((h) => h.status === 'FINISHED')
+      .sort((a, b) => (b.startedAt ?? b.scheduledAt ?? 0) - (a.startedAt ?? a.scheduledAt ?? 0));
+    return finished[0]?.id ?? null;
   });
   private readonly dto = computed(() => {
     const id = this.heatId();
@@ -99,6 +136,8 @@ export class LiveBoard {
    * - entre baterias: a última encerrada e, se o organizador ligou a opção, também o Enduro, alternando.
    */
   private readonly slides = computed<(string | null)[]>(() => {
+    const category = this.pinnedCategory();
+    if (category !== null) return [this.pinnedEnduro() ? category : null];
     const enduro = this.enduroCategories().map((c) => c.id);
     if (this.bateria() || enduro.length === 0 || this.heatInProgress()) return [null];
     if (this.feed.onAirHeatId() === null) return enduro;
@@ -111,6 +150,13 @@ export class LiveBoard {
   });
   /** O Enduro entra no rodízio (busca as classificações mesmo quando a tela da vez é a bateria). */
   private readonly enduroInRotation = computed(() => this.slides().some((id) => id !== null));
+  /**
+   * Categorias de Enduro do rodízio. `equal`: o `slides` gera um array novo a cada recálculo; comparando o
+   * conteúdo, a busca periódica só reinicia quando a lista muda de verdade.
+   */
+  private readonly enduroIds = computed(() => this.slides().filter((id): id is string => id !== null), {
+    equal: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  });
   /** A tela da vez é uma categoria de Enduro. */
   protected readonly enduroMode = computed(() => this.slide() !== null);
   /** Dia mostrado: hoje (no fuso do evento) se for dia da prova; antes da prova, o 1º dia; depois, o último. */
@@ -140,7 +186,12 @@ export class LiveBoard {
   protected readonly legend = ENDURO_LEGEND;
 
   // --- rodízio de categorias ---
-  private readonly categories = computed(() => this.dto()?.categories ?? []);
+  /** Com categoria fixada, só ela: uma categoria = sem rodízio. */
+  private readonly categories = computed(() => {
+    const all = this.dto()?.categories ?? [];
+    const pinned = this.pinnedCategory();
+    return pinned === null ? all : all.filter((c) => c.categoryId === pinned);
+  });
   private readonly categoryCount = computed(() => this.categories().length);
   /** Volta para a primeira categoria sempre que a bateria mostrada muda. */
   private readonly categoryIndex = linkedSignal({ source: this.heatId, computation: () => 0 });
@@ -295,7 +346,7 @@ export class LiveBoard {
     // novo a cada 30 s, que cobre o polling (sem avisos) e um aviso perdido.
     effect((onCleanup) => {
       const day = this.enduroDay();
-      const ids = this.enduroInRotation() ? this.enduroCategories().map((c) => c.id) : [];
+      const ids = this.enduroIds();
       if (day === null || ids.length === 0) return;
       const fetchAll = () => ids.forEach((id) => this.fetchEnduro(id, day));
       untracked(fetchAll);
@@ -308,7 +359,7 @@ export class LiveBoard {
       untracked(() => {
         if (!this.enduroInRotation()) return;
         for (const change of changes) {
-          if (change && change.day === this.enduroDay() && this.enduroCategories().some((c) => c.id === change.categoryId)) {
+          if (change && change.day === this.enduroDay() && this.enduroIds().includes(change.categoryId)) {
             this.fetchEnduro(change.categoryId, change.day);
           }
         }

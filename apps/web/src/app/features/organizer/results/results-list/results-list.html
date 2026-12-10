@@ -8,11 +8,30 @@
 <!-- Links públicos do ao vivo: o telão (TV) e a página para celular. Mostram o provisório antes de oficializar. -->
 @if (liveLinks(); as links) {
   <section aria-label="Resultados ao vivo" class="mt-3 flex flex-wrap items-center gap-2" data-testid="live-links">
+    @if (boardCategories().length > 1) {
+      <label for="board-category" class="text-xs font-bold text-ink-2">Telão mostra</label>
+      <select
+        id="board-category"
+        class="h-9 rounded-md border border-control bg-surface px-2 text-sm text-ink"
+        (change)="boardCategory.set($any($event.target).value)"
+      >
+        <option value="" [selected]="boardCategory() === ''">Todas as categorias (rodízio)</option>
+        @for (c of boardCategories(); track c.id) {
+          <option [value]="c.id" [selected]="c.id === boardCategory()">Só {{ c.name }}</option>
+        }
+      </select>
+    }
     <a uiButton variant="secondary" size="sm" [href]="links.board" target="_blank" rel="noopener">Abrir telão</a>
     <button uiButton type="button" variant="secondary" size="sm" (click)="copy(links.board)">
       {{ copied() ? 'Link copiado!' : 'Copiar link do telão' }}
     </button>
     <a uiButton variant="secondary" size="sm" [href]="links.page" target="_blank" rel="noopener">Abrir página ao vivo</a>
+    @if (boardCategory()) {
+      <p class="w-full text-xs text-ink-2">
+        Com uma categoria fixada, a TV mostra só ela: a bateria dela em prova ou, entre baterias, o último resultado dela.
+        Para uma TV por categoria, copie um link para cada uma.
+      </p>
+    }
     @if (!links.published) {
       <p class="w-full text-xs text-ink-2">O público só vê o ao vivo depois que o evento for publicado.</p>
     }
