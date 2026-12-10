@@ -150,6 +150,8 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
     encerradas e **geral do dia** da categoria (provisório até a última bateria do dia terminar);
   - **telão** (`/ao-vivo/<evento>/telao`): segue sozinho a bateria no ar, mostra "BANDEIRADA" no fim, alterna as
     categorias de baterias mistas e pagina baterias grandes; `?bateria=<id>` fixa uma bateria;
+    `?categoria=<id>` fixa uma categoria (sem rodízio; entre baterias, o último resultado dela; o link sai
+    pronto em Resultados, "Telão mostra");
   - **patrocinadores** do evento (nome e URL do logo) em rodízio no rodapé do telão, cadastrados pelo organizador;
   - sem conexão, aparece "Sem conexão. Classificação atualizada às HH:MM"; ao voltar, retoma sozinho;
   - só nº, nome (completo ou iniciais, conforme a configuração) e equipe: nenhum dado pessoal nas rotas públicas.
@@ -330,7 +332,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
 | `/ao-vivo/:eventId` | Página pública do evento para celular: abas por categoria e dia, bateria em andamento, encerradas e geral do dia | Público (sem login) |
-| `/ao-vivo/:eventId/telao` · `?bateria=<id>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
+| `/ao-vivo/:eventId/telao` · `?bateria=<id>` · `?categoria=<id>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
 A raiz (`/`) leva cada perfil para a sua área. Quem abre uma área sem estar logado vai para `/entrar` e volta

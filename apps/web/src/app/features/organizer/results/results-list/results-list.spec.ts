@@ -83,6 +83,29 @@ describe('ResultsList (/painel/resultados)', () => {
     expect(button.textContent).toContain('Link copiado!');
   });
 
+  it('"Telão mostra": fixa uma categoria no link do telão (?categoria=)', async () => {
+    const fixture = await setup('ORGANIZER', [
+      summaryDto({ categoryId: 'cat-mx1', categoryName: 'MX1' }),
+      summaryDto({ eventCategoryId: 'ec-2', categoryId: 'cat-mx2', categoryName: 'MX2' }),
+      summaryDto({ eventCategoryId: 'ec-3', categoryId: 'cat-mx2', categoryName: 'MX2', day: '2099-03-14' }),
+    ]);
+    const select = el.querySelector<HTMLSelectElement>('#board-category')!;
+    expect([...select.options].map((o) => o.textContent?.trim())).toEqual(['Todas as categorias (rodízio)', 'Só MX1', 'Só MX2']);
+    const board = () => [...el.querySelectorAll('[data-testid="live-links"] a')].find((a) => a.textContent?.includes('Abrir telão'))?.getAttribute('href');
+    expect(board()).toBe(`${location.origin}/ao-vivo/${EVENT.id}/telao`);
+
+    select.value = 'cat-mx2';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(board()).toBe(`${location.origin}/ao-vivo/${EVENT.id}/telao?categoria=cat-mx2`);
+    expect(el.textContent).toContain('a TV mostra só ela');
+  });
+
+  it('uma categoria só: sem o seletor do telão', async () => {
+    await setup();
+    expect(el.querySelector('#board-category')).toBeNull();
+  });
+
   it('mostra os três estados com os textos certos e as baterias encerradas', async () => {
     await setup();
     expect(rows()).toHaveLength(3); // só o dia selecionado (13/03)

@@ -78,8 +78,9 @@ describe('LiveBoard (telão)', () => {
     event: LiveEventDto = liveEvent('h1', { heats: [summary('h1')] }),
     heats: LiveHeatDto[] = [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })],
     bateria?: string,
+    categoria?: string,
   ) {
-    return setupWith(() => undefined, event, heats, bateria);
+    return setupWith(() => undefined, event, heats, bateria, categoria);
   }
 
   /** Como `setup`, mas deixa o teste preparar o feed (ex.: um GET que falha) antes de o telão nascer. */
@@ -88,6 +89,7 @@ describe('LiveBoard (telão)', () => {
     event: LiveEventDto = liveEvent('h1', { heats: [summary('h1')] }),
     heats: LiveHeatDto[] = [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })],
     bateria?: string,
+    categoria?: string,
   ) {
     feed = new FakeFeed();
     prepare(feed);
@@ -96,6 +98,7 @@ describe('LiveBoard (telão)', () => {
     const fixture = TestBed.createComponent(LiveBoard);
     fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
     if (bateria) fixture.componentRef.setInput('bateria', bateria);
+    if (categoria) fixture.componentRef.setInput('categoria', categoria);
     feed.event.set(event);
     feed.onAirHeatId.set(event.onAirHeatId);
     feed.setHeats(...heats);
@@ -273,6 +276,65 @@ describe('LiveBoard (telão)', () => {
     ]);
   });
 
+  describe('?categoria fixa uma categoria (uma TV por categoria)', () => {
+    const CATS = [
+      { id: 'mx1', name: 'MX1', modality: 'MOTOCROSS' as const },
+      { id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' as const },
+    ];
+
+    it('bateria com duas categorias: mostra só a fixada, sem rodízio', async () => {
+      const event = liveEvent('h1', { categories: CATS, heats: [summary('h1', { categoryIds: ['mx1', 'mx2'] })] });
+      const { title, rows, tick } = await setup(event, [twoCategoryHeat('h1', 1, [liveRow('11', 1)], [liveRow('27', 1)])], undefined, 'mx2');
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      expect(rows()[0][1]).toBe('27');
+      await tick(5 * CATEGORY_ROTATION_MS);
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('outra categoria no ar: fica na última bateria encerrada da fixada e troca quando a dela largar', async () => {
+      const event = liveEvent('h2', {
+        categories: CATS,
+        heats: [
+          summary('h1', { status: 'FINISHED', startedAt: 1, categoryIds: ['mx2'] }),
+          summary('h3', { status: 'FINISHED', startedAt: 3, categoryIds: ['mx2'] }),
+          summary('h2', { startedAt: 5, categoryIds: ['mx1'] }),
+        ],
+      });
+      const { title, rows, fixture } = await setup(
+        event,
+        [
+          heat('h1', 1, { rows: [liveRow('51', 1)], finished: true }),
+          heat('h3', 1, { rows: [liveRow('27', 1)], finished: true }),
+          heat('h2', 1, { rows: [liveRow('11', 1)] }),
+        ],
+        undefined,
+        'mx2',
+      );
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 3');
+      expect(rows()[0][1]).toBe('27');
+
+      feed.event.set({ ...event, heats: [...event.heats, summary('h4', { categoryIds: ['mx2'] })], onAirHeatId: 'h4' });
+      feed.onAirHeatId.set('h4');
+      feed.setHeats(...feed.heats().values(), heat('h4', 1, { rows: [liveRow('33', 1)] }));
+      fixture.detectChanges();
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 4');
+      expect(rows()[0][1]).toBe('33');
+    });
+
+    it('nenhuma bateria da categoria correu ainda: "Aguarde a próxima bateria da MX2"', async () => {
+      const event = liveEvent('h2', { categories: CATS, heats: [summary('h2', { categoryIds: ['mx1'] })] });
+      const { el, rows } = await setup(event, [heat('h2', 1, { rows: [liveRow('11', 1)] })], undefined, 'mx2');
+      expect(el.textContent).toContain('Aguarde a próxima bateria da MX2');
+      expect(rows()).toEqual([]);
+    });
+
+    it('categoria que não existe no evento: telão normal', async () => {
+      const { title } = await setup(undefined, undefined, undefined, 'nao-existe');
+      expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+    });
+  });
+
   it('depois da bandeirada mostra BANDEIRADA, até outra bateria entrar no ar', async () => {
     const event = liveEvent('h1', { heats: [summary('h1'), summary('h2', { status: 'SCHEDULED', startedAt: null })] });
     const { lap, stable } = await setup(event, [liveHeat('h1', 1, { leaderLaps: 7 })]);
@@ -391,7 +453,7 @@ describe('LiveBoard (telão) com Enduro', () => {
   const ENDURO = { id: 'end', name: 'Enduro Pro', modality: 'ENDURO' as const };
   const ENDURO_2 = { id: 'end2', name: 'Enduro Master', modality: 'ENDURO' as const };
 
-  async function setup(event: LiveEventDto, heats: LiveHeatDto[] = [], days: Record<string, LiveDayDto> = {}, bateria?: string) {
+  async function setup(event: LiveEventDto, heats: LiveHeatDto[] = [], days: Record<string, LiveDayDto> = {}, bateria?: string, categoria?: string) {
     feed = new FakeFeed();
     feed.loadDay.mockImplementation(async (categoryId: string) => days[categoryId] ?? enduroDay({ categoryId }));
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
@@ -399,6 +461,7 @@ describe('LiveBoard (telão) com Enduro', () => {
     const fixture = TestBed.createComponent(LiveBoard);
     fixture.componentRef.setInput('eventId', TEST_EVENT_ID);
     if (bateria) fixture.componentRef.setInput('bateria', bateria);
+    if (categoria) fixture.componentRef.setInput('categoria', categoria);
     feed.event.set(event);
     feed.onAirHeatId.set(event.onAirHeatId);
     feed.setHeats(...heats);
@@ -520,6 +583,25 @@ describe('LiveBoard (telão) com Enduro', () => {
       expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
       expect(feed.heats().get('h2')?.heat.status).toBe('IN_PROGRESS');
     });
+  });
+
+  it('`?categoria` de Enduro: só aquela categoria, mesmo com bateria de motocross em prova', async () => {
+    const event = liveEvent('h1', { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, ENDURO, ENDURO_2], heats: [summary('h1')] });
+    const { title, tick } = await setup(event, [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS })], { end2: enduroDay({ categoryId: 'end2' }) }, undefined, 'end2');
+    expect(title()).toBe('AO VIVO • Enduro Master - Enduro');
+    expect(feed.loadDay).toHaveBeenCalledWith('end2', '2026-12-05');
+    expect(feed.loadDay).not.toHaveBeenCalledWith('end', expect.anything());
+    await tick(5 * CATEGORY_ROTATION_MS);
+    expect(title()).toBe('AO VIVO • Enduro Master - Enduro');
+  });
+
+  it('`?categoria` de motocross num evento com Enduro: não entra no rodízio do Enduro', async () => {
+    const event = liveEvent(null, { categories: [{ id: 'mx2', name: 'MX2', modality: 'MOTOCROSS' }, ENDURO], heats: [summary('h1', { status: 'FINISHED' })] });
+    const { title, tick } = await setup(event, [liveHeat('h1', 1, { leaderLaps: 7, rows: ROWS, finished: true })], {}, undefined, 'mx2');
+    expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+    await tick(60_000);
+    expect(title()).toBe('AO VIVO • MX2 - Bateria 1');
+    expect(feed.loadDay).not.toHaveBeenCalled();
   });
 
   it('`?bateria` fixa a bateria mesmo com Enduro no evento', async () => {
