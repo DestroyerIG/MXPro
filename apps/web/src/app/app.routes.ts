@@ -1,4 +1,5 @@
-import { type Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type Routes } from '@angular/router';
 import { guestOnly, redirectToHome, requireRoles } from './core/auth/auth.guards';
 
 /**
@@ -52,6 +53,14 @@ export const routes: Routes = [
   },
   // Públicas (sem login): resultados ao vivo/telão e o catálogo de componentes.
   { path: 'ao-vivo', loadChildren: () => import('./features/live/live.routes') },
+  // Endereço curto do telão, para digitar no navegador da TV: /telao (rodízio) e /telao/<categoria> (ex.:
+  // /telao/mx2). Só redirecionam para /ao-vivo/telao, que acha o evento publicado mais próximo de hoje.
+  // `redirectTo` com função: monta o `?categoria=` a partir do parâmetro (a forma em texto não faz isso).
+  { path: 'telao', pathMatch: 'full', redirectTo: '/ao-vivo/telao' },
+  {
+    path: 'telao/:categoria',
+    redirectTo: ({ params }) => inject(Router).createUrlTree(['/ao-vivo/telao'], { queryParams: { categoria: params['categoria'] } }),
+  },
   { path: 'componentes', loadChildren: () => import('./features/design-system/design-system.routes') },
   {
     path: '**',

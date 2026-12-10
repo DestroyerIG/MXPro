@@ -22,13 +22,14 @@ export class CurrentEventLookup {
  * Alternativa: `redirectTo` com função, mas ela não tem como "ficar" na rota para mostrar o aviso.
  */
 export function redirectToCurrentEvent(...suffix: string[]): CanActivateFn {
-  return async () => {
+  return async (route) => {
     const router = inject(Router);
     const lookup = inject(CurrentEventLookup);
     try {
       const eventId = await inject(LiveApi).current();
       lookup.failed = false;
-      return eventId ? router.createUrlTree(['/ao-vivo', eventId, ...suffix]) : true;
+      // Mantém o `?categoria=` (vindo do link curto /telao/<categoria>).
+      return eventId ? router.createUrlTree(['/ao-vivo', eventId, ...suffix], { queryParams: route.queryParams }) : true;
     } catch {
       lookup.failed = true;
       return true;
@@ -83,7 +84,7 @@ export class NoLiveEvent {
     try {
       const eventId = await this.api.current();
       if (this.destroyed) return;
-      if (eventId) await this.router.navigate(['/ao-vivo', eventId, ...this.suffix()]);
+      if (eventId) await this.router.navigate(['/ao-vivo', eventId, ...this.suffix()], { queryParamsHandling: 'preserve' });
       else this.failed.set(false);
     } catch {
       this.attempts.update((n) => n + 1);

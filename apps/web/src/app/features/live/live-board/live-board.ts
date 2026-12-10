@@ -12,6 +12,8 @@ import {
   untracked,
 } from '@angular/core';
 import type { LiveDayDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
+// Subcaminho só com a função (sem Zod): o bundle do telão continua leve.
+import { slugify } from '@mxpro/shared/slug';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
 import { eventDayOf, formatEventClock } from '../../../shared/format/date-time';
 import { msToDisplay } from '../../../shared/format/race-time';
@@ -36,7 +38,7 @@ const CONTROLS_IDLE_MS = 3_000;
  * Feito para TV: tipografia proporcional à tela, tema escuro fixo, sem interação obrigatória.
  * Segue a bateria no ar; `?bateria=<id>` fixa uma bateria. Evento com Enduro e nenhuma bateria em prova:
  * roda pelas categorias de Enduro com a classificação do dia (provisória até oficializar).
- * `?categoria=<id do catálogo>` fixa uma categoria: a TV mostra só ela, sem rodízio (uma TV por categoria).
+ * `?categoria=<id do catálogo ou nome curto, ex.: mx2>` fixa uma categoria: a TV mostra só ela, sem rodízio (uma TV por categoria).
  */
 @Component({
   selector: 'app-live-board',
@@ -61,14 +63,17 @@ export class LiveBoard {
 
   // --- categoria fixada ---
   /**
-   * A de `?categoria` quando ela existe no evento (enquanto o evento não chega, vale a da URL). Categoria
-   * desconhecida é ignorada: o telão volta ao normal em vez de ficar preso numa tela vazia.
+   * Id da categoria de `?categoria` quando ela existe no evento (enquanto o evento não chega, vale a da URL).
+   * Aceita o id ou o nome curto (`mx2`, `master-35`), que é o que o link curto `/telao/<categoria>` usa.
+   * Categoria desconhecida é ignorada: o telão volta ao normal em vez de ficar preso numa tela vazia.
    */
   private readonly pinnedCategory = computed(() => {
-    const id = this.categoria();
+    const value = this.categoria();
     const event = this.feed.event();
-    if (!id || (event && !event.categories.some((c) => c.id === id))) return null;
-    return id;
+    if (!value) return null;
+    if (!event) return value;
+    const slug = slugify(value);
+    return (event.categories.find((c) => c.id === value) ?? event.categories.find((c) => slugify(c.name) === slug))?.id ?? null;
   });
   protected readonly pinnedCategoryName = computed(() => {
     const id = this.pinnedCategory();

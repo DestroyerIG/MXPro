@@ -292,6 +292,19 @@ describe('LiveBoard (telão)', () => {
       expect(rows()).toHaveLength(1);
     });
 
+    it('aceita o nome curto da categoria (link /telao/forca-livre), sem acento nem maiúsculas', async () => {
+      const categories = [
+        { id: 'mx1', name: 'Master 35+', modality: 'MOTOCROSS' as const },
+        { id: 'mx2', name: 'Força Livre', modality: 'MOTOCROSS' as const },
+      ];
+      const event = liveEvent('h1', { categories, heats: [summary('h1', { categoryIds: ['mx1', 'mx2'] })] });
+      const { rows, tick } = await setup(event, [twoCategoryHeat('h1', 1, [liveRow('11', 1)], [liveRow('27', 1)])], undefined, 'Forca-Livre');
+      expect(rows()[0][1]).toBe('27');
+      await tick(5 * CATEGORY_ROTATION_MS);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0][1]).toBe('27');
+    });
+
     it('outra categoria no ar: fica na última bateria encerrada da fixada e troca quando a dela largar', async () => {
       const event = liveEvent('h2', {
         categories: CATS,
