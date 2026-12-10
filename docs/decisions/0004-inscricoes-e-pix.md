@@ -119,7 +119,8 @@ O piloto se inscreveu na categoria errada e o **organizador** troca (migration `
     `saldo = valor − pagamentos recebidos + devolvido`. Positivo: falta pagar; negativo: devolver.
 - **Diferença a pagar:** o organizador gera o **Pix da diferença** (`payments.purpose = CATEGORY_DIFFERENCE`), que vale
   48 h, na forma de recebimento atual (Mercado Pago ou Pix manual), e manda ao piloto por **WhatsApp** ou **e-mail**
-  com a mensagem pronta. O cadastro do piloto não tem telefone: o link do WhatsApp abre sem número. Pago (webhook ou
+  com a mensagem pronta. O link do WhatsApp abre a conversa com o número da inscrição (sem número, nas inscrições
+  antigas e nas manuais sem WhatsApp, o organizador escolhe o contato). Pago (webhook ou
   consulta), só o pagamento muda: a inscrição não é confirmada de novo nem cancelada no estorno. A equipe também pode
   dar baixa no que recebeu por fora, com motivo: Pix manual em aberto vira pago; Pix do Mercado Pago em aberto vence
   e a baixa vira um pagamento `manual`.
@@ -152,7 +153,10 @@ O piloto se inscreveu na categoria errada e o **organizador** troca (migration `
 - **Pagamento depois do vencimento:** quando o Pix é pago depois de a reserva vencer, a inscrição é confirmada se
   ainda houver vaga e o número estiver livre. Se não houver, o caso vai para a secretaria, como "pago sem vaga",
   para estorno ou exceção. Essa regra será detalhada no passo da cobrança Pix.
-- **Dados do piloto:** por enquanto só os do escopo (nome, número, categoria, moto, equipe e aceite do termo).
-  **CPF, telefone e data de nascimento** entram somente quando houver motivo concreto, como uma exigência do
-  gateway, documento do seguro ou idade mínima de categoria. Até lá, ficam como ponto a confirmar com o contratante
-  (LGPD: coletar o mínimo).
+- **Dados do piloto:** os do escopo (nome, número, categoria, moto, equipe e aceite do termo) e, desde 10/12/2026,
+  o **WhatsApp**, pedido pelo contratante para avisar o piloto de diferença de valor (troca de categoria). Fica na
+  **inscrição** (`registrations.whatsapp`, só dígitos com DDI, ex.: `5583999990000`; o banco confere o formato), é
+  obrigatório no formulário público e opcional na inscrição manual; só a equipe e o próprio piloto veem. A política
+  de privacidade passou a citá-lo (versão `2026-12`). **CPF e data de nascimento** entram somente quando houver
+  motivo concreto, como uma exigência do gateway, documento do seguro ou idade mínima de categoria (LGPD: coletar o
+  mínimo).

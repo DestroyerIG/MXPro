@@ -2,7 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, type ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormField as SignalFormField, form, submit, validate } from '@angular/forms/signals';
 import { Router } from '@angular/router';
-import { type EventDto, type InspectionStatus, RACE_NUMBER_PATTERN, type StaffRegistrationDto } from '@mxpro/shared';
+import { type EventDto, type InspectionStatus, RACE_NUMBER_PATTERN, type StaffRegistrationDto, formatWhatsapp } from '@mxpro/shared';
 import { SessionService } from '../../../core/auth/session.service';
 import { toApiProblem } from '../../../core/http/api-problem';
 import { formatDateRange } from '../../../shared/format/date-time';
@@ -53,6 +53,8 @@ export class RegistrationsPage {
   private readonly router = inject(Router);
   private readonly toasts = inject(ToastService);
   private readonly session = inject(SessionService);
+  /** WhatsApp da inscrição como a equipe lê: (83) 99999-0000. */
+  protected readonly phone = formatWhatsapp;
 
   /** `?evento=<id>` (o mesmo seletor do painel). */
   readonly evento = input<string>();

@@ -102,6 +102,9 @@
               <td>
                 <span class="block font-bold">{{ r.pilot.name }}</span>
                 <span class="block text-xs text-ink-2">{{ r.team ?? r.pilot.email }}</span>
+                @if (r.whatsapp) {
+                  <span class="block text-xs text-ink-2">WhatsApp {{ phone(r.whatsapp) }}</span>
+                }
               </td>
               <td>{{ r.category.name }}</td>
               <td>{{ r.bike }}</td>

@@ -41,6 +41,7 @@ export function toStaffDto(r: StaffRow): StaffRegistrationDto {
     category: { id: r.eventCategory.id, name: r.eventCategory.category.name },
     bike: r.bike,
     team: r.team,
+    whatsapp: r.whatsapp,
     status: r.status,
     paymentReceived: paid.length > 0,
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,

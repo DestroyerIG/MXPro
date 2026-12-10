@@ -167,6 +167,31 @@ describe('ManualRegistrationDialog (nova inscrição)', () => {
     expect(created).toHaveLength(1);
   });
 
+  it('WhatsApp opcional: inválido avisa no campo e não envia; válido vai junto', async () => {
+    const fixture = await setup();
+    button('Cadastrar piloto novo').click();
+    fixture.detectChanges();
+    type(field('Nome completo'), 'Rafael Menezes');
+    await fillRegistration(fixture);
+    type(field('WhatsApp'), '9999');
+    consent().click();
+    fixture.detectChanges();
+    button('Confirmar inscrição').click();
+    await settle();
+    await fixture.whenStable();
+    http.expectNone(eventRegistrationsUrl(EVENT_ID) + '/manual');
+    expect(el.textContent).toContain('Informe o WhatsApp com DDD, ex.: (83) 99999-0000.');
+
+    type(field('WhatsApp'), '(83) 99999-0000');
+    fixture.detectChanges();
+    button('Confirmar inscrição').click();
+    await settle();
+    const req = http.expectOne(eventRegistrationsUrl(EVENT_ID) + '/manual');
+    expect(req.request.body.whatsapp).toBe('(83) 99999-0000');
+    req.flush(CREATED, { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
   it('sem escolher piloto nem cadastrar um novo: avisa e não envia', async () => {
     const fixture = await setup();
     await fillRegistration(fixture);

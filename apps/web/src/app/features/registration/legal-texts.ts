@@ -15,7 +15,7 @@ export const LIABILITY_WAIVER: readonly string[] = [
 ];
 
 export const PRIVACY_POLICY: readonly string[] = [
-  'Coletamos só o necessário para a inscrição e a prova: nome, e-mail, número de largada, categoria, moto, equipe e os dados do pagamento.',
-  'Em páginas públicas e no telão aparecem apenas número, nome (ou iniciais, conforme a organização) e equipe. E-mail e dados de pagamento nunca são exibidos.',
+  'Coletamos só o necessário para a inscrição e a prova: nome, e-mail, WhatsApp, número de largada, categoria, moto, equipe e os dados do pagamento. O WhatsApp serve só para a organização avisar de mudanças na sua inscrição (como diferença de valor).',
+  'Em páginas públicas e no telão aparecem apenas número, nome (ou iniciais, conforme a organização) e equipe. E-mail, WhatsApp e dados de pagamento nunca são exibidos.',
   'Você pode pedir a qualquer momento uma cópia dos seus dados ou a anonimização da sua conta, falando com a organização do evento.',
 ];

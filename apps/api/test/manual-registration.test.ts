@@ -72,6 +72,19 @@ describe('inscrição manual: piloto novo', () => {
     });
   }
 
+  it('WhatsApp opcional: gravado normalizado quando informado; vazio = sem número; inválido recusa no campo', async () => {
+    const { ec, url } = await setup();
+    const withPhone = await sec('POST', url, body(ec.id, { name: 'Rafael Menezes' }, { whatsapp: '(83) 99999-0000' }));
+    expect(withPhone.statusCode).toBe(201);
+    expect(withPhone.json().whatsapp).toBe('5583999990000');
+    const blank = await sec('POST', url, body(ec.id, { name: 'Gabriela Nunes' }, { whatsapp: '', raceNumber: '28' }));
+    expect(blank.statusCode).toBe(201);
+    expect(blank.json().whatsapp).toBeNull();
+    const bad = await sec('POST', url, body(ec.id, { name: 'Lucas Andrade' }, { whatsapp: '123', raceNumber: '29' }));
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().details).toEqual([{ field: 'whatsapp', message: 'Informe o WhatsApp com DDD, ex.: (83) 99999-0000.' }]);
+  });
+
   it('e-mail vazio vale como ausente (cria sem e-mail)', async () => {
     const { ec, url } = await setup();
     const res = await sec('POST', url, body(ec.id, { name: 'Rafael Menezes', email: '' }));
@@ -224,7 +237,7 @@ describe('inscrição pública vs. piloto cadastrado pela secretaria', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/api/public/events/${event.id}/registrations`,
-      payload: { eventCategoryId: ec.id, raceNumber: '9', bike: 'Honda CRF 250F', acceptWaiver: true, account: account('manual@mxpro.test') },
+      payload: { eventCategoryId: ec.id, raceNumber: '9', bike: 'Honda CRF 250F', whatsapp: '83999990000', acceptWaiver: true, account: account('manual@mxpro.test') },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().details).toEqual([{ field: 'account.email', message: 'Este e-mail já foi cadastrado pela organização. Procure a secretaria.' }]);
@@ -237,7 +250,7 @@ describe('inscrição pública vs. piloto cadastrado pela secretaria', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/api/public/events/${event.id}/registrations`,
-      payload: { eventCategoryId: ec.id, raceNumber: '9', bike: 'Honda CRF 250F', acceptWaiver: true, account: account('conta@mxpro.test') },
+      payload: { eventCategoryId: ec.id, raceNumber: '9', bike: 'Honda CRF 250F', whatsapp: '83999990000', acceptWaiver: true, account: account('conta@mxpro.test') },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().details).toEqual([{ field: 'account.email', message: 'Já existe uma conta com este e-mail. Entre com ela para se inscrever.' }]);

@@ -2,8 +2,8 @@ import { formatBrl } from '../../../../shared/format/money';
 
 /**
  * Mensagem para o piloto pagar a diferença da troca de categoria, e os links que abrem o WhatsApp e o e-mail
- * já com ela escrita. O cadastro do piloto não tem telefone: o link do WhatsApp abre a conversa para o
- * organizador escolher o contato.
+ * já com ela escrita. Com o WhatsApp da inscrição, o link abre a conversa com o piloto; inscrição antiga
+ * (ou manual sem número) não tem: o WhatsApp abre com o texto e o organizador escolhe o contato.
  */
 export interface DifferenceContact {
   pilotName: string;
@@ -28,9 +28,9 @@ export function differenceMessage(c: DifferenceContact): string {
   ].join('\n\n');
 }
 
-/** wa.me sem número: o WhatsApp abre com o texto pronto e pede o contato. */
-export function whatsappUrl(text: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+/** wa.me com o número (só dígitos, com DDI) abre a conversa com ele; sem número, pede o contato. */
+export function whatsappUrl(text: string, phone: string | null = null): string {
+  return `https://wa.me/${phone ?? ''}?text=${encodeURIComponent(text)}`;
 }
 
 /** mailto com assunto e corpo (encodeURIComponent: espaço vira %20, que o mailto entende; "+" não). */

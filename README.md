@@ -108,7 +108,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   dentro (o organizador recebe o valor da inscrição). Vale também no Pix da diferença de categoria; no Pix manual não
   há taxa. O piloto vê o total antes de se inscrever.
 - **Inscrição pelo celular com Pix:** link público do evento com o formulário do escopo (nome, nº de largada,
-  categoria, moto, equipe e aceite do termo); a primeira inscrição cria a conta do piloto. Vaga e número ficam
+  categoria, moto, equipe, WhatsApp e aceite do termo); a primeira inscrição cria a conta do piloto. O WhatsApp é
+  para a organização avisar de diferença de valor: a lista de inscritos mostra o número e o "Enviar por WhatsApp" da
+  diferença abre a conversa com o piloto. Vaga e número ficam
   reservados por 30 minutos; a tela de pagamento mostra o QR Code e o "copia e cola" e muda sozinha para
   "Inscrição confirmada!". Textos do termo e da política de privacidade são **provisórios** até o contratante enviar
   os oficiais.
@@ -380,7 +382,7 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/me/pilot/summary` | Resumo do piloto logado: etapas, vitórias e pódios de bateria, melhor posição num dia, campeonatos com posição e total, e a próxima etapa — **somente piloto** |
 | `GET /api/me/pilot/history` | Provas do piloto logado com oficial vigente: evento, categoria, dia, posição, pontos, baterias e o link do PDF oficial — **somente piloto** |
 | `GET /api/me/championships/:id/standings?categoryId=` | Ranking da categoria visto pelo piloto: nome público, sem o id dos outros, linha dele com `isMe`. `404 NOT_IN_CHAMPIONSHIP` se ele não disputa a categoria — **somente piloto** |
-| `POST /api/events/:id/registrations/manual` | Inscrição manual já confirmada, sem Pix: piloto existente ou novo (sem acesso; e-mail opcional), nº de largada, moto, equipe e termo em papel. `409 PILOT_EMAIL_EXISTS` devolve o id do piloto já cadastrado — organizador e secretaria |
+| `POST /api/events/:id/registrations/manual` | Inscrição manual já confirmada, sem Pix: piloto existente ou novo (sem acesso; e-mail opcional), nº de largada, moto, equipe, WhatsApp (opcional) e termo em papel. `409 PILOT_EMAIL_EXISTS` devolve o id do piloto já cadastrado — organizador e secretaria |
 | `GET /api/pilots?search=` | Busca de pilotos por nome ou e-mail (mínimo 2 caracteres, até 20 itens `{ id, name, emailMasked, lastRaceNumber }`) — organizador e secretaria |
 | `GET /api/events/:id/enduro/:eventCategoryId/:day` | Grade do enduro: especiais, CH (tempo ideal e penalidade), se há grid de largada, inscritos confirmados com largada, tempos e passagens vigentes, resultado calculado (com penalidade dos CH e "fora do tempo máximo") e estado — organizador e secretaria |
 | `POST /api/events/:id/enduro/:eventCategoryId/:day/times` | Lote de tempos `{ registrationId, specialKey, timeMs \| null, reason? }`; especial de 1 s a 24 h, CH (`ch_…`) e largada digitada (`largada`, vale no lugar da do grid) com o horário em minutos inteiros (minuto do dia × 60 000, 00:00 a 23:59); grid opcional: CH sem largada fica gravado e só conta depois dela, motivo obrigatório ao corrigir, `409 RESULT_OFFICIAL` com o dia oficializado — organizador e secretaria |

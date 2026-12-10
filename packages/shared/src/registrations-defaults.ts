@@ -16,10 +16,35 @@ export const REGISTRATION_STATUS_LABELS: Record<RegistrationStatus, string> = {
 };
 
 /** Versão dos textos aceitos (política de privacidade e termo de responsabilidade). */
-export const CONSENT_DOCUMENT_VERSION = '2026-11';
+export const CONSENT_DOCUMENT_VERSION = '2026-12';
 
 /** Nº de largada: 1 a 3 dígitos, como TEXTO ("05" e "5" são placas diferentes). */
 export const RACE_NUMBER_PATTERN = /^[0-9]{1,3}$/;
+
+/**
+ * WhatsApp do piloto, para a organização avisar de diferença de valor ou mudança na inscrição.
+ * Gravado só com dígitos, com o DDI do Brasil: 55 + DDD + número (8 ou 9 dígitos).
+ */
+export const WHATSAPP_PATTERN = /^55[1-9][0-9][0-9]{8,9}$/;
+export const WHATSAPP_MESSAGE = 'Informe o WhatsApp com DDD, ex.: (83) 99999-0000.';
+
+/**
+ * Normaliza o que o piloto digitou ("(83) 99999-0000", "+55 83 99999-0000"…) para o formato gravado
+ * (`5583999990000`). Devolve null se não for um número do Brasil com DDD.
+ */
+export function normalizeWhatsapp(raw: string): string | null {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+  return WHATSAPP_PATTERN.test(digits) ? digits : null;
+}
+
+/** `5583999990000` → `(83) 99999-0000` (para mostrar à equipe). */
+export function formatWhatsapp(digits: string): string {
+  const local = digits.startsWith('55') ? digits.slice(2) : digits;
+  const ddd = local.slice(0, 2);
+  const number = local.slice(2);
+  return `(${ddd}) ${number.slice(0, -4)}-${number.slice(-4)}`;
+}
 
 /** Página pública do evento (sem login): só o necessário para se inscrever. Nenhum dado pessoal. */
 export interface PublicEventDto {
@@ -87,6 +112,8 @@ export interface RegistrationDto {
   raceNumber: string;
   bike: string;
   team: string | null;
+  /** WhatsApp informado na inscrição (dígitos com DDI); nulo nas inscrições antigas ou manuais sem número. */
+  whatsapp: string | null;
   status: RegistrationStatus;
   entryFeeCents: number;
   /** Até quando a vaga fica reservada aguardando o Pix. */
@@ -127,6 +154,8 @@ export interface StaffRegistrationDto {
   category: { id: string; name: string };
   bike: string;
   team: string | null;
+  /** WhatsApp do piloto (dígitos com DDI): para a equipe avisar de diferença de valor. Nulo se não informado. */
+  whatsapp: string | null;
   status: RegistrationStatus;
   /** Algum Pix foi pago. Com status EXPIRED = "pago sem vaga" (a organização resolve). */
   paymentReceived: boolean;

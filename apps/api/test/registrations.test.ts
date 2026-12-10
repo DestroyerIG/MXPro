@@ -50,6 +50,7 @@ const form = (eventCategoryId: string, patch: Record<string, unknown> = {}) => (
   raceNumber: '27',
   bike: 'Honda CRF 250F',
   team: 'Equipe Exemplo',
+  whatsapp: '(83) 99999-0000',
   acceptWaiver: true,
   account: account(),
   ...patch,
@@ -109,8 +110,8 @@ describe('primeira inscrição (cria a conta)', () => {
     expect(user.passwordHash).not.toContain('senha-forte-1');
     const consents = await db.consent.findMany({ where: { userId: user.id }, orderBy: { kind: 'asc' } });
     expect(consents.map((c) => [c.kind, c.registrationId === registration.id, c.documentVersion, c.userAgent])).toEqual([
-      ['PRIVACY_POLICY', false, '2026-11', 'Celular de teste'],
-      ['LIABILITY_WAIVER', true, '2026-11', 'Celular de teste'],
+      ['PRIVACY_POLICY', false, '2026-12', 'Celular de teste'],
+      ['LIABILITY_WAIVER', true, '2026-12', 'Celular de teste'],
     ]);
 
     // Já está logado: a sessão vale e a inscrição aparece em "minhas inscrições".
@@ -136,7 +137,17 @@ describe('primeira inscrição (cria a conta)', () => {
     expect(await fields(form(mx2.id, { account: { ...account(), name: 'Rafael', password: '123' } }))).toEqual(['account.name', 'account.password']);
     expect(await fields(form(mx2.id, { account: { ...account(), acceptPrivacy: false } }))).toEqual(['account.acceptPrivacy']);
     expect(await fields(form(mx2.id, { account: undefined }))).toEqual(['account']);
+    expect(await fields(form(mx2.id, { whatsapp: undefined }))).toEqual(['whatsapp']);
+    expect(await fields(form(mx2.id, { whatsapp: '9999-0000' }))).toEqual(['whatsapp']);
     expect(await db.user.count({ where: { role: 'PILOT' } })).toBe(0);
+  });
+
+  it('WhatsApp: gravado só com dígitos e DDI; o piloto vê o dele', async () => {
+    const { mx2, url } = await setup();
+    const res = await post(url, form(mx2.id, { whatsapp: '+55 (83) 99999-0000' }));
+    expect(res.statusCode).toBe(201);
+    expect(res.json().registration.whatsapp).toBe('5583999990000');
+    expect((await db.registration.findFirstOrThrow()).whatsapp).toBe('5583999990000');
   });
 });
 

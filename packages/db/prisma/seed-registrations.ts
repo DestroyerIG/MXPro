@@ -17,7 +17,7 @@ const EC = {
 const FEES: Record<keyof typeof EC, number> = { MX1: 15000, MX2: 15000, Feminino: 10000, 'Master 35+': 15000, '65cc': 8000 };
 
 /** Versão dos textos aceitos (política de privacidade e termo de responsabilidade). */
-export const CONSENT_DOCUMENT_VERSION = '2026-11';
+export const CONSENT_DOCUMENT_VERSION = '2026-12';
 
 const PILOTS: {
   n: number;
@@ -66,6 +66,8 @@ export async function seedRegistrations(prisma: PrismaClient, passwordHash: stri
       raceNumber: p.raceNumber,
       bike: p.bike,
       team: p.team ?? null,
+      // Fictício: DDD 83 e prefixo 90000 + nº do piloto.
+      whatsapp: `558390000${String(p.n).padStart(4, '0')}`,
       entryFeeCents: FEES[p.category],
       status: p.paid ? ('CONFIRMED' as const) : ('PENDING_PAYMENT' as const),
       holdExpiresAt: p.paid ? null : holdUntil,

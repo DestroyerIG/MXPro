@@ -68,6 +68,7 @@ export async function createManualRegistration(
           raceNumber: input.raceNumber,
           bike: input.bike,
           team: input.team,
+          whatsapp: input.whatsapp,
           // Sem cobrança online: não entra como receita do Pix (não há Payment).
           entryFeeCents: 0,
           status: 'CONFIRMED',

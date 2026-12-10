@@ -1,13 +1,26 @@
 import { z } from 'zod';
 import { newPasswordSchema } from './auth.js';
-import { INSPECTION_STATUSES, RACE_NUMBER_PATTERN } from './registrations-defaults.js';
+import { INSPECTION_STATUSES, RACE_NUMBER_PATTERN, WHATSAPP_MESSAGE, normalizeWhatsapp } from './registrations-defaults.js';
 
 export * from './registrations-defaults.js';
 
 /**
  * Validação da inscrição (formulário público). O piloto informa só o que o escopo pede: nome,
- * nº de largada, categoria, moto, equipe e o aceite do termo (LGPD: coletar o mínimo).
+ * nº de largada, categoria, moto, equipe, WhatsApp (para a organização avisar de diferença de valor)
+ * e o aceite do termo (LGPD: coletar o mínimo).
  */
+
+/** WhatsApp como o piloto digitou; sai normalizado (`5583999990000`). */
+const whatsappSchema = z
+  .string(WHATSAPP_MESSAGE)
+  .transform((v, ctx) => {
+    const digits = normalizeWhatsapp(v);
+    if (digits === null) {
+      ctx.addIssue({ code: 'custom', message: WHATSAPP_MESSAGE });
+      return z.NEVER;
+    }
+    return digits;
+  });
 
 /** Conta criada na primeira inscrição (quem já tem conta entra antes e não manda este bloco). */
 export const pilotAccountSchema = z.object({
@@ -43,6 +56,7 @@ export const createRegistrationSchema = z.object({
     .max(60, 'Use no máximo 60 caracteres.')
     .optional()
     .transform((v) => (v ? v : null)),
+  whatsapp: whatsappSchema,
   acceptWaiver: z.literal(true, 'Aceite o termo de responsabilidade para continuar.'),
   account: pilotAccountSchema.optional(),
 });
@@ -138,6 +152,13 @@ export const createManualRegistrationSchema = z.object({
   raceNumber: createRegistrationSchema.shape.raceNumber,
   bike: createRegistrationSchema.shape.bike,
   team: createRegistrationSchema.shape.team,
+  /** Opcional na inscrição manual (a secretaria nem sempre tem o número); vazio = sem número. */
+  whatsapp: z
+    .string(WHATSAPP_MESSAGE)
+    .optional()
+    .transform((v) => (v && v.trim() ? v : undefined))
+    .pipe(whatsappSchema.optional())
+    .transform((v) => v ?? null),
   paperConsent: z.literal(true, 'Confirme que o termo e a política de privacidade foram assinados em papel.'),
 });
 export type CreateManualRegistrationRequest = z.input<typeof createManualRegistrationSchema>;
