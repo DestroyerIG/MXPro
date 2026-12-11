@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!--
+  Telão para QUALQUER navegador de TV (ADR 0014). Página própria, sem Angular e sem Tailwind: o app principal exige
+  navegador recente e fica em branco em TVs antigas. Aqui só entra HTML/CSS que existe desde ~2012: nada de flex,
+  grid, variáveis CSS ou gap. Tamanhos em rem: o telao.js faz 1rem = 10% da altura da tela.
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Telão | MXPro</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <style>
+    html { font-size: 72px; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0e0f13; }
+    body { color: #fff; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+    #tela { position: absolute; top: 0; right: 0; bottom: 0; left: 0; font-size: .26rem; }
+    .muted { color: #9aa0a8; }
+    .hide { display: none; }
+    .center { display: table; width: 100%; height: 100%; text-align: center; }
+    .center div { display: table-cell; vertical-align: middle; padding: 0 .4rem; }
+    .center p { margin: .25rem 0; font-size: .32rem; }
+    .brand { font-size: .34rem; font-weight: bold; }
+    .brand img { height: .45rem; width: auto; vertical-align: middle; }
+    .center p.code { margin: .1rem 0 .1rem .25rem; font-size: 1.9rem; line-height: 1.1; font-weight: bold; letter-spacing: .25rem; font-family: Consolas, 'Courier New', monospace; }
+    .center p.small { font-size: .22rem; }
+
+    #topo { position: absolute; top: .12rem; left: .12rem; right: .12rem; height: .72rem; line-height: .72rem; background: #e8590c; border-radius: .1rem; font-size: .32rem; font-weight: bold; }
+    #situacao { float: right; padding: 0 .24rem; }
+    #titulo { padding: 0 .24rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #aviso { position: absolute; top: .86rem; left: .12rem; right: .12rem; height: .34rem; line-height: .34rem; padding: 0 .2rem; background: #f49e00; color: #1b1e23; font-size: .2rem; font-weight: bold; }
+    /* O meio comporta sempre o cabeçalho da tabela + 10 linhas, com ou sem patrocinador. */
+    #meio { position: absolute; top: 1.22rem; left: .12rem; right: .12rem; bottom: 1.8rem; }
+    #rodape { position: absolute; left: .12rem; right: .12rem; bottom: 1.15rem; height: .6rem; line-height: .6rem; padding: 0 .16rem; border-top: 1px solid #22262d; }
+    .sem-patrocinio #meio { bottom: .85rem; }
+    .sem-patrocinio #rodape { bottom: .1rem; }
+    #paginas { float: right; font-size: .2rem; }
+    #patrocinio { position: absolute; left: .12rem; right: .12rem; bottom: .12rem; height: .95rem; line-height: .95rem; background: #1a1d23; border-radius: .1rem; text-align: center; overflow: hidden; white-space: nowrap; }
+    #patrocinio img { max-height: .7rem; max-width: 20%; margin: 0 .2rem; vertical-align: middle; }
+    #patrocinio span { margin: 0 .2rem; font-weight: bold; }
+
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    th { height: .4rem; padding: 0 .14rem; text-align: left; font-size: .18rem; color: #9aa0a8; }
+    td { height: .58rem; padding: 0 .14rem; border-top: 1px solid #22262d; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .sem-patrocinio td { height: .64rem; }
+    tr.lider td { background: #2a2118; }
+    tr.subiu td { background: #7a3a17; }
+    td.b { font-weight: bold; }
+    td.tempo { color: #74c0fc; }
+    td.menor { font-size: .22rem; }
+    .legenda { margin: .06rem .14rem 0; font-size: .16rem; }
+    #cheia { position: absolute; top: 1rem; right: .2rem; padding: .12rem .24rem; border: 1px solid #9aa0a8; background: #1a1d23; color: #fff; font-size: .22rem; font-weight: bold; }
+    #cheia.hide { display: none; }
+  </style>
+</head>
+<body>
+  <div id="tela"><div class="center"><div>
+    <p id="inicio" class="muted">Carregando…</p>
+  </div></div></div>
+  <button id="cheia" class="hide" type="button">Tela cheia</button>
+  <noscript>Ative o JavaScript do navegador da TV para usar o telão.</noscript>
+  <script>
+    // Nunca deixar a TV em branco: se algo falhar antes de o telão abrir, o motivo aparece na tela (dá para fotografar).
+    window.onerror = function (msg) {
+      var p = document.getElementById('inicio');
+      if (p) p.appendChild(document.createTextNode(' Este navegador não conseguiu abrir o telão: ' + msg + ' (' + navigator.userAgent + ')'));
+    };
+  </script>
+  <script src="/telao.js"></script>
+</body>
+</html>

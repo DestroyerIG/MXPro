@@ -1,5 +1,6 @@
 import { type Routes } from '@angular/router';
 import { guestOnly, redirectToHome, requireRoles } from './core/auth/auth.guards';
+import { openTvPage } from './features/live/tv-page/open-tv-page';
 
 /**
  * Rotas raiz. Cada área é carregada sob demanda (lazy loading) com `loadChildren`:
@@ -52,13 +53,10 @@ export const routes: Routes = [
   },
   // Públicas (sem login): resultados ao vivo/telão e o catálogo de componentes.
   { path: 'ao-vivo', loadChildren: () => import('./features/live/live.routes') },
-  // Telão por código de pareamento (endereço curto para digitar na TV): mostra um código e, depois de
-  // conectado no painel (Telões), o telão escolhido lá. Público: a TV não tem login.
-  {
-    path: 'telao',
-    loadComponent: () => import('./features/live/screen-page/screen-page').then((m) => m.ScreenPage),
-    title: 'Telão | MXPro',
-  },
+  // Telão para TV: é uma página à parte (public/telao.html, sem Angular), porque o app não abre em navegador de TV
+  // antigo (ADR 0014). Em produção o servidor já entrega essa página em /telao; a rota só cobre quem chega pelo app
+  // (ex.: `ng serve`).
+  { path: 'telao', canActivate: [openTvPage], children: [] },
   { path: 'componentes', loadChildren: () => import('./features/design-system/design-system.routes') },
   {
     path: '**',

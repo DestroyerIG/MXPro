@@ -1,7 +1,7 @@
 # ADR 0013 — Telões conectados por código de pareamento
 
 - **Status:** aceita
-- **Data:** 2026-12-10
+- **Data:** 2026-12-10 (a página `/telao` mudou na ADR 0014; o pareamento continua igual)
 - **Contexto:** o contratante usa uma TV como telão. Digitar `/ao-vivo/<id do evento>/telao` com o controle remoto é
   inviável. O link curto `/telao` (PR #25) abria sempre o evento publicado mais próximo de hoje, e errava com vários
   eventos e categorias ao mesmo tempo.

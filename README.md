@@ -340,7 +340,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
 | `/ao-vivo/:eventId` | Página pública do evento para celular: abas por categoria e dia, bateria em andamento, encerradas e geral do dia | Público (sem login) |
-| `/telao` | Tela da TV: mostra um código de 4 números até ser conectada em Telões; depois, o telão do evento e da categoria escolhidos no painel (ADR 0013) | Público (sem login) |
+| `/telao` · `?evento=<id ou atual>` | Tela da TV, página própria em `public/telao.html` que abre até em navegador de TV antigo (ADR 0014): mostra um código de 4 números até ser conectada em Telões; depois, o telão do evento e da categoria escolhidos no painel (ADR 0013) | Público (sem login) |
 | `/ao-vivo/:eventId/telao` · `?bateria=<id>` · `?categoria=<id ou nome curto>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
