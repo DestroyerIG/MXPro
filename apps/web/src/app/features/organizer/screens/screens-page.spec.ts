@@ -108,7 +108,7 @@ describe('ScreensPage (/painel/teloes)', () => {
     expect(rowOf('TV da largada').querySelector('ui-status-badge')?.textContent?.trim()).toBe('Conectada');
     expect(text(rowOf('TV do box'))).toContain(`${EVENT.name} • Só MX2`);
     expect(rowOf('TV do box').querySelector('ui-status-badge')?.textContent?.trim()).toBe('Sem sinal');
-    expect(el.querySelector('[data-testid="tv-address"]')?.textContent).toBe(`${location.host}/telao`);
+    expect(el.querySelector('[data-testid="tv-address"]')?.textContent).toBe(`${location.origin}/telao`);
   });
 
   it('sem TV: diz que nenhuma está conectada', async () => {

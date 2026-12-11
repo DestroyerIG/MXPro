@@ -74,6 +74,33 @@ export default defineConfig([
     },
   },
 
+  // Telão para TV antiga (ADR 0014): vai para o navegador sem compilação, então só ES5 e só estas APIs.
+  // Sintaxe ou global mais novo (fetch, Promise, Map…) vira erro aqui, antes de virar tela branca na TV.
+  {
+    files: ['apps/web/public/telao.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 5,
+      sourceType: 'script',
+      globals: {
+        ...Object.fromEntries(
+          ['window', 'document', 'location', 'localStorage', 'XMLHttpRequest', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'].map((name) => [name, 'readonly']),
+        ),
+        ...Object.fromEntries(['Promise', 'Map', 'Set', 'Symbol', 'WeakMap', 'Proxy', 'Reflect'].map((name) => [name, 'off'])),
+      },
+    },
+    rules: {
+      eqeqeq: ['error', 'always'],
+      // ES5 não tem `catch {}` sem variável.
+      'no-unused-vars': ['error', { caughtErrors: 'none' }],
+      'no-restricted-properties': [
+        'error',
+        ...['assign', 'entries', 'values', 'fromEntries'].map((property) => ({ object: 'Object', property })),
+        ...['padStart', 'padEnd', 'includes', 'startsWith', 'endsWith', 'append', 'remove', 'replaceChildren', 'findIndex', 'flatMap', 'at'].map((property) => ({ property })),
+      ],
+    },
+  },
+
   // Scripts de linha de comando (seed, servidor): podem escrever no console.
   {
     files: ['packages/db/prisma/**/*.ts', 'apps/api/src/server.ts'],

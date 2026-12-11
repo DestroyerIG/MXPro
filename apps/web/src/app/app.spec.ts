@@ -1,4 +1,5 @@
 import { HttpTestingController } from '@angular/common/http/testing';
+import { DOCUMENT, Injector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -6,6 +7,7 @@ import type { Role } from '@mxpro/shared';
 import { routes } from './app.routes';
 import { ME_URL } from './core/auth/session.service';
 import { provideTestHttp, signInAs } from './core/auth/session.testing';
+import { openTvPage } from './features/live/tv-page/open-tv-page';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -78,16 +80,13 @@ describe('Rotas do app', () => {
     http.expectNone(ME_URL);
   });
 
-  it('/telao abre a tela da TV (código de pareamento) sob demanda, sem consultar a sessão', async () => {
-    const { harness, root } = await open('/telao');
-    const http = TestBed.inject(HttpTestingController);
-    (await vi.waitFor(() => http.expectOne('/api/public/screens'))).flush({ token: 'a'.repeat(43), code: '4827', expiresAt: '2099-03-13T12:10:00.000Z' });
-    await vi.waitFor(() => {
-      harness.detectChanges();
-      expect(root.textContent).toContain('4827');
+  it('/telao sai do app para a página própria da TV, levando os parâmetros', () => {
+    const replace = vi.fn();
+    const injector = Injector.create({
+      providers: [{ provide: DOCUMENT, useValue: { location: { replace, search: '?evento=atual' } } }],
     });
-    http.expectNone(ME_URL);
-    harness.fixture.destroy(); // para o ciclo de perguntas da TV
+    expect(runInInjectionContext(injector, () => openTvPage(null!, null!))).toBe(false);
+    expect(replace).toHaveBeenCalledWith('/telao.html?evento=atual');
   });
 
   it('mostra a página 404 em endereço desconhecido', async () => {

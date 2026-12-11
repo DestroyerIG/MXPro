@@ -13,6 +13,30 @@
   <meta name="theme-color" content="#e8590c">
 </head>
 <body>
+  <!--
+    Navegador antigo demais para o app (ex.: TV): sem isto a tela ficaria em branco. Roda antes do app e só usa JavaScript
+    antigo (ES5). Telão aberto pelo link comprido vai para a página própria da TV (ADR 0014); o resto ganha um aviso.
+  -->
+  <script>
+    (function () {
+      var recent = false;
+      try {
+        new Function('class A { #x = 1; static { A.y ??= 1; } }');
+        recent = 'CSSLayerBlockRule' in window;
+      } catch (e) {}
+      if (recent) return;
+      var board = /^\/ao-vivo\/(?:([^\/]+)\/)?telao\/?$/.exec(location.pathname);
+      if (board) {
+        location.replace('/telao?evento=' + (board[1] || 'atual') + location.search.replace('?', '&'));
+        return;
+      }
+      var box = document.createElement('div');
+      box.style.cssText = 'padding:16px;background:#f49e00;color:#1b1e23;font:bold 18px Arial,sans-serif';
+      box.innerHTML = 'Este navegador é antigo e não abre o sistema direito. Atualize o navegador ou use outro aparelho. ' +
+        'Para usar esta tela como telão, <a href="/telao" style="color:#1b1e23">abra o telão aqui</a>.';
+      document.body.appendChild(box);
+    })();
+  </script>
   <app-root></app-root>
   <noscript>Ative o JavaScript para usar o MXPro.</noscript>
 </body>

@@ -27,11 +27,11 @@ export class ScreensPage {
   private readonly api = inject(ScreensApi);
   private readonly toasts = inject(ToastService);
 
-  /** Endereço que se digita na TV, sem `https://` (ex.: mxpro.pages.dev/telao). */
-  protected readonly tvAddress = (() => {
-    const url = new URL('telao', inject(DOCUMENT).baseURI);
-    return `${url.host}${url.pathname}`;
-  })();
+  /**
+   * Endereço que se digita na TV. Com `https://`: sem ele, o navegador de algumas TVs trata o texto como pesquisa
+   * e abre o Google no lugar do telão.
+   */
+  protected readonly tvAddress = new URL('telao', inject(DOCUMENT).baseURI).href;
 
   // `cache: 'no-cache'`: depois de uma ação, a lista tem que ser a de agora, não a do cache do navegador.
   protected readonly list = httpResource<{ screens: ScreenDto[] }>(() => ({ url: SCREENS_URL, cache: 'no-cache' }));
