@@ -7,7 +7,7 @@
 Inscrição com Pix, cronometragem offline na pista e resultado ao vivo no celular e no telão.<br>
 Motocross • Enduro • Enduro de Regularidade • Cross Country • Supercross/Arenacross
 
-[![CI](https://github.com/DestroyerIG/MXPro/actions/workflows/ci.yml/badge.svg)](https://github.com/DestroyerIG/MXPro/actions/workflows/ci.yml)
+[![CI](https://github.com/DestroyerIG/RD-Cronometragem/actions/workflows/ci.yml/badge.svg)](https://github.com/DestroyerIG/RD-Cronometragem/actions/workflows/ci.yml)
 ![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
@@ -243,8 +243,8 @@ Detalhes em [`docs/arquitetura.md`](docs/arquitetura.md).
 ### Instalação e execução
 
 ```bash
-git clone https://github.com/DestroyerIG/MXPro.git
-cd MXPro
+git clone https://github.com/DestroyerIG/RD-Cronometragem.git
+cd RD-Cronometragem
 pnpm install
 cp .env.example .env
 pnpm db:up && pnpm db:migrate && pnpm db:seed   # banco (requer Docker)
@@ -454,7 +454,7 @@ deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/000
 ## Estrutura do repositório
 
 ```
-MXPro/
+RD-Cronometragem/
 ├─ apps/
 │  ├─ api/                      # Fastify: auth, eventos, inscrições, cronometragem, ao vivo (src/live: SSE), resultado oficial (src/results) e campeonato (src/championship)
 │  └─ web/                      # Angular: painel, cronometragem, ao vivo, área do piloto
