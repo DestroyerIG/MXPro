@@ -1,6 +1,6 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, output, signal, viewChild } from '@angular/core';
-import { MAX_MUSIC_TRACKS, type MusicLibraryDto, type MusicTrackDto, createMusicTrackSchema } from '@mxpro/shared';
+import { MAX_MUSIC_TRACKS, type MusicLibraryDto, type MusicTrackDto, musicFileProblem } from '@mxpro/shared';
 import { toApiProblem } from '../../../../core/http/api-problem';
 import { Button } from '../../../../shared/ui/button/button';
 import { ConfirmDialog } from '../../../../shared/ui/confirm-dialog/confirm-dialog';
@@ -80,12 +80,12 @@ export class MusicLibrary {
 
   /** Envia um arquivo; devolve o motivo se não deu certo. */
   private async sendOne(file: File): Promise<string | null> {
-    const body = createMusicTrackSchema.safeParse({ fileName: file.name, sizeBytes: file.size });
-    if (!body.success) return body.error.issues[0]?.message ?? 'Arquivo inválido.';
+    const problem = musicFileProblem(file.name, file.size);
+    if (problem) return problem;
 
     let id: string | null = null;
     try {
-      const created = await this.api.create(body.data);
+      const created = await this.api.create({ fileName: file.name, sizeBytes: file.size });
       id = created.id;
       try {
         await this.uploadFile(created.uploadUrl, file, (percent) => this.uploading.update((u) => (u ? { ...u, percent } : u)));
