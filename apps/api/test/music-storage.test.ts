@@ -27,6 +27,10 @@ describe('configuração', () => {
     expect(loadConfig({ ...on, MUSIC_BUCKET: 'outro' }).musicStorage?.bucket).toBe('outro');
   });
 
+  it('variável vazia vale como não preenchida (a API não deixa de subir por isso)', () => {
+    expect(loadConfig({ ...base, SUPABASE_URL: '', SUPABASE_SECRET_KEY: ' ', MUSIC_BUCKET: '' }).musicStorage).toBeNull();
+  });
+
   it('só uma das duas: erro dizendo qual falta', () => {
     expect(() => loadConfig({ ...base, SUPABASE_URL: URL_BASE })).toThrow(/SUPABASE_SECRET_KEY/);
     expect(() => loadConfig({ ...base, SUPABASE_SECRET_KEY: KEY })).toThrow(/SUPABASE_URL/);
@@ -83,6 +87,18 @@ describe('Supabase Storage', () => {
         });
       }
     }
+  });
+
+  it('a falha vai para o log com a operação e o motivo, nunca com a chave', async () => {
+    const failures: object[] = [];
+    const make = (respond: () => Promise<Response>) =>
+      createSupabaseMusicStorage({ url: URL_BASE, secretKey: KEY, bucket: 'musicas' }, respond, (f) => failures.push(f));
+    await make(async () => new Response('x', { status: 403 })).createUploadUrl('a.mp3').catch(() => undefined);
+    await make(() => Promise.reject(new TypeError(`fetch failed ${KEY}`))).remove(['a.mp3']).catch(() => undefined);
+    expect(failures).toEqual([
+      { operation: 'POST', reason: 'HTTP 403' },
+      { operation: 'DELETE', reason: 'TypeError' },
+    ]);
   });
 
   it('endereço público para a TV', () => {

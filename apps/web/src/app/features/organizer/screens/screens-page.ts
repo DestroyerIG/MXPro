@@ -78,7 +78,9 @@ export class ScreensPage {
   protected soundBadge(screen: ScreenDto): { label: string; tone: StatusTone } | null {
     if (!this.soundOf(screen).musicEnabled) return null;
     if (this.list.hasValue() && this.list.value().musicTrackCount === 0) return { label: 'Nenhuma música enviada', tone: 'warn' };
-    return screen.online && screen.soundStatus ? SOUND_BADGES[screen.soundStatus] : null;
+    if (!screen.online || !screen.eventId) return null;
+    // Sem situação: a TV ainda não perguntou de novo, ou está com a página de antes da música (aí, só recarregando).
+    return screen.soundStatus ? SOUND_BADGES[screen.soundStatus] : { label: 'Aguardando a TV', tone: 'idle' };
   }
 
   private setDraft(id: string, draft: UpdateScreenSoundRequest | null): void {

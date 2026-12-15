@@ -11,13 +11,17 @@ export function uploadFile(url: string, file: File, onProgress: (percent: number
     const xhr = new XMLHttpRequest();
     // O service worker do app atrapalharia o progresso: este parâmetro faz o pedido passar por fora dele.
     xhr.open('PUT', `${url}${url.includes('?') ? '&' : '?'}ngsw-bypass=true`);
-    xhr.setRequestHeader('Content-Type', 'audio/mpeg');
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Envio recusado: HTTP ${xhr.status}`)));
     xhr.onerror = () => reject(new Error('Sem conexão durante o envio.'));
-    xhr.send(file);
+    // Formulário, como faz o cliente oficial do Supabase: é nele que vai o tempo de cache (1 ano). O nome do arquivo é
+    // aleatório e o conteúdo nunca muda; sem isto a TV baixaria a mesma música a cada repetição.
+    const form = new FormData();
+    form.append('cacheControl', '31536000');
+    form.append('', new File([file], file.name, { type: 'audio/mpeg' }));
+    xhr.send(form);
   });
 }
 

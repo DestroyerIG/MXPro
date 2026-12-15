@@ -19,8 +19,11 @@
   a música. A lista e o volume vêm na pergunta que a TV já faz a cada 10 s.
 - **Som bloqueado:** muitos navegadores só tocam depois de uma tecla. O pedido de "OK" aparece só na tela do código. No
   ranking nada aparece: a TV conta a situação no cabeçalho `x-screen-sound` e o painel mostra "Tocando", "Aguardando OK
-  na TV" ou "Erro nas músicas".
+  na TV" ou "Erro nas músicas"; "Aguardando a TV" = ela ainda não respondeu ou está com a página antiga aberta.
 - **Falhas:** música com erro ou parada por 20 s é pulada; se todas falharem, nova tentativa em 30 s.
+
+- **Cache de 1 ano em cada arquivo:** o nome é aleatório e o conteúdo nunca muda. Sem isso a TV baixaria a mesma música a
+  cada repetição, gastando a cota de tráfego que o banco também usa.
 
 ## Alternativas descartadas
 

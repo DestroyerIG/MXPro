@@ -265,8 +265,12 @@ describe('uploadFile', () => {
     const done = uploadFile('https://envio.test/a?token=t', file, (p) => progress.push(p));
     const xhr = FakeXhr.last;
     expect(xhr.open).toHaveBeenCalledWith('PUT', 'https://envio.test/a?token=t&ngsw-bypass=true');
-    expect(xhr.headers).toEqual({ 'Content-Type': 'audio/mpeg' });
-    expect(xhr.sent).toBe(file);
+    expect(xhr.headers).toEqual({}); // o navegador põe o tipo do formulário
+    const form = xhr.sent as FormData;
+    // O nome do arquivo é aleatório e ele nunca muda: a TV guarda e não baixa de novo a cada repetição.
+    expect(form.get('cacheControl')).toBe('31536000');
+    const sent = form.get('') as File;
+    expect([sent.type, await sent.text()]).toEqual(['audio/mpeg', 'x']);
     xhr.upload.onprogress!({ lengthComputable: true, loaded: 1, total: 3 });
     xhr.status = 200;
     xhr.onload!();

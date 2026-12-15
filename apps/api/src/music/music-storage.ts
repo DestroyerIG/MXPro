@@ -44,19 +44,32 @@ async function readHead(res: Response): Promise<Uint8Array> {
   return new Uint8Array(bytes);
 }
 
-export function createSupabaseMusicStorage({ url, secretKey, bucket }: MusicStorageConfig, fetchFn: typeof fetch = fetch): MusicStorage {
+/** O que deu errado, para o log: chave recusada (HTTP 401/403), bucket errado (404) ou rede. Nunca a chave. */
+export interface MusicStorageFailure {
+  operation: string;
+  reason: string;
+}
+
+export function createSupabaseMusicStorage(
+  { url, secretKey, bucket }: MusicStorageConfig,
+  fetchFn: typeof fetch = fetch,
+  onFailure: (failure: MusicStorageFailure) => void = () => undefined,
+): MusicStorage {
   const base = `${url}/storage/v1`;
 
   /** O erro original não segue adiante: poderia levar a chave para o log ou para a resposta. */
   async function call<T>(path: string, init: { method: string; headers?: Record<string, string>; body?: string }, use: (res: Response) => Promise<T>): Promise<T> {
+    let status: number | null = null;
     try {
       const res = await fetchFn(`${base}${path}`, {
         ...init,
         headers: { apikey: secretKey, authorization: `Bearer ${secretKey}`, ...init.headers },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      status = res.status;
       return await use(res);
-    } catch {
+    } catch (err) {
+      onFailure({ operation: init.method, reason: status === null ? (err instanceof Error ? err.name : 'desconhecido') : `HTTP ${status}` });
       throw unavailable();
     }
   }

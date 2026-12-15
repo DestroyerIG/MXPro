@@ -460,6 +460,41 @@ describe('telao.js (telão para qualquer navegador de TV)', () => {
       expect(text()).toContain('Piloto 27');
     });
 
+    it.each([
+      ['volume', () => vi.spyOn(HTMLMediaElement.prototype, 'volume', 'set')],
+      ['src', () => vi.spyOn(HTMLMediaElement.prototype, 'src', 'set')],
+    ])('áudio pela metade (%s explode): a TV continua obedecendo ao painel', (_name, spy) => {
+      spy().mockImplementation(() => {
+        throw new Error('sem suporte');
+      });
+      const music = { volume: 60, tracks: [A] };
+      startPaired(music);
+      expect(poll(paired(music))).toBe('error');
+      expect(poll(paired(music))).toBe('error');
+      expect(text()).toContain('Piloto 27');
+    });
+
+    it('pausa que explode: a TV continua obedecendo ao painel', () => {
+      pause.mockImplementation(() => {
+        throw new Error('sem suporte');
+      });
+      startPaired({ volume: 60, tracks: [A] });
+      poll(paired());
+      poll(paired());
+      expect(text()).toContain('Piloto 27');
+    });
+
+    it('removida a única música: ela termina e para; música nova toca', () => {
+      startPaired({ volume: 60, tracks: [A] });
+      poll(paired({ volume: 60, tracks: [] }));
+      expect(pause).not.toHaveBeenCalled();
+      fire('ended');
+      expect(play).toHaveBeenCalledTimes(1);
+      poll(paired({ volume: 60, tracks: [B] }));
+      expect(audio().src).toBe(B.url);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
     it('navegador que nem cria o áudio: o ranking aparece igual', () => {
       const original = document.createElement.bind(document);
       vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {

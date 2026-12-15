@@ -261,11 +261,14 @@ describe('ScreensPage (/painel/teloes)', () => {
         on({ id: '4', name: 'TV 4', soundStatus: null }),
         on({ id: '5', name: 'TV 5', soundStatus: 'PLAYING', online: false }),
         screen({ id: '6', name: 'TV 6', soundStatus: 'PLAYING' }),
+        on({ id: '7', name: 'TV 7', eventId: null, eventName: null }),
       ]);
       expect(badges('TV 1')).toEqual(['Conectada', 'Tocando']);
       expect(badges('TV 2')).toEqual(['Conectada', 'Aguardando OK na TV']);
       expect(badges('TV 3')).toEqual(['Conectada', 'Erro nas músicas']);
-      expect(badges('TV 4')).toEqual(['Conectada']);
+      expect(badges('TV 4')).toEqual(['Conectada', 'Aguardando a TV']); // ainda não respondeu, ou está com a página antiga
+      expect(badges('TV 7')).toEqual(['Conectada']);
+      expect(text(el)).toContain('recarregue a página da TV');
       expect(badges('TV 5')).toEqual(['Sem sinal']);
       expect(badges('TV 6')).toEqual(['Conectada']);
       expect(text(el)).toContain(SYNC);

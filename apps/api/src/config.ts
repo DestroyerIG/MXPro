@@ -9,6 +9,9 @@ import './zod-pt.ts';
  */
 const DEV_ORIGIN = 'http://localhost:4200';
 
+/** Variável criada e deixada em branco (comum no painel do servidor) vale como não preenchida. */
+const blankAsMissing = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
 const schema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -44,9 +47,12 @@ const schema = z
       .optional()
       .refine((v) => v === undefined || Buffer.from(v, 'base64').length === 32, 'deve ter 32 bytes em base64 (openssl rand -base64 32)'),
     // ─── Músicas do telão (ADR 0015): Supabase Storage. Sem as duas primeiras, o recurso fica desligado.
-    SUPABASE_URL: z.url('deve ser a URL do projeto, ex.: https://abc.supabase.co').transform((v) => v.replace(/\/+$/, '')).optional(),
-    SUPABASE_SECRET_KEY: z.string().trim().min(1).optional(),
-    MUSIC_BUCKET: z.string().regex(/^[a-z0-9-]+$/, 'use só letras minúsculas, números e hífen').default('telao-musicas'),
+    SUPABASE_URL: z.preprocess(
+      blankAsMissing,
+      z.url('deve ser a URL do projeto, ex.: https://abc.supabase.co').transform((v) => v.replace(/\/+$/, '')).optional(),
+    ),
+    SUPABASE_SECRET_KEY: z.preprocess(blankAsMissing, z.string().trim().optional()),
+    MUSIC_BUCKET: z.preprocess(blankAsMissing, z.string().regex(/^[a-z0-9-]+$/, 'use só letras minúsculas, números e hífen').default('telao-musicas')),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && !env.CORS_ORIGINS?.length) {

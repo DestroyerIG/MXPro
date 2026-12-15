@@ -94,7 +94,13 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
     oauth: config.mercadoPago ? (mercadoPagoOAuth ?? createMercadoPagoOAuth(config.mercadoPago)) : null,
     orders: config.mercadoPago ? (mercadoPagoOrders ?? createMercadoPagoOrders()) : null,
   });
-  app.decorate('musicStorage', musicStorage ?? (config.musicStorage ? createSupabaseMusicStorage(config.musicStorage) : null));
+  app.decorate(
+    'musicStorage',
+    musicStorage ??
+      (config.musicStorage
+        ? createSupabaseMusicStorage(config.musicStorage, fetch, (failure) => app.log.warn(failure, 'armazenamento de músicas falhou'))
+        : null),
+  );
   app.decorate('now', now ?? (() => new Date()));
   app.decorate('live', createLiveHub({ db, now: () => app.now(), log: app.log, ...liveOptions }));
   // preClose (e não onClose): o Fastify só termina de fechar quando as conexões acabam, e um stream SSE

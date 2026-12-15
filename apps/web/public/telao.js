@@ -316,6 +316,27 @@
   var lastTime = 0;
   var progressAt = 0;
 
+  /**
+   * Protege tudo o que mexe no tocador: TV com áudio pela metade pode dar erro em qualquer ponto, e um erro solto
+   * pararia as perguntas ao painel. Deu erro: desiste do som, e o painel mostra "Erro nas músicas".
+   */
+  function guarded(fn) {
+    return function (arg) {
+      var broken;
+      try {
+        fn(arg);
+      } catch (e) {
+        broken = audio;
+        audio = null;
+        try {
+          if (broken) broken.pause();
+        } catch (e2) {
+          // nem pausar funciona: não há mais o que fazer
+        }
+      }
+    };
+  }
+
   /** Como está o som, para o painel; null = sem música. */
   function soundState() {
     if (!music || !music.tracks.length) return null;
@@ -354,7 +375,7 @@
       });
     } else {
       setTimeout(function () {
-        if (mine === playAttempt && music && audio.paused) block();
+        if (mine === playAttempt && music && audio && audio.paused) block();
       }, MUSIC_BLOCK_CHECK_MS);
     }
   }
@@ -389,27 +410,27 @@
       return;
     }
     musicBroken = true;
-    setTimeout(function () {
+    setTimeout(guarded(function () {
       musicBroken = false;
       musicFailures = 0;
-      if (music) nextTrack();
-    }, MUSIC_RETRY_MS);
+      if (music && audio) nextTrack();
+    }), MUSIC_RETRY_MS);
   }
 
   /** O que o painel mandou nesta pergunta. Falha de rede não chama isto: a música segue. */
-  function setMusic(data) {
+  var setMusic = guarded(function (data) {
     var wasOn = !!music;
     var at;
     music = data || null;
     if (!audio) return;
-    if (!music || !music.tracks.length) {
-      if (trackId !== null && (wasOn || !audio.paused)) {
+    if (!music) {
+      if (wasOn && trackId !== null) {
         playAttempt++;
         audio.pause();
       }
-      if (music) trackId = null;
       return;
     }
+    if (!music.tracks.length) return; // removeram todas: a atual termina e para
     audio.volume = music.volume / 100;
     at = trackId === null ? -1 : trackPosition(trackId);
     if (at >= 0) trackIndex = at;
@@ -420,10 +441,11 @@
       if (at < 0 || audio.error) playTrack(trackIndex);
       else startAudio();
     }
-  }
+  });
 
   /** Tecla ou clique: só assim muitos navegadores deixam tocar som. */
   function unlockSound() {
+    if (!audio) return;
     if (music && music.tracks.length) {
       if (soundBlocked) startAudio();
     } else if (!soundUnlocked) {
@@ -434,6 +456,7 @@
   }
 
   function checkProgress() {
+    if (!audio) return;
     if (!music || trackId === null || soundBlocked || musicBroken) {
       progressAt = now();
       return;
@@ -457,23 +480,23 @@
       audio = null;
     }
     if (!audio) return;
-    audio.addEventListener('playing', function () {
+    audio.addEventListener('playing', guarded(function () {
       soundBlocked = false;
       if (soundUnlocked) return;
       soundUnlocked = true;
       if (codeOnScreen) showCode(codeOnScreen);
-    }, false);
-    audio.addEventListener('ended', function () {
-      if (trackId === null) return; // era o silêncio
+    }), false);
+    audio.addEventListener('ended', guarded(function () {
+      if (!audio || trackId === null) return; // desistiu do som, ou era o silêncio
       musicFailures = 0;
       nextTrack();
-    }, false);
-    audio.addEventListener('error', function () {
-      if (music && trackId !== null && !musicBroken) trackFailed();
-    }, false);
-    document.addEventListener('keydown', unlockSound, false);
-    document.addEventListener('click', unlockSound, false);
-    setInterval(checkProgress, MUSIC_CHECK_MS);
+    }), false);
+    audio.addEventListener('error', guarded(function () {
+      if (audio && music && trackId !== null && !musicBroken) trackFailed();
+    }), false);
+    document.addEventListener('keydown', guarded(unlockSound), false);
+    document.addEventListener('click', guarded(unlockSound), false);
+    setInterval(guarded(checkProgress), MUSIC_CHECK_MS);
   }
 
   // ── telão: dados ────────────────────────────────────────────────────────────────────────────────────────────────
