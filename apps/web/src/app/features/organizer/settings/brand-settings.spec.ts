@@ -85,7 +85,7 @@ describe('BrandSettings (/painel/configuracoes)', () => {
     await type(byLabel('Endereço do logo'), 'http://exemplo.com/logo.png');
     await save();
     expect(errors()).toEqual([
-      'O destaque precisa ser o começo do nome (ex.: "MX" em "MXPRO").',
+      'O destaque precisa ser o começo do nome (ex.: "RD" em "RD Cronometragem").',
       'Use um endereço que comece com https://.',
     ]);
   });

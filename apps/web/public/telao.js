@@ -37,7 +37,7 @@
 
   var tela = document.getElementById('tela');
   var botaoCheia = document.getElementById('cheia');
-  var branding = { brandName: 'MXPRO', brandNameAccent: 'MX', primaryColor: '#E8590C', logoUrl: null };
+  var branding = { brandName: 'RD Cronometragem', brandNameAccent: 'RD', primaryColor: '#E8590C', logoUrl: null };
   var memoryToken = null;
   /** O telão aberto (evento + categoria), ou null enquanto mostra código/aviso. */
   var board = null;

@@ -53,10 +53,10 @@
             <input type="radio" value="NONE" [formField]="brandForm.logoChoice" /> Nenhum (mostra o nome)
           </label>
           <label class="flex items-center gap-2 text-sm">
-            <input type="radio" value="WHITE" [formField]="brandForm.logoChoice" /> Logo MXPro branco
+            <input type="radio" value="WHITE" [formField]="brandForm.logoChoice" /> Logo RD Cronometragem branco
           </label>
           <label class="flex items-center gap-2 text-sm">
-            <input type="radio" value="COLOR" [formField]="brandForm.logoChoice" /> Logo MXPro colorido
+            <input type="radio" value="COLOR" [formField]="brandForm.logoChoice" /> Logo RD Cronometragem colorido
           </label>
           <label class="flex items-center gap-2 text-sm">
             <input type="radio" value="OTHER" [formField]="brandForm.logoChoice" /> Outro endereço
@@ -100,7 +100,7 @@
           @if (previewLogo(); as url) {
             <img [src]="url" [alt]="model().brandName" class="h-8 w-auto" />
           } @else {
-            <span class="text-2xl font-extrabold tracking-tight">
+            <span class="text-xl leading-none font-extrabold tracking-tight">
               <span [style.color]="palette().textOnDark">{{ previewAccent() }}</span>{{ previewRest() }}
             </span>
           }

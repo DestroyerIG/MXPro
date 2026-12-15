@@ -45,6 +45,6 @@ export const updateBrandingSchema = z
   // Sem nome, o erro já é "Informe o nome."; não acumular um segundo erro derivado dele.
   .refine((b) => !b.brandNameAccent || !b.brandName || b.brandName.startsWith(b.brandNameAccent), {
     path: ['brandNameAccent'],
-    message: 'O destaque precisa ser o começo do nome (ex.: "MX" em "MXPRO").',
+    message: 'O destaque precisa ser o começo do nome (ex.: "RD" em "RD Cronometragem").',
   });
 export type UpdateBrandingRequest = z.input<typeof updateBrandingSchema>;

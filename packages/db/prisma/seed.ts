@@ -37,7 +37,7 @@ const prisma = createPrismaClient(databaseUrl);
 try {
   await prisma.settings.upsert({
     where: { id: SETTINGS_ID },
-    create: { id: SETTINGS_ID, brandName: 'MXPRO', brandNameAccent: 'MX', primaryColor: '#E8590C' },
+    create: { id: SETTINGS_ID, brandName: 'RD Cronometragem', brandNameAccent: 'RD', primaryColor: '#E8590C' },
     update: {},
   });
 

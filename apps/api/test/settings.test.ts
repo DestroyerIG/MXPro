@@ -35,7 +35,7 @@ describe('GET /api/settings/branding (público)', () => {
     const res = await getBranding();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
-      brandName: 'MXPRO', brandNameAccent: 'MX', primaryColor: '#E8590C', logoUrl: null, publicNameDisplay: 'FULL_NAME',
+      brandName: 'RD Cronometragem', brandNameAccent: 'RD', primaryColor: '#E8590C', logoUrl: null, publicNameDisplay: 'FULL_NAME',
     });
     expect(res.headers['cache-control']).toBe('public, max-age=60');
   });

@@ -2,7 +2,7 @@
   "name": "@mxpro/api",
   "version": "0.0.0",
   "private": true,
-  "description": "API REST da MXPro (Fastify)",
+  "description": "API REST da RD Cronometragem (Fastify)",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/server.ts",

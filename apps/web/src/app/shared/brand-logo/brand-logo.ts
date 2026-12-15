@@ -3,7 +3,7 @@ import { BrandingService } from '../../core/branding/branding.service';
 
 /**
  * Logo do contratante. Com `logoUrl`, mostra a imagem; sem, desenha o nome com o trecho
- * inicial na cor da marca (padrão do PDF: "MX" laranja + "PRO" branco).
+ * inicial na cor da marca (padrão do PDF: começo do nome laranja + resto branco).
  * Nunca hardcoded: tudo vem do BrandingService.
  */
 @Component({
@@ -12,7 +12,7 @@ import { BrandingService } from '../../core/branding/branding.service';
     @if (branding().logoUrl; as url) {
       <img [src]="url" [alt]="branding().brandName" class="h-8 w-auto" />
     } @else {
-      <span class="text-2xl font-extrabold tracking-tight">
+      <span class="text-xl leading-none font-extrabold tracking-tight">
         <span class="text-brand">{{ accent() }}</span>{{ rest() }}
       </span>
     }

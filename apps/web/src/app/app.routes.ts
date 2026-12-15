@@ -16,13 +16,13 @@ export const routes: Routes = [
     path: 'entrar',
     canMatch: [guestOnly],
     loadComponent: () => import('./features/auth/login-page/login-page').then((m) => m.LoginPage),
-    title: 'Entrar | MXPro',
+    title: 'Entrar | RD Cronometragem',
   },
   // Link de uso único para a equipe criar a própria senha (pública: quem recebe o link ainda não tem login).
   {
     path: 'acesso/:token',
     loadComponent: () => import('./features/access/access-page/access-page').then((m) => m.AccessPage),
-    title: 'Criar senha | MXPro',
+    title: 'Criar senha | RD Cronometragem',
   },
   {
     path: 'painel',
@@ -38,7 +38,7 @@ export const routes: Routes = [
   {
     path: 'inscricao/:eventId',
     loadComponent: () => import('./features/registration/registration-page/registration-page').then((m) => m.RegistrationPage),
-    title: 'Inscrição | MXPro',
+    title: 'Inscrição | RD Cronometragem',
   },
   {
     path: 'piloto',
@@ -61,6 +61,6 @@ export const routes: Routes = [
   {
     path: '**',
     loadComponent: () => import('./shared/not-found/not-found').then((m) => m.NotFound),
-    title: 'Página não encontrada | MXPro',
+    title: 'Página não encontrada | RD Cronometragem',
   },
 ];
