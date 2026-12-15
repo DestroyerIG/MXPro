@@ -49,7 +49,15 @@ const text = () => document.getElementById('tela')!.textContent!.replace(/\s+/g,
 const cells = () => [...document.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
 
 describe('telao.js (telão para qualquer navegador de TV)', () => {
+  const listeners: [string, EventListenerOrEventListenerObject][] = [];
+
   beforeEach(() => {
+    // Cada `start()` põe ouvintes no document, que é o mesmo em todos os testes: saem no fim de cada um.
+    const add = document.addEventListener.bind(document);
+    vi.spyOn(document, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject) => {
+      listeners.push([type, listener]);
+      add(type, listener);
+    });
     vi.useFakeTimers();
     localStorage.clear();
     FakeXhr.pending = [];
@@ -59,6 +67,8 @@ describe('telao.js (telão para qualquer navegador de TV)', () => {
     document.body.innerHTML = '<div id="tela"></div><button id="cheia" class="hide"></button>';
   });
   afterEach(() => {
+    for (const [type, listener] of listeners.splice(0)) document.removeEventListener(type, listener);
+    vi.restoreAllMocks();
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -223,5 +233,250 @@ describe('telao.js (telão para qualquer navegador de TV)', () => {
     vi.advanceTimersByTime(30_000);
     take('/api/public/live/current').reply(200, { eventId: TEST_EVENT_ID });
     expect(asked(EVENT)).toBe(true);
+  });
+
+  describe('música de fundo (ADR 0015)', () => {
+    const ME = `${SCREENS}/me`;
+    const A = { id: 'a', url: 'https://musicas.test/a.mp3' };
+    const B = { id: 'b', url: 'https://musicas.test/b.mp3' };
+    const C = { id: 'c', url: 'https://musicas.test/c.mp3' };
+    const OTHER_EVENT = '019a8f00-0000-7000-8000-0000000009ff';
+    const named = (name: string) => Object.assign(new Error(name), { name });
+
+    let play: ReturnType<typeof vi.fn<() => unknown>>;
+    let pause: ReturnType<typeof vi.fn<() => void>>;
+
+    beforeEach(() => {
+      // O ambiente de teste não toca áudio: o teste faz o papel do navegador e dispara os eventos.
+      play = vi.fn<() => unknown>(() => Promise.resolve());
+      pause = vi.fn<() => void>();
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(play as () => Promise<void>);
+      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(pause);
+    });
+    const audio = () => document.querySelector('audio')!;
+    const fire = (name: string) => audio().dispatchEvent(new Event(name));
+    const key = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    const settled = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    const paired = (music?: { volume: number; tracks: { id: string; url: string }[] }, eventId = TEST_EVENT_ID, categoryId: string | null = null) => ({
+      status: 'PAIRED',
+      name: 'TV',
+      eventId,
+      categoryId,
+      ...(music ? { music } : {}),
+    });
+
+    /** TV já conectada, com o ranking na tela. */
+    function startPaired(music?: { volume: number; tracks: { id: string; url: string }[] }) {
+      localStorage.setItem('mxpro.telao', TOKEN);
+      start();
+      take(ME).reply(200, paired(music));
+      take(EVENT).reply(200, liveEvent());
+      vi.advanceTimersByTime(0);
+      take('/api/public/live/heats/h1').reply(200, liveHeat('h1', 1, { rows: [liveRow('27', 1)] }));
+      expect(cells()).toHaveLength(1);
+    }
+    /** Próxima pergunta da TV (10 s depois): devolve a situação do som que ela mandou. */
+    function poll(state: unknown, status = 200) {
+      vi.advanceTimersByTime(10_000);
+      const me = take(ME);
+      me.reply(status, state);
+      return me.headers['x-screen-sound'];
+    }
+    /** A música anda: o tempo muda a cada verificação. */
+    function advancePlaying(ms: number) {
+      for (let t = 0; t < ms; t += 1000) {
+        audio().currentTime += 1;
+        vi.advanceTimersByTime(1000);
+      }
+    }
+
+    it('na tela do código, pede o OK; depois de liberar, confirma', () => {
+      start();
+      take(SCREENS).reply(201, { token: TOKEN, code: '0427', expiresAt: 'x' });
+      expect(text()).toContain('Para ter música, aperte OK no controle.');
+      key();
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(audio().src).toContain('data:audio/wav');
+      expect(text()).not.toContain('Som liberado.');
+      fire('playing');
+      expect(text()).toContain('Som liberado.');
+      expect(text()).toContain('0427');
+    });
+
+    it('toca na ordem, no volume do painel, e recomeça no fim', () => {
+      startPaired({ volume: 35, tracks: [A, B] });
+      expect(audio().src).toBe(A.url);
+      expect(audio().volume).toBeCloseTo(0.35);
+      expect(audio().controls).toBe(false);
+      fire('ended');
+      expect(audio().src).toBe(B.url);
+      fire('ended');
+      expect(audio().src).toBe(A.url);
+      expect(play).toHaveBeenCalledTimes(3);
+    });
+
+    it('uma música só: toca de novo ao terminar', () => {
+      startPaired({ volume: 60, tracks: [A] });
+      fire('ended');
+      expect(audio().src).toBe(A.url);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('troca de categoria e de evento não interrompe', () => {
+      const music = { volume: 60, tracks: [A, B] };
+      startPaired(music);
+      const element = audio();
+      poll(paired(music, TEST_EVENT_ID, 'cat-x'));
+      element.currentTime = 10;
+      poll(paired(music, OTHER_EVENT));
+      expect(audio()).toBe(element);
+      expect(element.isConnected).toBe(true);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('desligada no painel: pausa; ligada de novo: continua de onde parou', () => {
+      const music = { volume: 60, tracks: [A, B] };
+      startPaired(music);
+      audio().currentTime = 42;
+      poll(paired());
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(poll(paired(music))).toBeUndefined();
+      expect(audio().src).toBe(A.url);
+      expect(audio().currentTime).toBe(42);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('volume novo vale sem recomeçar a música', () => {
+      startPaired({ volume: 60, tracks: [A] });
+      poll(paired({ volume: 10, tracks: [A] }));
+      expect(audio().volume).toBeCloseTo(0.1);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('sem internet: não pausa', () => {
+      startPaired({ volume: 60, tracks: [A, B] });
+      poll(null, 0);
+      expect(pause).not.toHaveBeenCalled();
+      expect(cells()).toHaveLength(1);
+    });
+
+    it('TV desconectada no painel ou sem evento: para a música', () => {
+      startPaired({ volume: 60, tracks: [A, B] });
+      poll({ code: 'SCREEN_NOT_FOUND' }, 404);
+      expect(pause).toHaveBeenCalledTimes(1);
+    });
+
+    it('música removida enquanto toca: termina e vai para a que ocupou o lugar dela', () => {
+      startPaired({ volume: 60, tracks: [A, B, C] });
+      fire('ended');
+      expect(audio().src).toBe(B.url);
+      poll(paired({ volume: 60, tracks: [A, C] }));
+      expect(audio().src).toBe(B.url);
+      fire('ended');
+      expect(audio().src).toBe(C.url);
+      // A última removida: volta para a primeira.
+      poll(paired({ volume: 60, tracks: [A] }));
+      fire('ended');
+      expect(audio().src).toBe(A.url);
+    });
+
+    it('navegador bloqueou: o ranking não mostra nada, o painel fica sabendo e uma tecla libera', async () => {
+      play.mockImplementation(() => Promise.reject(named('NotAllowedError')));
+      const music = { volume: 60, tracks: [A, B] };
+      startPaired(music);
+      const ranking = text();
+      await settled();
+      expect(text()).toBe(ranking);
+      expect(text()).not.toMatch(/som|música/i);
+      vi.advanceTimersByTime(9000);
+      expect(audio().src).toBe(A.url); // bloqueada não conta como parada
+      vi.advanceTimersByTime(1000);
+      const me = take(ME);
+      expect(me.headers['x-screen-sound']).toBe('blocked');
+      me.reply(200, paired(music));
+
+      play.mockImplementation(() => Promise.resolve());
+      key();
+      fire('playing');
+      await settled();
+      expect(audio().src).toBe(A.url);
+      expect(poll(paired(music))).toBe('playing');
+    });
+
+    it('navegador antigo, sem resposta do play: percebe o bloqueio porque continua parado', () => {
+      play.mockImplementation(() => undefined);
+      startPaired({ volume: 60, tracks: [A] });
+      expect(audio().paused).toBe(true);
+      expect(poll(paired({ volume: 60, tracks: [A] }))).toBe('blocked');
+    });
+
+    it('troca rápida de música (AbortError) não é bloqueio', async () => {
+      play.mockImplementation(() => Promise.reject(named('AbortError')));
+      startPaired({ volume: 60, tracks: [A] });
+      await settled();
+      expect(poll(paired({ volume: 60, tracks: [A] }))).toBe('playing');
+    });
+
+    it('música com erro: pula; todas com erro: avisa o painel e tenta de novo em 30 s', () => {
+      const music = { volume: 60, tracks: [A, B] };
+      startPaired(music);
+      fire('error');
+      expect(audio().src).toBe(B.url);
+      fire('error');
+      const calls = play.mock.calls.length;
+      expect(poll(paired(music))).toBe('error');
+      vi.advanceTimersByTime(19_000);
+      expect(play).toHaveBeenCalledTimes(calls);
+      vi.advanceTimersByTime(1000);
+      expect(play).toHaveBeenCalledTimes(calls + 1);
+    });
+
+    it('20 s sem avançar: pula; avançando, não pula', () => {
+      startPaired({ volume: 60, tracks: [A, B] });
+      advancePlaying(40_000);
+      expect(audio().src).toBe(A.url);
+      vi.advanceTimersByTime(26_000);
+      expect(audio().src).toBe(B.url);
+    });
+
+    it('erros espaçados não somam: só para quando todas falham em seguida', () => {
+      const music = { volume: 60, tracks: [A, B] };
+      startPaired(music);
+      fire('error'); // A falhou, B toca
+      advancePlaying(10_000);
+      fire('error'); // B falhou, mas tinha tocado
+      expect(audio().src).toBe(A.url);
+    });
+
+    it('TV sem áudio, ou play que explode: o ranking aparece igual', () => {
+      play.mockImplementation(() => {
+        throw new Error('sem suporte');
+      });
+      startPaired({ volume: 60, tracks: [A, B] });
+      expect(poll(paired({ volume: 60, tracks: [A, B] }))).toBe('error');
+      expect(text()).toContain('Piloto 27');
+    });
+
+    it('navegador que nem cria o áudio: o ranking aparece igual', () => {
+      const original = document.createElement.bind(document);
+      vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+        if (tag === 'audio') throw new Error('sem suporte');
+        return original(tag);
+      }) as typeof document.createElement);
+      startPaired({ volume: 60, tracks: [A] });
+      key();
+      expect(poll(paired({ volume: 60, tracks: [A] }))).toBe('error');
+      expect(text()).toContain('Piloto 27');
+    });
+
+    it('aberto direto num evento (?evento=): sem som e sem aviso', () => {
+      startBoard();
+      key();
+      expect(document.querySelector('audio')).toBeNull();
+      expect(text()).not.toMatch(/música/i);
+    });
   });
 });
