@@ -28,7 +28,7 @@ import { verifyWebhookSignature } from './mercadopago/webhook-signature.ts';
  */
 
 export const PROVIDER = 'mercadopago';
-/** Pix manual: cobrança (BR Code estático) gerada pelo próprio MXPro na chave do organizador. */
+/** Pix manual: cobrança (BR Code estático) gerada pelo próprio RD Cronometragem na chave do organizador. */
 export const MANUAL_PIX_PROVIDER = 'manual_pix';
 /** Baixa manual sem cobrança (dinheiro, Pix direto): registra o pagamento conferido pela equipe. */
 export const MANUAL_PROVIDER = 'manual';
@@ -270,7 +270,7 @@ export async function createPixCharge(deps: PixDeps, registrationId: string): Pr
 }
 
 /**
- * Pix manual: o MXPro gera o BR Code estático com valor na chave do organizador (sem chamada
+ * Pix manual: o RD Cronometragem gera o BR Code estático com valor na chave do organizador (sem chamada
  * externa) e reserva a vaga por `MANUAL_PIX_HOLD_HOURS`. Uma cobrança `manual_pix` por inscrição
  * (`providerChargeId` = id da inscrição): renovar depois do vencimento reabre a mesma linha.
  */

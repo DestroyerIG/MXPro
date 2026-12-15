@@ -1,6 +1,6 @@
 <div align="center">
 
-# MXPro
+# RD Cronometragem
 
 **Plataforma de gestão de provas de motociclismo off-road**
 
@@ -37,7 +37,7 @@ Motocross • Enduro • Enduro de Regularidade • Cross Country • Supercross
 
 ## Sobre o projeto
 
-O MXPro é um sistema web **exclusivo, desenvolvido sob demanda** (single-tenant, não é SaaS) para organizar provas
+O RD Cronometragem é um sistema web **exclusivo, desenvolvido sob demanda** (single-tenant, não é SaaS) para organizar provas
 off-road de ponta a ponta. O organizador configura formato da prova, categorias, pontuação e forma de cronometrar
 sem precisar de programador. Os pilotos se inscrevem e pagam por Pix, a equipe de pista lança passagens em tablet
 ou celular, **mesmo sem internet**, e o público acompanha a classificação **ao vivo**.

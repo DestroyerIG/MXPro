@@ -1,6 +1,6 @@
 # Arquitetura e regras do projeto
 
-> Documento de referência da Plataforma de Gestão de Provas Off-Road (MXPro): escopo, princípios,
+> Documento de referência da Plataforma de Gestão de Provas Off-Road (RD Cronometragem): escopo, princípios,
 > arquitetura, convenções e roadmap. O código cita as seções deste arquivo (ex.: `docs/arquitetura.md §5.3`).
 > Idioma do produto, da UI e dos commits: **português do Brasil**. Identificadores de código: **inglês**.
 

@@ -1,4 +1,4 @@
-// Schema do banco da MXPro (docs/arquitetura.md §5.2).
+// Schema do banco da RD Cronometragem (docs/arquitetura.md §5.2).
 // Fundação: usuários e perfis, sessões de login e configurações da marca.
 // Fase 2: campeonatos, eventos (etapas), catálogo de categorias, categorias do evento e baterias.
 // Fase 3: regras da prova versionadas. Fase 4: inscrições, pagamentos Pix e consentimentos (LGPD).
@@ -119,7 +119,7 @@ enum PaymentMode {
 model Settings {
   id                   Int               @id @default(1)
   brandName            String            @map("brand_name")
-  /// Trecho inicial do nome destacado na cor da marca quando não há logo (ex.: "MX").
+  /// Trecho inicial do nome destacado na cor da marca quando não há logo (ex.: "RD").
   brandNameAccent      String?           @map("brand_name_accent")
   /// Cor principal em #RRGGBB. O front deriva os demais tons com contraste AA.
   primaryColor         String            @map("primary_color")

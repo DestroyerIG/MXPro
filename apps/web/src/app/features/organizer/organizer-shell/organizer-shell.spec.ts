@@ -72,7 +72,7 @@ describe('OrganizerShell (layout do painel)', () => {
 
   it('mostra o logo da marca padrão (MX + PRO)', async () => {
     const { root } = await open('/painel');
-    expect(root.querySelector('app-brand-logo')?.textContent?.replace(/\s/g, '')).toBe('MXPRO');
+    expect(root.querySelector('app-brand-logo')?.textContent?.replace(/\s/g, '')).toBe('RDCronometragem');
   });
 
   it('mostra quem está logado e o perfil', async () => {

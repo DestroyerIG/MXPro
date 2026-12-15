@@ -1,6 +1,6 @@
 # @mxpro/web
 
-Front-end Angular da plataforma MXPro: painel do organizador, cronometragem (PWA) e resultados ao vivo.
+Front-end Angular da plataforma RD Cronometragem: painel do organizador, cronometragem (PWA) e resultados ao vivo.
 Veja o [README principal](../../README.md) para visão geral, rotas e como rodar.
 
 ```bash

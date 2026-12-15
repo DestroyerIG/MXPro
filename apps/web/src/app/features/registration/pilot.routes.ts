@@ -5,11 +5,11 @@ export default [
   {
     path: '',
     loadComponent: () => import('./my-registrations/my-registrations').then((m) => m.MyRegistrations),
-    title: 'Minhas inscrições | MXPro',
+    title: 'Minhas inscrições | RD Cronometragem',
   },
   {
     path: ':id',
     loadComponent: () => import('./payment-page/payment-page').then((m) => m.PaymentPage),
-    title: 'Pagamento da inscrição | MXPro',
+    title: 'Pagamento da inscrição | RD Cronometragem',
   },
 ] satisfies Routes;

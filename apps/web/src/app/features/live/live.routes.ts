@@ -10,14 +10,14 @@ import { LiveBoard } from './live-board/live-board';
  * 'telao' vem antes de ':eventId' porque o router usa a primeira rota que casar.
  */
 export default [
-  { path: '', pathMatch: 'full', canActivate: [redirectToCurrentEvent()], component: NoLiveEvent, title: 'Ao vivo | MXPro' },
+  { path: '', pathMatch: 'full', canActivate: [redirectToCurrentEvent()], component: NoLiveEvent, title: 'Ao vivo | RD Cronometragem' },
   {
     path: 'telao',
     canActivate: [redirectToCurrentEvent('telao')],
     component: NoLiveEvent,
     data: { suffix: ['telao'] },
-    title: 'Telão ao vivo | MXPro',
+    title: 'Telão ao vivo | RD Cronometragem',
   },
-  { path: ':eventId', component: EventPage, title: 'Ao vivo | MXPro' },
-  { path: ':eventId/telao', component: LiveBoard, title: 'Telão ao vivo | MXPro' },
+  { path: ':eventId', component: EventPage, title: 'Ao vivo | RD Cronometragem' },
+  { path: ':eventId/telao', component: LiveBoard, title: 'Telão ao vivo | RD Cronometragem' },
 ] satisfies Routes;

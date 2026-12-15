@@ -7,7 +7,7 @@ export type PublicNameDisplay = (typeof PUBLIC_NAME_DISPLAY)[number];
 
 export interface Branding {
   brandName: string;
-  /** Trecho inicial do nome destacado na cor da marca quando não há logo (ex.: "MX"). */
+  /** Trecho inicial do nome destacado na cor da marca quando não há logo (ex.: "RD"). */
   brandNameAccent: string | null;
   /** #RRGGBB. O front deriva os demais tons com contraste AA. */
   primaryColor: string;
@@ -17,8 +17,8 @@ export interface Branding {
 
 /** Marca padrão (escopo): usada quando ainda não há configuração salva. */
 export const DEFAULT_BRANDING: Branding = {
-  brandName: 'MXPRO',
-  brandNameAccent: 'MX',
+  brandName: 'RD Cronometragem',
+  brandNameAccent: 'RD',
   primaryColor: '#E8590C',
   logoUrl: null,
   publicNameDisplay: 'FULL_NAME',
