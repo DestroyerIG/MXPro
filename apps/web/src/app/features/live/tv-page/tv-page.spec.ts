@@ -223,7 +223,32 @@ describe('telao.js (telão para qualquer navegador de TV)', () => {
     expect(text()).toContain('TRILHA SUL');
     expect(document.getElementById('topo')!.style.background).toContain('28, 126, 214');
     document.querySelector<HTMLImageElement>('#patrocinio img')!.onerror!(new Event('error'));
-    expect(document.getElementById('patrocinio')!.textContent).toBe('<b>Óleo</b>');
+    // Duas metades iguais no letreiro: o nome aparece nas duas.
+    expect([...document.querySelectorAll('#letreiro > div')].map((d) => d.textContent)).toEqual(['<b>Óleo</b>', '<b>Óleo</b>']);
+  });
+
+  it('letreiro: repete os logos até preencher a faixa, com velocidade constante, e não recomeça quando a tela é redesenhada', () => {
+    document.documentElement.style.fontSize = '';
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.id === 'patrocinio' ? 1000 : 400;
+    });
+    startBoard(liveEvent('h1', { sponsors: [{ name: 'A', logoUrl: '/a.png' }] }));
+    const image = document.querySelector<HTMLImageElement>('#letreiro img')!;
+    Object.defineProperty(image, 'naturalWidth', { value: 800 });
+    Object.defineProperty(image, 'naturalHeight', { value: 100 });
+    image.onload!(new Event('load'));
+    // 8 vezes mais largo que alto: metade da altura.
+    expect(image.style.height).toBe('0.675rem');
+    const track = document.getElementById('letreiro')!;
+    expect(track.children).toHaveLength(6); // 1000 ÷ 400 → 3 por metade
+    const rem = parseFloat(document.documentElement.style.fontSize);
+    expect(parseFloat(track.style.animationDuration)).toBeCloseTo(1200 / rem, 1);
+
+    const before = text();
+    take('/api/public/live/heats/h1').reply(200, liveHeat('h1', 1, { rows: [liveRow('27', 1)] }));
+    expect(text()).not.toBe(before);
+    expect(document.getElementById('letreiro')).toBe(track);
+    expect(track.children).toHaveLength(6);
   });
 
   it('evento=atual: abre o evento do dia; sem nenhum, diz que não há prova', () => {

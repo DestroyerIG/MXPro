@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,13 +12,14 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import type { LiveDayDto, LiveRowDto, LiveSponsorDto } from '@mxpro/shared';
+import type { LiveDayDto, LiveRowDto } from '@mxpro/shared';
 // Subcaminho só com a função (sem Zod): o bundle do telão continua leve.
 import { slugify } from '@mxpro/shared/slug';
 import { BrandLogo } from '../../../shared/brand-logo/brand-logo';
 import { eventDayOf, formatEventClock } from '../../../shared/format/date-time';
 import { msToDisplay } from '../../../shared/format/race-time';
 import { ENDURO_REFRESH_MS, HEAT_RETRY_MS, LiveFeed } from '../live-feed.service';
+import { SponsorMarquee } from '../sponsor-marquee/sponsor-marquee';
 import { ENDURO_LEGEND, type LiveRowView, enduroRowView, gapText, positionText, withMovement } from '../live.model';
 
 /** Linhas por página do telão. Mais que isso fica pequeno demais para ler de longe. */
@@ -28,9 +30,6 @@ export const PAGE_ROTATION_MS = 10_000;
  * fica o tempo de mostrar todas uma vez: max(15 s, páginas × 10 s).
  */
 export const CATEGORY_ROTATION_MS = 15_000;
-/** Logos de patrocinadores por vez no rodapé, e tempo de cada grupo. */
-export const SPONSORS_PER_PAGE = 4;
-export const SPONSOR_ROTATION_MS = 10_000;
 const CONTROLS_IDLE_MS = 3_000;
 
 /**
@@ -42,7 +41,7 @@ const CONTROLS_IDLE_MS = 3_000;
  */
 @Component({
   selector: 'app-live-board',
-  imports: [BrandLogo],
+  imports: [BrandLogo, NgTemplateOutlet, SponsorMarquee],
   templateUrl: './live-board.html',
   providers: [LiveFeed],
   host: { '(document:mousemove)': 'showControls()', '(document:keydown)': 'showControls()' },
@@ -266,15 +265,7 @@ export class LiveBoard {
   protected readonly pages = computed(() => Array.from({ length: this.pageCount() }, (_, i) => i));
 
   // --- patrocinadores ---
-  private readonly sponsorGroups = computed(() => chunk(this.feed.event()?.sponsors ?? [], SPONSORS_PER_PAGE));
-  private readonly sponsorGroupCount = computed(() => this.sponsorGroups().length);
-  private readonly sponsorTick = signal(0);
-  protected readonly sponsorGroup = computed(() => {
-    const groups = this.sponsorGroups();
-    return groups.length ? groups[this.sponsorTick() % groups.length] : [];
-  });
-  /** Logos que falharam ao carregar: no lugar da imagem, o nome em texto. */
-  protected readonly failedLogos = signal<ReadonlySet<string>>(new Set());
+  protected readonly sponsors = computed(() => this.feed.event()?.sponsors ?? []);
 
   // --- controles que somem (tela cheia) ---
   protected readonly controlsVisible = signal(false);
@@ -341,12 +332,6 @@ export class LiveBoard {
       }, dwell);
       onCleanup(() => clearTimeout(categoryTimer));
     });
-    effect((onCleanup) => {
-      if (this.sponsorGroupCount() < 2) return;
-      const timer = setInterval(() => this.sponsorTick.update((i) => i + 1), SPONSOR_ROTATION_MS);
-      onCleanup(() => clearInterval(timer));
-    });
-
     // Enduro: busca a geral de TODAS as categorias de Enduro do dia (a próxima do rodízio já entra pronta) e de
     // novo a cada 30 s, que cobre o polling (sem avisos) e um aviso perdido.
     effect((onCleanup) => {
@@ -385,15 +370,6 @@ export class LiveBoard {
       .catch(() => undefined);
   }
 
-  /** Identifica o logo de um patrocinador (nome + URL) na lista de logos que falharam. */
-  protected logoKey(s: LiveSponsorDto): string {
-    return `${s.name}|${s.logoUrl}`;
-  }
-
-  protected logoFailed(s: LiveSponsorDto): void {
-    this.failedLogos.update((set) => new Set(set).add(this.logoKey(s)));
-  }
-
   protected showControls(): void {
     this.controlsVisible.set(true);
     clearTimeout(this.idleTimer);
@@ -404,10 +380,4 @@ export class LiveBoard {
     if (this.document.fullscreenElement) void this.document.exitFullscreen();
     else void this.document.documentElement.requestFullscreen?.().catch(() => undefined);
   }
-}
-
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  const groups: T[][] = [];
-  for (let i = 0; i < items.length; i += size) groups.push(items.slice(i, i + size));
-  return groups;
 }

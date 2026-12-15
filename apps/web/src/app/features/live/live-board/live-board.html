@@ -109,9 +109,26 @@
     }
   </main>
 
-  <!-- Marca do contratante e páginas da tabela: sempre visíveis. -->
-  <div class="mt-[1vh] flex items-center justify-between gap-[2vh] border-t border-live-line px-[1.6vh] pt-[1.2vh]">
-    <app-brand-logo />
+  <!-- Marca do contratante e páginas da tabela: sempre visíveis. Com patrocinador, ficam à esquerda do letreiro. -->
+  @if (sponsors().length) {
+    <div class="mt-[1vh] flex h-[15.5vh] shrink-0 items-stretch gap-[2vh]">
+      <div class="flex max-w-[30vh] shrink-0 flex-col justify-center gap-[2vh] px-[1.6vh]">
+        <app-brand-logo />
+        <ng-container [ngTemplateOutlet]="pageDots" />
+      </div>
+      <footer aria-label="Patrocinadores" class="min-w-0 flex-1">
+        <app-sponsor-marquee [sponsors]="sponsors()" />
+      </footer>
+    </div>
+  } @else {
+    <div class="mt-[1vh] flex items-center justify-between gap-[2vh] border-t border-live-line px-[1.6vh] pt-[1.2vh]">
+      <app-brand-logo />
+      <ng-container [ngTemplateOutlet]="pageDots" />
+    </div>
+  }
+
+  <!-- ng-template: um pedaço de tela que só aparece onde o ngTemplateOutlet mandar; evita repetir as bolinhas. -->
+  <ng-template #pageDots>
     @if (pageCount() > 1) {
       <p class="flex items-center gap-[0.8vh] text-[1.8vh] text-live-muted">
         @for (p of pages(); track p) {
@@ -120,21 +137,7 @@
         <span class="ml-[0.6vh]"><span class="sr-only">Página </span>{{ currentPage() + 1 }}/{{ pageCount() }}</span>
       </p>
     }
-  </div>
-
-  <!-- Patrocinadores em rodízio; sem nenhum cadastrado, a faixa nem aparece. -->
-  @if (sponsorGroup().length) {
-    <footer aria-label="Patrocinadores" class="mt-[1vh] flex min-h-[8vh] items-center justify-center gap-[4vh] rounded-[1vh] bg-live-surface px-[2vh] py-[1vh]">
-      @for (s of sponsorGroup(); track logoKey(s)) {
-        @if (failedLogos().has(logoKey(s))) {
-          <span class="text-[2.4vh] font-bold">{{ s.name }}</span>
-        } @else {
-          <!-- (error): o navegador avisa quando a imagem não carrega (URL quebrada, fora do ar); trocamos pelo nome. -->
-          <img [src]="s.logoUrl" [alt]="s.name" class="max-h-[7vh] max-w-[20vw] w-auto object-contain" (error)="logoFailed(s)" />
-        }
-      }
-    </footer>
-  }
+  </ng-template>
 
   <!-- Aparece só ao mexer o mouse/teclado; some em 3 s para não ficar na TV. -->
   @if (controlsVisible()) {
