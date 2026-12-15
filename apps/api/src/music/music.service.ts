@@ -163,7 +163,11 @@ export async function removeTrack(ctx: MusicContext, id: string, userId: string)
     const track = await tx.musicTrack.findUnique({ where: { id } });
     if (!track) throw notFound();
     await tx.musicTrack.delete({ where: { id } });
-    await tx.auditLog.create({ data: { entityType: 'music', entityId: id, action: 'music.remove', before: { title: track.title, sizeBytes: track.sizeBytes }, userId } });
+    // Envio que falhou nunca esteve na lista: só libera a vaga.
+    if (track.status === 'READY') {
+      const before = { title: track.title, sizeBytes: track.sizeBytes };
+      await tx.auditLog.create({ data: { entityType: 'music', entityId: id, action: 'music.remove', before, userId } });
+    }
     return track;
   });
   await removeFiles(ctx, [track.path]);

@@ -198,4 +198,11 @@ describe('editar', () => {
     expect(await audits('music.remove')).toHaveLength(2);
     expect((await org('DELETE', `/api/music/tracks/${b.id}`)).statusCode).toBe(404);
   });
+
+  it('envio que falhou pode ser descartado na hora, sem auditoria (nunca esteve na lista)', async () => {
+    const { id } = (await create()).json();
+    expect((await org('DELETE', `/api/music/tracks/${id}`)).statusCode).toBe(204);
+    expect(await db.musicTrack.count()).toBe(0);
+    expect(await audits('music.remove')).toEqual([]);
+  });
 });

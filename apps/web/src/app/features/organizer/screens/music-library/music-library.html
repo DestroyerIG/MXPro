@@ -1,0 +1,78 @@
+<h2 class="text-lg font-bold">Músicas do telão</h2>
+<p class="mt-1 text-sm text-ink-2">
+  Tocam em sequência, sem aparecer nada na tela, nas TVs com a música ligada. A lista vale para todos os eventos.
+</p>
+<p class="mt-1 text-xs text-ink-2">
+  Tocar música em evento público pode exigir pagamento ao ECAD. A responsabilidade é do organizador.
+</p>
+
+@if (library.hasValue()) {
+  @if (!library.value().configured) {
+    <p class="mt-4 rounded-md border border-line bg-surface px-4 py-3 text-sm font-bold">Falta configurar o armazenamento de músicas no servidor.</p>
+  } @else {
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <!-- O <input type="file"> fica escondido; o botão abre a escolha dos arquivos. -->
+      <input #file type="file" multiple class="hidden" accept=".mp3,audio/mpeg" aria-label="Arquivos MP3" (change)="onFiles(file)" />
+      <button uiButton type="button" [disabled]="uploading() !== null || tracks().length >= max" (click)="file.click()">Enviar músicas</button>
+      <span class="text-xs text-ink-2">{{ tracks().length }} de {{ max }} • MP3 de até 15 MB</span>
+    </div>
+
+    @if (uploading(); as u) {
+      <div class="mt-3 max-w-xl text-sm">
+        <p role="status">Enviando {{ u.index }} de {{ u.total }}: {{ u.name }}</p>
+        <p class="mt-1 flex items-center gap-2">
+          <progress class="h-2 w-full" max="100" [value]="u.percent" aria-label="Progresso do envio"></progress>
+          <span class="w-12 text-right">{{ u.percent }}%</span>
+        </p>
+      </div>
+    }
+
+    @if (uploadErrors().length) {
+      <ul role="alert" class="mt-3 grid gap-1 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">
+        @for (message of uploadErrors(); track $index) {
+          <li>{{ message }}</li>
+        }
+      </ul>
+    }
+
+    @if (tracks().length) {
+      <ol class="mt-4 grid gap-3">
+        @for (t of tracks(); track t.id; let i = $index; let first = $first; let last = $last) {
+          <li class="grid items-center gap-3 rounded-lg border border-line bg-surface p-3 lg:grid-cols-[2rem_minmax(0,1fr)_4.5rem_16rem_auto]">
+            <span class="text-sm font-bold text-ink-2">{{ i + 1 }}</span>
+            <input
+              #title
+              type="text"
+              class="h-10 min-w-0 rounded-md border border-control bg-surface px-3 text-sm"
+              maxlength="80"
+              [attr.aria-label]="'Título da música ' + (i + 1)"
+              [value]="t.title"
+              [disabled]="busy()"
+              (change)="rename(t, title)"
+            />
+            <span class="text-xs text-ink-2">{{ megabytes(t) }}</span>
+            <audio controls preload="none" class="h-10 w-full" [src]="t.url" [attr.aria-label]="'Ouvir ' + t.title"></audio>
+            <span class="flex gap-2">
+              <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Subir ' + t.title" [disabled]="first || busy()" (click)="move(i, -1)">Subir</button>
+              <button uiButton type="button" size="sm" variant="secondary" [attr.aria-label]="'Descer ' + t.title" [disabled]="last || busy()" (click)="move(i, 1)">Descer</button>
+              <button uiButton type="button" size="sm" variant="danger" [attr.aria-label]="'Remover ' + t.title" [disabled]="busy()" (click)="askRemove(t)">Remover</button>
+            </span>
+          </li>
+        }
+      </ol>
+    } @else {
+      <p class="mt-4 rounded-lg border border-dashed border-line-strong bg-surface p-6 text-ink-2">Nenhuma música enviada ainda.</p>
+    }
+  }
+} @else if (library.error()) {
+  <p role="alert" class="mt-4 rounded-md border-2 border-danger bg-surface px-4 py-3 text-sm font-bold text-danger-text">
+    Não foi possível carregar as músicas agora.
+    <button uiButton type="button" size="sm" variant="secondary" class="ml-2" (click)="library.reload()">Tentar de novo</button>
+  </p>
+} @else {
+  <p class="mt-4 text-sm text-ink-2" role="status">Carregando as músicas…</p>
+}
+
+<ui-confirm-dialog [heading]="'Remover ' + (pendingRemove()?.title ?? '') + '?'" confirmLabel="Remover" tone="danger" (confirmed)="confirmRemove()">
+  A música sai da lista de todas as TVs. Se estiver tocando, ela termina antes. Para usar de novo, envie o arquivo outra vez.
+</ui-confirm-dialog>

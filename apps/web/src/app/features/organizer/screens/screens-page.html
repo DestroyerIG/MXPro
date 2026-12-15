@@ -14,6 +14,7 @@
     <li>No navegador da TV, abra <strong class="font-mono text-ink" data-testid="tv-address">{{ tvAddress }}</strong>. Digite inteiro, com o <span class="font-mono">https://</span>: sem ele, algumas TVs abrem uma pesquisa do Google.</li>
     <li>Aparece um código de 4 números. Clique em <strong class="text-ink">Conectar TV</strong> e digite o código.</li>
     <li>Escolha o evento e o que mostrar. A TV muda sozinha para o telão e lembra a escolha nas próximas vezes.</li>
+    <li>Para ter música, aperte <strong class="text-ink">OK</strong> no controle com o código na tela. Muitas TVs só liberam o som assim, e podem pedir de novo se a página recarregar.</li>
   </ol>
 </section>
 
@@ -36,6 +37,7 @@
           <th scope="col">TV</th>
           <th scope="col">Mostrando</th>
           <th scope="col">Situação</th>
+          <th scope="col">Música</th>
           <th scope="col"><span class="sr-only">Ações</span></th>
         </tr>
       </thead>
@@ -46,6 +48,39 @@
             <td>{{ showing(s) }}</td>
             <td>
               <ui-status-badge [tone]="s.online ? 'ok' : 'idle'">{{ s.online ? 'Conectada' : 'Sem sinal' }}</ui-status-badge>
+            </td>
+            <td>
+              @let sound = soundOf(s);
+              <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label class="flex items-center gap-2">
+                  <input
+                    #music
+                    type="checkbox"
+                    class="size-4 shrink-0"
+                    [checked]="sound.musicEnabled"
+                    [attr.aria-label]="'Música em ' + s.name"
+                    (change)="changeSound(s, { musicEnabled: music.checked })"
+                  />
+                  {{ sound.musicEnabled ? 'Ligada' : 'Desligada' }}
+                </label>
+                <span class="flex items-center gap-2">
+                  <input
+                    #volume
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    class="w-24"
+                    [value]="sound.musicVolume"
+                    [attr.aria-label]="'Volume em ' + s.name"
+                    (change)="changeSound(s, { musicVolume: volume.valueAsNumber })"
+                  />
+                  <span class="w-10 text-xs text-ink-2">{{ sound.musicVolume }}%</span>
+                </span>
+                @if (soundBadge(s); as badge) {
+                  <ui-status-badge [tone]="badge.tone">{{ badge.label }}</ui-status-badge>
+                }
+              </span>
             </td>
             <td>
               <span class="flex justify-end gap-2">
@@ -62,7 +97,14 @@
       </tbody>
     </table>
   </div>
-  <p class="mt-2 text-xs text-ink-2">"Sem sinal": a TV está desligada, sem internet ou com outra página aberta.</p>
+  <p class="mt-2 text-xs text-ink-2">"Sem sinal": a TV está desligada, sem internet ou com outra página aberta. A TV obedece à música e ao volume em até 10 segundos.</p>
+  @if (severalPlaying()) {
+    <p class="mt-2 text-sm font-bold">As TVs não tocam sincronizadas. Prefira ligar a música em uma só.</p>
+  }
+}
+
+@if (isOrganizer()) {
+  <app-music-library class="mt-8 block border-t border-line pt-6" (changed)="list.reload()" />
 }
 
 <app-screen-dialog (saved)="onSaved($event)" />

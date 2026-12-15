@@ -1,11 +1,12 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { EventCategoryDto, ScreenDto } from '@mxpro/shared';
+import type { EventCategoryDto, Role, ScreenDto } from '@mxpro/shared';
 import { provideTestHttp, signInAs } from '../../../core/auth/session.testing';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { EVENTS_URL, eventCategoriesUrl } from '../events/events-api';
 import { DRAFT_STAGE_3, eventDto, settle } from '../events/events.testing';
+import { MUSIC_URL } from './music-api';
 import { SCREENS_URL } from './screens-api';
 import { ScreensPage } from './screens-page';
 
@@ -21,6 +22,9 @@ const screen = (patch: Partial<ScreenDto>): ScreenDto => ({
   categoryName: null,
   online: true,
   lastSeenAt: '2027-03-13T12:00:00.000Z',
+  musicEnabled: false,
+  musicVolume: 60,
+  soundStatus: null,
   ...patch,
 });
 const LARGADA = screen({});
@@ -52,19 +56,20 @@ describe('ScreensPage (/painel/teloes)', () => {
     };
   });
 
-  async function load(screens: ScreenDto[] = [LARGADA, BOX]) {
+  async function load(screens: ScreenDto[] = [LARGADA, BOX], { role = 'SECRETARY' as Role, musicTrackCount = 2 } = {}) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestHttp()] });
     http = TestBed.inject(HttpTestingController);
-    await signInAs('SECRETARY');
+    await signInAs(role);
     fixture = TestBed.createComponent(ScreensPage);
     el = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();
-    await flushList(screens);
+    await flushList(screens, musicTrackCount);
   }
-  async function flushList(screens: ScreenDto[]) {
+  async function flushList(screens: ScreenDto[], musicTrackCount = 2) {
     await settle();
     TestBed.tick();
-    http.expectOne((r) => r.url === SCREENS_URL).flush({ screens });
+    http.expectOne((r) => r.url === SCREENS_URL).flush({ screens, musicTrackCount });
+    http.match(MUSIC_URL).forEach((r) => r.flush({ configured: true, tracks: [] }));
     await settle();
     await fixture.whenStable();
   }
@@ -213,5 +218,92 @@ describe('ScreensPage (/painel/teloes)', () => {
     await flushList([BOX]);
     expect(toasts()).toContain('TV da largada desconectada.');
     expect(rows()).toHaveLength(1);
+  });
+
+  describe('música de fundo', () => {
+    const SOUND = `${SCREENS_URL}/s-1/sound`;
+    const box = () => rowOf('TV da largada').querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const volume = () => rowOf('TV da largada').querySelector<HTMLInputElement>('input[type="range"]')!;
+    const badges = (name: string) => Array.from(rowOf(name).querySelectorAll('ui-status-badge')).map(text);
+    const SYNC = 'As TVs não tocam sincronizadas. Prefira ligar a música em uma só.';
+    const setVolume = async (value: string) => {
+      volume().value = value;
+      volume().dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+    };
+
+    it('a secretaria liga e muda o volume, mas não vê a biblioteca', async () => {
+      await load();
+      expect(el.querySelector('app-music-library')).toBeNull();
+      http.expectNone(MUSIC_URL);
+      expect(box().checked).toBe(false);
+      box().click();
+      await settle();
+      const patch = http.expectOne(SOUND);
+      expect(patch.request.method).toBe('PATCH');
+      expect(patch.request.body).toEqual({ musicEnabled: true, musicVolume: 60 });
+      patch.flush(screen({ musicEnabled: true }));
+      await flushList([screen({ musicEnabled: true }), BOX]);
+      expect(box().checked).toBe(true);
+    });
+
+    it('o organizador vê a biblioteca', async () => {
+      await load([LARGADA], { role: 'ORGANIZER' });
+      expect(text(el.querySelector('app-music-library')!)).toContain('Nenhuma música enviada ainda.');
+    });
+
+    it('situação do som: só com a música ligada e a TV conectada', async () => {
+      const on = (patch: Partial<ScreenDto>) => screen({ musicEnabled: true, ...patch });
+      await load([
+        on({ id: '1', name: 'TV 1', soundStatus: 'PLAYING' }),
+        on({ id: '2', name: 'TV 2', soundStatus: 'BLOCKED' }),
+        on({ id: '3', name: 'TV 3', soundStatus: 'ERROR' }),
+        on({ id: '4', name: 'TV 4', soundStatus: null }),
+        on({ id: '5', name: 'TV 5', soundStatus: 'PLAYING', online: false }),
+        screen({ id: '6', name: 'TV 6', soundStatus: 'PLAYING' }),
+      ]);
+      expect(badges('TV 1')).toEqual(['Conectada', 'Tocando']);
+      expect(badges('TV 2')).toEqual(['Conectada', 'Aguardando OK na TV']);
+      expect(badges('TV 3')).toEqual(['Conectada', 'Erro nas músicas']);
+      expect(badges('TV 4')).toEqual(['Conectada']);
+      expect(badges('TV 5')).toEqual(['Sem sinal']);
+      expect(badges('TV 6')).toEqual(['Conectada']);
+      expect(text(el)).toContain(SYNC);
+    });
+
+    it('ligada sem nenhuma música: avisa; uma TV só ligada não fala de sincronia', async () => {
+      await load([screen({ musicEnabled: true }), BOX], { musicTrackCount: 0 });
+      expect(badges('TV da largada')).toEqual(['Conectada', 'Nenhuma música enviada']);
+      expect(text(el)).not.toContain(SYNC);
+    });
+
+    it('erro ao gravar: o volume volta e a mensagem aparece', async () => {
+      await load();
+      await setVolume('90');
+      await settle();
+      http.expectOne(SOUND).flush({ code: 'SCREEN_NOT_FOUND', message: 'TV não encontrada.' }, { status: 404, statusText: 'Not Found' });
+      await flushList([LARGADA, BOX]);
+      expect(volume().value).toBe('60');
+      expect(toasts()).toContain('TV não encontrada.');
+    });
+
+    it('dois ajustes seguidos: grava um de cada vez e fica o último, mesmo com a lista recarregando no meio', async () => {
+      await load();
+      await setVolume('70');
+      await settle();
+      const first = http.expectOne(SOUND);
+      await setVolume('80');
+      await settle();
+      http.expectNone(SOUND); // espera o primeiro
+      first.flush(screen({ musicVolume: 70 }));
+      await settle();
+      await fixture.whenStable();
+      expect(volume().value).toBe('80');
+      const second = http.expectOne(SOUND);
+      expect(second.request.body).toEqual({ musicEnabled: false, musicVolume: 80 });
+      second.flush(screen({ musicVolume: 80 }));
+      await flushList([screen({ musicVolume: 80 }), BOX]);
+      expect(volume().value).toBe('80');
+    });
   });
 });
