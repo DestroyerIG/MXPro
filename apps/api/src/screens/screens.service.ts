@@ -4,14 +4,20 @@ import {
   type CreateScreenResponse,
   SCREEN_ONLINE_WINDOW_MS,
   SCREEN_PAIRING_TTL_MIN,
+  SCREEN_SOUND_STATUSES,
   type ScreenDto,
+  type ScreenListDto,
+  type ScreenSoundStatus,
   type ScreenStateDto,
   pairScreenSchema,
   updateScreenSchema,
+  updateScreenSoundSchema,
 } from '@mxpro/shared';
 import { generateSessionToken, hashSessionToken } from '../auth/session-token.ts';
 import { AppError } from '../errors.ts';
 import { fieldError } from '../events/event-guard.ts';
+import type { MusicStorage } from '../music/music-storage.ts';
+import { readyTracks } from '../music/music.service.ts';
 
 /**
  * Telões por código de pareamento (ADR 0013). A TV só tem um token aleatório (o mesmo padrão da sessão: só o
@@ -50,11 +56,23 @@ export async function createScreen(db: PrismaClient, now: Date): Promise<CreateS
   throw new AppError(503, 'TRY_AGAIN', 'Não foi possível gerar o código agora. Tente de novo.');
 }
 
-/** O que a TV deve mostrar. Também marca a TV como vista agora ("conectada" no painel). */
-export async function getScreenState(db: PrismaClient, token: string, now: Date): Promise<ScreenStateDto> {
+const soundStatusOf = (value: string | null | undefined): ScreenSoundStatus | null =>
+  SCREEN_SOUND_STATUSES.find((s) => s === value?.toUpperCase()) ?? null;
+
+/**
+ * O que a TV deve mostrar e tocar. Também marca a TV como vista agora ("conectada" no painel) e guarda a situação
+ * do som que ela contou (`sound`: valor cru do cabeçalho).
+ */
+export async function getScreenState(
+  db: PrismaClient,
+  storage: MusicStorage | null,
+  token: string,
+  sound: string | undefined,
+  now: Date,
+): Promise<ScreenStateDto> {
   if (!TOKEN_PATTERN.test(token)) throw screenNotFound();
   const screen = await db.screen
-    .update({ where: { tokenHash: hashSessionToken(token) }, data: { lastSeenAt: now } })
+    .update({ where: { tokenHash: hashSessionToken(token) }, data: { lastSeenAt: now, soundStatus: soundStatusOf(sound) } })
     .catch((err: unknown) => {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return null;
       throw err;
@@ -65,7 +83,10 @@ export async function getScreenState(db: PrismaClient, token: string, now: Date)
     return { status: 'PENDING', code: screen.pairingCode!, expiresAt: screen.pairingExpiresAt.toISOString() };
   }
   // Categoria sem evento (o evento foi apagado) não vale: a TV fica "sem evento".
-  return { status: 'PAIRED', name: screen.name!, eventId: screen.eventId, categoryId: screen.eventId ? screen.categoryId : null };
+  const state = { status: 'PAIRED' as const, name: screen.name!, eventId: screen.eventId, categoryId: screen.eventId ? screen.categoryId : null };
+  if (!screen.musicEnabled || !screen.eventId || !storage) return state;
+  const tracks = (await readyTracks(db, storage)).map(({ id, url }) => ({ id, url }));
+  return { ...state, music: { volume: screen.musicVolume, tracks } };
 }
 
 /** Evento público com a categoria (se houver); senão erro no campo. */
@@ -86,6 +107,9 @@ const screenSelect = {
   eventId: true,
   categoryId: true,
   lastSeenAt: true,
+  musicEnabled: true,
+  musicVolume: true,
+  soundStatus: true,
   event: { select: { name: true } },
   category: { select: { name: true } },
 } satisfies Prisma.ScreenSelect;
@@ -101,6 +125,9 @@ function toDto(s: Prisma.ScreenGetPayload<{ select: typeof screenSelect }>, now:
     categoryName: hasEvent ? (s.category?.name ?? null) : null,
     online: now.getTime() - s.lastSeenAt.getTime() <= SCREEN_ONLINE_WINDOW_MS,
     lastSeenAt: s.lastSeenAt.toISOString(),
+    musicEnabled: s.musicEnabled,
+    musicVolume: s.musicVolume,
+    soundStatus: soundStatusOf(s.soundStatus),
   };
 }
 
@@ -111,10 +138,11 @@ const auditView = (s: { name: string | null; eventId: string | null; categoryId:
   categoryId: s.categoryId,
 });
 
-/** TVs conectadas, em ordem de nome. */
-export async function listScreens(db: PrismaClient, now: Date): Promise<ScreenDto[]> {
+/** TVs conectadas, em ordem de nome, e quantas músicas há para tocar. */
+export async function listScreens(db: PrismaClient, storage: MusicStorage | null, now: Date): Promise<ScreenListDto> {
   const screens = await db.screen.findMany({ where: { pairedAt: { not: null } }, select: screenSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
-  return screens.map((s) => toDto(s, now));
+  const musicTrackCount = storage ? await db.musicTrack.count({ where: { status: 'READY' } }) : 0;
+  return { screens: screens.map((s) => toDto(s, now)), musicTrackCount };
 }
 
 /** Conecta a TV que mostra o código. Código errado ou vencido: erro no campo, sem dizer qual dos dois. */
@@ -155,6 +183,20 @@ export async function updateScreen(db: PrismaClient, id: string, body: unknown, 
       await tx.auditLog.create({ data: { entityType: 'screen', entityId: id, action: 'screen.update', before: auditView(before), after, userId } });
     }
     return toDto(updated, now);
+  });
+}
+
+/** Liga, desliga ou muda o volume da música de uma TV. Ela obedece na próxima pergunta (até 10 s). */
+export async function updateScreenSound(db: PrismaClient, id: string, body: unknown, userId: string, now: Date): Promise<ScreenDto> {
+  const after = updateScreenSoundSchema.parse(body ?? {});
+  return db.$transaction(async (tx) => {
+    const before = await tx.screen.findFirst({ where: { id, pairedAt: { not: null } }, select: { musicEnabled: true, musicVolume: true } });
+    if (!before) throw new AppError(404, 'SCREEN_NOT_FOUND', 'TV não encontrada.');
+    if (before.musicEnabled !== after.musicEnabled || before.musicVolume !== after.musicVolume) {
+      await tx.screen.update({ where: { id }, data: after });
+      await tx.auditLog.create({ data: { entityType: 'screen', entityId: id, action: 'screen.sound', before, after, userId } });
+    }
+    return toDto(await tx.screen.findUniqueOrThrow({ where: { id }, select: screenSelect }), now);
   });
 }
 

@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { PairScreenRequest, ScreenDto, UpdateScreenRequest } from '@mxpro/shared';
+import type { PairScreenRequest, ScreenDto, UpdateScreenRequest, UpdateScreenSoundRequest } from '@mxpro/shared';
 import { firstValueFrom } from 'rxjs';
 
 export const SCREENS_URL = '/api/screens';
@@ -15,6 +15,10 @@ export class ScreensApi {
   }
   update(id: string, body: UpdateScreenRequest): Promise<ScreenDto> {
     return firstValueFrom(this.http.patch<ScreenDto>(`${SCREENS_URL}/${id}`, body));
+  }
+  /** Música e volume: a TV obedece em até 10 s. */
+  updateSound(id: string, body: UpdateScreenSoundRequest): Promise<ScreenDto> {
+    return firstValueFrom(this.http.patch<ScreenDto>(`${SCREENS_URL}/${id}/sound`, body));
   }
   remove(id: string): Promise<void> {
     return firstValueFrom(this.http.delete<void>(`${SCREENS_URL}/${id}`));

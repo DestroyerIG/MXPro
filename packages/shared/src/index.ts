@@ -23,3 +23,4 @@ export * from './payment-settings.js';
 export * from './service-fee.js';
 export * from './staff-users.js';
 export * from './screens.js';
+export * from './music.js';

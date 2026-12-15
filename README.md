@@ -157,6 +157,9 @@ Configurar → Inscrições → Check-in → Largada → Cronometragem → Resul
   - **telões por código** (`/telao`): a TV mostra um código de 4 números; em **Telões** (`/painel/teloes`) a equipe
     digita o código, dá um nome à TV e escolhe o evento e a categoria. A TV lembra a escolha, e o painel troca à
     distância o que cada TV mostra e indica se ela está conectada (ADR 0013);
+  - **música de fundo** nas TVs conectadas por código: o organizador envia os MP3 em Telões, e a equipe liga a música e
+    ajusta o volume de cada TV. Nada aparece no telão
+    ([ADR 0015](docs/decisions/0015-musicas-do-telao-no-supabase-storage.md));
   - **patrocinadores** do evento (nome e URL do logo) em rodízio no rodapé do telão, cadastrados pelo organizador;
   - sem conexão, aparece "Sem conexão. Classificação atualizada às HH:MM"; ao voltar, retoma sozinho;
   - só nº, nome (completo ou iniciais, conforme a configuração) e equipe: nenhum dado pessoal nas rotas públicas.
@@ -323,7 +326,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/painel/inscricoes` | Inscritos - **Nova inscrição** (manual, já confirmada, sem Pix) - Check-in e vistoria: filtros (categoria, Pagos, Pendentes, Sem vistoria), busca por nome ou número, vistoria e troca do nº de largada com motivo; destaca "pago sem vaga" | Organizador / secretaria |
 | `/painel/eventos/:id/baterias/:heatId/grid` | Grid de largada da bateria: todos os pagos, na ordem da regra de largada (sorteio com semente registrada ou ordem de inscrição); avisa quem pagou depois e quem está sem vistoria | Organizador / secretaria |
 | `/painel/financeiro` | Conta do Mercado Pago que recebe as inscrições: conectar (OAuth), ver a conta e desconectar | Organizador |
-| `/painel/teloes` | Telões: conectar TV pelo código, trocar evento/categoria de cada uma à distância, ver se está conectada e desconectar | Organizador / secretaria |
+| `/painel/teloes` | Telões: conectar TV pelo código, trocar evento/categoria de cada uma à distância, ver se está conectada, ligar a música e o volume, e desconectar. O organizador também envia as músicas | Organizador / secretaria |
 | `/painel/resultados` · `?evento=<id>` | Resultados por categoria no dia: estado, baterias encerradas, não identificadas e os botões Revisar, PDF, Planilha e Reabrir (a secretaria também abre a lista; só os itens de Enduro têm link, para a grade) | Organizador / secretaria |
 | `/painel/resultados/:eventId/:eventCategoryId/:day` | Revisão da categoria no dia: correções por piloto, vincular/descartar "fora da lista", geral do dia, avisos depois da oficialização, histórico de revisões e Oficializar | Organizador |
 | `/painel/resultados/:eventId/enduro/:eventCategoryId/:day` | Grade de tempos do enduro (piloto × especial): digitar, corrigir com motivo e ver o resultado calculado; só leitura com o dia oficializado | Organizador / secretaria |
@@ -340,7 +343,7 @@ No pacote do front (`apps/web`): `pnpm exec ng build`, `pnpm exec ng test --watc
 | `/cronometragem/:heatId` | Tela de pista para tablet/celular: largada, passagens, penalidade, desclassificação, fora da lista, desfazer e bandeirada, com ou sem internet | Cronometrista / organizador |
 | `/ao-vivo` · `/ao-vivo/telao` | Levam ao evento publicado mais próximo de hoje (página pública ou telão); sem nenhum, "Nenhuma prova ao vivo" | Público (sem login) |
 | `/ao-vivo/:eventId` | Página pública do evento para celular: abas por categoria e dia, bateria em andamento, encerradas e geral do dia | Público (sem login) |
-| `/telao` · `?evento=<id ou atual>` | Tela da TV, página própria em `public/telao.html` que abre até em navegador de TV antigo (ADR 0014): mostra um código de 4 números até ser conectada em Telões; depois, o telão do evento e da categoria escolhidos no painel (ADR 0013) | Público (sem login) |
+| `/telao` · `?evento=<id ou atual>` | Tela da TV, página própria em `public/telao.html` que abre até em navegador de TV antigo (ADR 0014): mostra um código de 4 números até ser conectada em Telões; depois, o telão do evento e da categoria escolhidos no painel (ADR 0013), com música de fundo se ligada (ADR 0015) | Público (sem login) |
 | `/ao-vivo/:eventId/telao` · `?bateria=<id>` · `?categoria=<id ou nome curto>` | Telão: segue a bateria no ar (ou a fixada), rodízio de categorias e de patrocinadores | Público (sem login) |
 | `/componentes` | Catálogo do design system | Desenvolvimento |
 
@@ -414,9 +417,13 @@ aparelho, a cronometragem abre mesmo sem internet.
 | `GET /api/public/events/:id/logo` | Logo do evento **publicado** (cache longo; a URL leva `?v=<logoVersion>`); rascunho, encerrado, cancelado ou sem logo: `404` — público |
 | `POST /api/public/screens` | A TV pede um código: `{ token, code, expiresAt }` (4 números, 10 min; o token só aparece aqui e só o hash vai para o banco). 20/min por IP — público |
 | `GET /api/public/screens/me` | O que a TV mostra, com o token no cabeçalho `x-screen-token`: `PENDING` (código) ou `PAIRED` (`name, eventId, categoryId`). Código vencido, token desconhecido ou TV desconectada: `404 SCREEN_NOT_FOUND` — público |
-| `GET /api/screens` | TVs conectadas: nome, evento, categoria e `online` (perguntou nos últimos 45 s) — organizador e secretaria |
+| `GET /api/screens` | TVs conectadas: nome, evento, categoria, `online` (perguntou nos últimos 45 s) e som; `musicTrackCount` = músicas prontas — organizador e secretaria |
 | `POST /api/screens/pair` | Conecta a TV `{ code, name, eventId, categoryId\|null }`. Código errado/vencido, evento não publicado ou categoria fora do evento: `400` no campo. 10/min. Auditado — organizador e secretaria |
 | `PATCH`/`DELETE /api/screens/:id` | Troca `{ name, eventId, categoryId }` (a TV vê em até 10 s) ou desconecta (a TV volta a mostrar um código). Auditados — organizador e secretaria |
+| `PATCH /api/screens/:id/sound` | Música da TV `{ musicEnabled, musicVolume }` (0 a 100). Auditado — organizador e secretaria |
+| `GET /api/music` · `PUT /api/music/order` | Músicas do telão e a ordem `{ trackIds }` (a lista inteira; se mudou, `409 MUSIC_LIST_CHANGED`) — organizador |
+| `POST /api/music/tracks` · `POST /api/music/tracks/:id/confirm` | Reserva a vaga `{ fileName, sizeBytes }` e devolve o endereço de envio (2 h); depois do envio, confere o MP3 e põe na lista — organizador |
+| `PATCH`/`DELETE /api/music/tracks/:id` | Renomeia `{ title }` ou remove. Auditados — organizador |
 | `GET /api/public/live/current` | Evento publicado mais próximo de hoje (`{ eventId }`), para `/ao-vivo` sem evento — público |
 | `GET /api/public/live/events/:eventId` | Evento ao vivo: datas, local, fuso, categorias, dias, baterias com status e horário, patrocinadores e a bateria no ar. Só `PUBLISHED`/`FINISHED`; senão `404` — público |
 | `GET /api/public/live/heats/:heatId` | Classificação da bateria calculada pelo motor (também é o polling de reserva). Só nº, nome de exibição e equipe — público |
@@ -446,6 +453,10 @@ As rotas públicas do ao vivo têm rate limit de 300 requisições/min por IP, a
 `PUBLIC_RATE_LIMIT_PER_MIN` (inteiro ≥ 1, padrão 300; vale também para o PDF oficial). Aumente quando o público
 acompanhar a prova pelo mesmo Wi‑Fi ou pela mesma operadora. O stream não tem limite por IP, só o teto global. Atrás de proxy reverso, ligue `TRUST_PROXY=true` para o rate limit ver o IP real; o proxy precisa
 deixar o stream sem buffering e com timeout longo ([ADR 0007](docs/decisions/0007-resultados-ao-vivo-sse.md)).
+
+As **músicas do telão** ficam no Supabase Storage: preencha `SUPABASE_URL` e `SUPABASE_SECRET_KEY` (e `MUSIC_BUCKET`, se o
+bucket não se chamar `telao-musicas`). O bucket precisa ser **público**, com limite de 15 MB por arquivo e só
+`audio/mpeg`. Sem as variáveis, o recurso fica desligado e o resto funciona.
 
 > Na tela de cronometragem, em modo de desenvolvimento, a opção **"Simular queda de internet"** permite testar o
 > fluxo offline sem desligar a rede. O service worker só existe no build de produção: para testar o app abrindo

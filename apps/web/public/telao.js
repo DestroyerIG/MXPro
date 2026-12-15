@@ -34,6 +34,13 @@
   var SINGLE_PAGE_MS = 15000;
   var SPONSORS_PER_PAGE = 4;
   var MOVED_UP_MS = 1500;
+  var MUSIC_CHECK_MS = 5000;
+  /** Música que não anda por este tempo (rede ruim, arquivo com defeito): passa para a próxima. */
+  var MUSIC_STALL_MS = 20000;
+  /** Nenhuma música tocou: espera isto antes de tentar de novo. */
+  var MUSIC_RETRY_MS = 30000;
+  /** Navegador antigo não avisa que bloqueou o som: confere depois deste tempo se a música começou. */
+  var MUSIC_BLOCK_CHECK_MS = 1000;
 
   var tela = document.getElementById('tela');
   var botaoCheia = document.getElementById('cheia');
@@ -44,6 +51,8 @@
   var lastHtml = '';
   /** Redesenha o aviso atual (código, sem internet…) quando a marca chega. */
   var repaintMessage = null;
+  /** Código que está na tela, ou null: liberar o som troca o aviso debaixo dele. */
+  var codeOnScreen = null;
   /** Logos que não carregaram nesta TV (ex.: formato que o navegador não conhece): no lugar, o nome. */
   var failedLogos = {};
 
@@ -98,7 +107,11 @@
       finish(status, data);
     };
     xhr.open(method, url, true);
-    if (token) xhr.setRequestHeader('x-screen-token', token);
+    if (token) {
+      xhr.setRequestHeader('x-screen-token', token);
+      var sound = soundState();
+      if (sound) xhr.setRequestHeader('x-screen-sound', sound);
+    }
     xhr.send(null);
   }
 
@@ -204,6 +217,7 @@
   }
 
   function showMessage(inner) {
+    codeOnScreen = null;
     repaintMessage = function () {
       tela.className = '';
       setHtml('<div class="center"><div><p class="brand">' + brandHtml() + '</p>' + inner + '</div></div>');
@@ -215,7 +229,9 @@
     showMessage(
       '<p><b>Código desta TV</b></p><p class="code" id="codigo">' + esc(code) + '</p>' +
       '<p>No painel, abra <b>Telões</b> &rarr; <b>Conectar TV</b> e digite este código.</p>' +
-      '<p class="small muted">O código vale 10 minutos. Depois aparece outro sozinho.</p>');
+      '<p class="small muted">O código vale 10 minutos. Depois aparece outro sozinho.</p>' +
+      (audio ? '<p class="small muted">' + (soundUnlocked ? 'Som liberado.' : 'Para ter música, aperte OK no controle.') + '</p>' : ''));
+    codeOnScreen = code;
   }
 
   // ── pareamento (ADR 0013) ───────────────────────────────────────────────────────────────────────────────────────
@@ -245,6 +261,7 @@
       if (status === 404) {
         // Código vencido ou TV desconectada no painel: esquece o token e pede um código novo já.
         setToken(null);
+        setMusic(null);
         closeBoard();
         pairingCycle();
         return;
@@ -254,6 +271,7 @@
         return;
       }
       if (data.status === 'PENDING') {
+        setMusic(null);
         closeBoard();
         showCode(data.code);
         setTimeout(pairingCycle, PENDING_POLL_MS);
@@ -265,8 +283,220 @@
         closeBoard();
         showMessage('<p><b>' + esc(data.name) + ' está conectada, mas sem evento.</b></p><p class="muted">Escolha o evento no painel, em Telões.</p>');
       }
+      setMusic(data.eventId ? data.music : null);
       setTimeout(pairingCycle, PAIRED_POLL_MS);
     });
+  }
+
+  // ── música de fundo (ADR 0015) ──────────────────────────────────────────────────────────────────────────────────
+
+  /*
+   * Nada aparece no telão: quem conta como está o som é o painel (cabeçalho x-screen-sound). O tocador fica fora de
+   * #tela, então trocar de categoria ou de evento não corta a música. Qualquer falha daqui morre aqui: o ranking
+   * não depende deste trecho.
+   */
+
+  /** O tocador, ou null: TV sem suporte, ou telão aberto direto num evento. */
+  var audio = null;
+  /** O que o painel mandou tocar ({ volume, tracks }), ou null = desligada. */
+  var music = null;
+  /** Faixa carregada no tocador (id) e a posição dela na lista. */
+  var trackId = null;
+  var trackIndex = 0;
+  /** Alguém já apertou uma tecla e o navegador deixou tocar. */
+  var soundUnlocked = false;
+  /** O navegador recusou tocar: espera uma tecla. */
+  var soundBlocked = false;
+  /** Nenhuma música tocou: aguardando a nova tentativa. */
+  var musicBroken = false;
+  /** Falhas seguidas, sem nenhuma música andar no meio. */
+  var musicFailures = 0;
+  /** Cada play ou pausa: a resposta de um play antigo não vale mais. */
+  var playAttempt = 0;
+  var lastTime = 0;
+  var progressAt = 0;
+
+  /**
+   * Protege tudo o que mexe no tocador: TV com áudio pela metade pode dar erro em qualquer ponto, e um erro solto
+   * pararia as perguntas ao painel. Deu erro: desiste do som, e o painel mostra "Erro nas músicas".
+   */
+  function guarded(fn) {
+    return function (arg) {
+      var broken;
+      try {
+        fn(arg);
+      } catch (e) {
+        broken = audio;
+        audio = null;
+        try {
+          if (broken) broken.pause();
+        } catch (e2) {
+          // nem pausar funciona: não há mais o que fazer
+        }
+      }
+    };
+  }
+
+  /** Como está o som, para o painel; null = sem música. */
+  function soundState() {
+    if (!music || !music.tracks.length) return null;
+    if (!audio || musicBroken) return 'error';
+    return soundBlocked ? 'blocked' : 'playing';
+  }
+
+  /** Um décimo de segundo de silêncio (WAV): tocar isto no toque do controle libera o som para depois. */
+  function silence() {
+    var samples = '';
+    while (samples.length < 4 * 267) samples += 'gICA';
+    return 'data:audio/wav;base64,UklGRkYDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSIDAACA' + samples;
+  }
+
+  function trackPosition(id) {
+    for (var i = 0; i < music.tracks.length; i++) {
+      if (music.tracks[i].id === id) return i;
+    }
+    return -1;
+  }
+
+  function startAudio() {
+    var mine = ++playAttempt;
+    var result;
+    progressAt = now();
+    try {
+      result = audio.play();
+    } catch (e) {
+      if (music) trackFailed();
+      return;
+    }
+    if (result && result.then) {
+      // Os outros motivos não são bloqueio: AbortError é troca de música, e arquivo ruim chega pelo evento `error`.
+      result.then(null, function (e) {
+        if (mine === playAttempt && e && e.name === 'NotAllowedError') block();
+      });
+    } else {
+      setTimeout(function () {
+        if (mine === playAttempt && music && audio && audio.paused) block();
+      }, MUSIC_BLOCK_CHECK_MS);
+    }
+  }
+
+  function block() {
+    soundUnlocked = false;
+    soundBlocked = true;
+  }
+
+  function playTrack(index) {
+    trackIndex = index < music.tracks.length ? index : 0;
+    trackId = music.tracks[trackIndex].id;
+    lastTime = 0;
+    audio.src = music.tracks[trackIndex].url;
+    startAudio();
+  }
+
+  function nextTrack() {
+    if (!music || !music.tracks.length) {
+      trackId = null;
+      return;
+    }
+    var at = trackPosition(trackId);
+    // Removida enquanto tocava: quem ocupou o lugar dela é a próxima.
+    playTrack(at < 0 ? trackIndex : at + 1);
+  }
+
+  function trackFailed() {
+    musicFailures++;
+    if (musicFailures < music.tracks.length) {
+      nextTrack();
+      return;
+    }
+    musicBroken = true;
+    setTimeout(guarded(function () {
+      musicBroken = false;
+      musicFailures = 0;
+      if (music && audio) nextTrack();
+    }), MUSIC_RETRY_MS);
+  }
+
+  /** O que o painel mandou nesta pergunta. Falha de rede não chama isto: a música segue. */
+  var setMusic = guarded(function (data) {
+    var wasOn = !!music;
+    var at;
+    music = data || null;
+    if (!audio) return;
+    if (!music) {
+      if (wasOn && trackId !== null) {
+        playAttempt++;
+        audio.pause();
+      }
+      return;
+    }
+    if (!music.tracks.length) return; // removeram todas: a atual termina e para
+    audio.volume = music.volume / 100;
+    at = trackId === null ? -1 : trackPosition(trackId);
+    if (at >= 0) trackIndex = at;
+    if (musicBroken) return;
+    if (trackId === null) playTrack(0);
+    else if (!wasOn) {
+      // Continua de onde parou; se a faixa saiu da lista ou deu erro, começa a que está no lugar dela.
+      if (at < 0 || audio.error) playTrack(trackIndex);
+      else startAudio();
+    }
+  });
+
+  /** Tecla ou clique: só assim muitos navegadores deixam tocar som. */
+  function unlockSound() {
+    if (!audio) return;
+    if (music && music.tracks.length) {
+      if (soundBlocked) startAudio();
+    } else if (!soundUnlocked) {
+      trackId = null;
+      audio.src = silence();
+      startAudio();
+    }
+  }
+
+  function checkProgress() {
+    if (!audio) return;
+    if (!music || trackId === null || soundBlocked || musicBroken) {
+      progressAt = now();
+      return;
+    }
+    if (audio.currentTime !== lastTime) {
+      lastTime = audio.currentTime;
+      progressAt = now();
+      musicFailures = 0;
+    } else if (now() - progressAt >= MUSIC_STALL_MS) {
+      trackFailed();
+    }
+  }
+
+  function setUpMusic() {
+    try {
+      audio = document.createElement('audio');
+      audio.preload = 'auto';
+      document.body.appendChild(audio);
+      if (!audio.play) audio = null;
+    } catch (e) {
+      audio = null;
+    }
+    if (!audio) return;
+    audio.addEventListener('playing', guarded(function () {
+      soundBlocked = false;
+      if (soundUnlocked) return;
+      soundUnlocked = true;
+      if (codeOnScreen) showCode(codeOnScreen);
+    }), false);
+    audio.addEventListener('ended', guarded(function () {
+      if (!audio || trackId === null) return; // desistiu do som, ou era o silêncio
+      musicFailures = 0;
+      nextTrack();
+    }), false);
+    audio.addEventListener('error', guarded(function () {
+      if (audio && music && trackId !== null && !musicBroken) trackFailed();
+    }), false);
+    document.addEventListener('keydown', guarded(unlockSound), false);
+    document.addEventListener('click', guarded(unlockSound), false);
+    setInterval(guarded(checkProgress), MUSIC_CHECK_MS);
   }
 
   // ── telão: dados ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -742,5 +972,8 @@
   var eventParam = queryParam('evento');
   if (eventParam === 'atual') openCurrentEvent();
   else if (eventParam) openBoard(eventParam, queryParam('categoria'), queryParam('bateria'));
-  else pairingCycle();
+  else {
+    setUpMusic();
+    pairingCycle();
+  }
 })();
