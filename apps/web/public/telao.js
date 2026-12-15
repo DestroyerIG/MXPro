@@ -32,7 +32,10 @@
   var ROWS_PER_PAGE = 10;
   var PAGE_MS = 10000;
   var SINGLE_PAGE_MS = 15000;
-  var SPONSORS_PER_PAGE = 4;
+  /** Letreiro dos patrocinadores: velocidade, altura do logo (a mesma do telao.html) e largura máxima em alturas. */
+  var SPONSOR_REM_PER_S = 1;
+  var LOGO_HEIGHT_REM = 1.35;
+  var LOGO_MAX_RATIO = 4;
   var MOVED_UP_MS = 1500;
   var MUSIC_CHECK_MS = 5000;
   /** Música que não anda por este tempo (rede ruim, arquivo com defeito): passa para a próxima. */
@@ -53,8 +56,8 @@
   var repaintMessage = null;
   /** Código que está na tela, ou null: liberar o som troca o aviso debaixo dele. */
   var codeOnScreen = null;
-  /** Logos que não carregaram nesta TV (ex.: formato que o navegador não conhece): no lugar, o nome. */
-  var failedLogos = {};
+  /** Patrocinadores que estão no letreiro ('' = sem letreiro). */
+  var sponsorsKey = '';
 
   // ── utilidades ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -220,6 +223,7 @@
     codeOnScreen = null;
     repaintMessage = function () {
       tela.className = '';
+      showSponsors([]);
       setHtml('<div class="center"><div><p class="brand">' + brandHtml() + '</p>' + inner + '</div></div>');
     };
     repaintMessage();
@@ -519,7 +523,7 @@
       event: null, onAir: null, onAirFromStream: false,
       heats: {}, days: {}, moves: {}, busy: {},
       source: null, sourceAt: 0, streamAt: 0, contactAt: now(), eventAt: 0, daysAt: 0,
-      current: null, page: 0, rotation: null, sponsorPage: 0, sponsorAt: now(), movedTimer: null, timer: null
+      current: null, page: 0, rotation: null, movedTimer: null, timer: null
     };
     board.timer = setInterval(tick, TICK_MS);
     tick();
@@ -642,10 +646,6 @@
     if (board.event) {
       refreshHeat(alive);
       refreshEnduro();
-    }
-    if (t - board.sponsorAt >= PAGE_MS) {
-      board.sponsorAt = t;
-      board.sponsorPage++;
     }
     render();
   }
@@ -861,25 +861,55 @@
     return { title: c ? c.categoryName + ' - ' + name : name, status: status };
   }
 
-  function sponsorsHtml() {
-    var all = board.event.sponsors;
-    if (!all.length) return '';
-    var start = (board.sponsorPage % Math.ceil(all.length / SPONSORS_PER_PAGE)) * SPONSORS_PER_PAGE;
-    var html = '<div id="patrocinio">';
-    for (var i = start; i < Math.min(all.length, start + SPONSORS_PER_PAGE); i++) {
-      html += failedLogos[all[i].logoUrl] ? '<span>' + esc(all[i].name) + '</span>' : '<img src="' + esc(all[i].logoUrl) + '" alt="' + esc(all[i].name) + '">';
-    }
-    return html + '</div>';
+  // ── patrocinadores: letreiro ────────────────────────────────────────────────────────────────────────────────────
+  // Fica fora do `#tela`, que é redesenhado a cada volta: dentro dele, a rolagem recomeçaria toda hora.
+
+  /** Mostra, troca ou tira (lista vazia) a faixa. Com a mesma lista, não mexe em nada. */
+  function showSponsors(list) {
+    var key = list.length ? JSON.stringify(list) : '';
+    if (key === sponsorsKey) return;
+    sponsorsKey = key;
+    var old = document.getElementById('patrocinio');
+    if (old) old.parentNode.removeChild(old);
+    if (!key) return;
+    var html = '';
+    for (var i = 0; i < list.length; i++) html += '<span><img src="' + esc(list[i].logoUrl) + '" alt="' + esc(list[i].name) + '"></span>';
+    var box = document.createElement('div');
+    box.id = 'patrocinio';
+    box.innerHTML = '<div id="letreiro"><div>' + html + '</div></div>';
+    document.body.appendChild(box);
+    var images = box.getElementsByTagName('img');
+    for (var j = 0; j < images.length; j++) watchLogo(images[j]);
   }
 
-  function watchLogos() {
-    var box = document.getElementById('patrocinio');
-    var images = box ? box.getElementsByTagName('img') : [];
-    function failed() {
-      failedLogos[this.getAttribute('src')] = true;
-      render();
-    }
-    for (var i = 0; i < images.length; i++) images[i].onerror = failed;
+  function watchLogo(img) {
+    img.onload = function () {
+      var ratio = img.naturalWidth / img.naturalHeight;
+      // Logo muito largo: menor na altura, sem deformar.
+      if (ratio > LOGO_MAX_RATIO) img.style.height = LOGO_HEIGHT_REM * LOGO_MAX_RATIO / ratio + 'rem';
+      img.className = 'pronto';
+      layoutSponsors();
+    };
+    // Logo que não carrega nesta TV (ex.: formato que o navegador não conhece): no lugar, o nome.
+    img.onerror = function () {
+      img.parentNode.innerHTML = '<b>' + esc(img.alt) + '</b>';
+      layoutSponsors();
+    };
+  }
+
+  /** Repete os logos até cada metade cobrir a faixa, e acerta a duração para a velocidade ser sempre a mesma. */
+  function layoutSponsors() {
+    var track = document.getElementById('letreiro');
+    if (!track) return;
+    var group = track.firstChild;
+    while (track.lastChild !== group) track.removeChild(track.lastChild);
+    var width = group.offsetWidth;
+    var copies = width ? Math.ceil(track.parentNode.offsetWidth / width) : 1;
+    for (var i = 1; i < copies * 2; i++) track.appendChild(group.cloneNode(true));
+    var rem = parseFloat(document.documentElement.style.fontSize);
+    var seconds = Math.max(1, copies * width / rem / SPONSOR_REM_PER_S) + 's';
+    track.style.webkitAnimationDuration = seconds;
+    track.style.animationDuration = seconds;
   }
 
   function render() {
@@ -902,16 +932,15 @@
     var pages = pageCount(slide);
     if (board.page >= pages) board.page = 0;
     var head = heading(slide);
-    var sponsors = sponsorsHtml();
-    tela.className = sponsors ? '' : 'sem-patrocinio';
-    var changed = setHtml(
+    tela.className = board.event.sponsors.length ? 'com-patrocinio' : 'sem-patrocinio';
+    showSponsors(board.event.sponsors);
+    setHtml(
       '<div id="topo" style="background:' + branding.primaryColor + '"><div id="situacao">' + esc(head.status) + '</div>' +
       '<div id="titulo">AO VIVO' + (head.title ? ' • ' + esc(head.title) : '') + '</div></div>' +
       (now() - board.contactAt > STALE_MS ? '<div id="aviso">Sem conexão. A classificação pode estar desatualizada; reconectando…</div>' : '') +
       '<div id="meio">' + (slide.enduro ? enduroTable(slide) : heatTable(slide)) + '</div>' +
       '<div id="rodape">' + (pages > 1 ? '<div id="paginas" class="muted">' + (board.page + 1) + '/' + pages + '</div>' : '') +
-      '<span class="brand">' + brandHtml() + '</span></div>' + sponsors);
-    if (changed) watchLogos();
+      '<span class="brand">' + brandHtml() + '</span></div>');
   }
 
   // ── tela cheia e tamanho ────────────────────────────────────────────────────────────────────────────────────────
@@ -922,6 +951,7 @@
     var height = window.innerHeight || root.clientHeight;
     var width = window.innerWidth || root.clientWidth;
     root.style.fontSize = Math.max(16, Math.min(height, width * 0.75) / 10) + 'px';
+    layoutSponsors();
   }
 
   function setUpFullscreen() {

@@ -10,8 +10,6 @@ import {
   LiveBoard,
   PAGE_ROTATION_MS,
   ROWS_PER_PAGE,
-  SPONSOR_ROTATION_MS,
-  SPONSORS_PER_PAGE,
 } from './live-board';
 
 /** 12 pilotos, líder com 7 voltas de 10 (como no PDF). */
@@ -384,17 +382,16 @@ describe('LiveBoard (telão)', () => {
     expect(moved).toEqual(['02']);
   });
 
-  it(`patrocinadores em rodízio, de ${SPONSORS_PER_PAGE} em ${SPONSORS_PER_PAGE} a cada ${SPONSOR_ROTATION_MS / 1000} s`, async () => {
+  it('patrocinadores: todos no letreiro, que não é refeito quando o evento atualiza', async () => {
     const event = liveEvent('h1', { heats: [summary('h1')], sponsors: sponsors(6) });
-    const { sponsorFooter, tick } = await setup(event);
-    const alts = () => Array.from(sponsorFooter()?.querySelectorAll('img') ?? []).map((img) => img.alt);
-    expect(alts()).toEqual(['Patrocinador 1', 'Patrocinador 2', 'Patrocinador 3', 'Patrocinador 4']);
+    const { sponsorFooter, stable } = await setup(event);
+    const named = () => Array.from(sponsorFooter()!.querySelectorAll('img')).filter((img) => img.alt !== '');
+    expect(named().map((img) => img.alt)).toEqual(sponsors(6).map((s) => s.name));
 
-    await tick(SPONSOR_ROTATION_MS);
-    expect(alts()).toEqual(['Patrocinador 5', 'Patrocinador 6']);
-
-    await tick(SPONSOR_ROTATION_MS);
-    expect(alts()).toEqual(['Patrocinador 1', 'Patrocinador 2', 'Patrocinador 3', 'Patrocinador 4']);
+    const before = named();
+    feed.event.set({ ...event, sponsors: sponsors(6) });
+    stable();
+    expect(named()).toEqual(before);
   });
 
   it('sem patrocinadores, o rodapé de patrocinadores some', async () => {
@@ -408,7 +405,7 @@ describe('LiveBoard (telão)', () => {
     const { sponsorFooter, stable } = await setup(event);
     sponsorFooter()!.querySelector('img')!.dispatchEvent(new Event('error'));
     stable();
-    expect(sponsorFooter()!.querySelectorAll('img')).toHaveLength(1);
+    expect(sponsorFooter()!.querySelector('img[alt="Patrocinador 1"]')).toBeNull();
     expect(sponsorFooter()!.textContent).toContain('Patrocinador 1');
   });
 

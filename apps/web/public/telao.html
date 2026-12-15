@@ -33,12 +33,24 @@
     /* O meio comporta sempre o cabeçalho da tabela + 10 linhas, com ou sem patrocinador. */
     #meio { position: absolute; top: 1.22rem; left: .12rem; right: .12rem; bottom: 1.8rem; }
     #rodape { position: absolute; left: .12rem; right: .12rem; bottom: 1.15rem; height: .6rem; line-height: .6rem; padding: 0 .16rem; border-top: 1px solid #22262d; }
+    #paginas { float: right; font-size: .2rem; }
     .sem-patrocinio #meio { bottom: .85rem; }
     .sem-patrocinio #rodape { bottom: .1rem; }
-    #paginas { float: right; font-size: .2rem; }
-    #patrocinio { position: absolute; left: .12rem; right: .12rem; bottom: .12rem; height: .95rem; line-height: .95rem; background: #1a1d23; border-radius: .1rem; text-align: center; overflow: hidden; white-space: nowrap; }
-    #patrocinio img { max-height: .7rem; max-width: 20%; margin: 0 .2rem; vertical-align: middle; }
-    #patrocinio span { margin: 0 .2rem; font-weight: bold; }
+    /* Com patrocinador: a marca e a página ficam à esquerda, e a faixa dos logos usa o resto da largura. */
+    .com-patrocinio #rodape { right: auto; bottom: .12rem; width: 2.95rem; height: 1.25rem; padding: .3rem .1rem 0; border-top: 0; line-height: .4rem; overflow: hidden; }
+    .com-patrocinio #rodape .brand { font-size: .3rem; }
+    .com-patrocinio #rodape .brand img { height: auto; max-height: .8rem; max-width: 100%; }
+    .com-patrocinio #paginas { position: absolute; float: none; left: .1rem; bottom: 0; }
+    /* Letreiro: duas metades iguais, e a animação anda exatamente uma metade (a emenda não aparece). */
+    #patrocinio { position: absolute; left: 3.4rem; right: .12rem; bottom: .12rem; height: 1.55rem; line-height: 1.55rem; background: #1a1d23; border-radius: .1rem; overflow: hidden; white-space: nowrap; font-size: .26rem; }
+    #letreiro { position: absolute; top: 0; left: 0; white-space: nowrap; -webkit-animation: rolar 60s linear infinite; animation: rolar 60s linear infinite; }
+    #letreiro div { display: inline-block; vertical-align: top; }
+    #letreiro span { display: inline-block; padding: 0 .35rem; vertical-align: top; }
+    #letreiro img { display: none; height: 1.35rem; width: auto; vertical-align: middle; }
+    #letreiro img.pronto { display: inline; }
+    #letreiro b { font-size: .5rem; }
+    @-webkit-keyframes rolar { from { -webkit-transform: translate3d(0, 0, 0); } to { -webkit-transform: translate3d(-50%, 0, 0); } }
+    @keyframes rolar { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
 
     table { width: 100%; table-layout: fixed; border-collapse: collapse; }
     th { height: .4rem; padding: 0 .14rem; text-align: left; font-size: .18rem; color: #9aa0a8; }
