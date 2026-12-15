@@ -7,6 +7,7 @@ import type { AppConfig } from './config.ts';
 import { registerAuth } from './auth/auth.plugin.ts';
 import { registerErrorHandling } from './errors.ts';
 import { type LiveHub, type LiveHubOptions, createLiveHub } from './live/live-bus.ts';
+import { type MusicStorage, createSupabaseMusicStorage } from './music/music-storage.ts';
 import { type MercadoPagoOAuth, createMercadoPagoOAuth } from './payments/mercadopago/oauth-client.ts';
 import { type MercadoPagoOrders, createMercadoPagoOrders } from './payments/mercadopago/orders-client.ts';
 import { categoryRoutes } from './routes/categories.ts';
@@ -35,6 +36,8 @@ declare module 'fastify' {
     now: () => Date;
     /** Integração com o Mercado Pago (null = não configurada). */
     mercadoPago: { config: AppConfig['mercadoPago']; oauth: MercadoPagoOAuth | null; orders: MercadoPagoOrders | null };
+    /** Arquivos das músicas do telão (null = não configurado). */
+    musicStorage: MusicStorage | null;
     /** Barramento do ao vivo: cache da classificação e streams SSE. */
     live: LiveHub;
   }
@@ -48,6 +51,8 @@ export interface AppDeps {
   mercadoPagoOAuth?: MercadoPagoOAuth;
   /** API de Orders (Pix). Os testes injetam uma versão simulada. */
   mercadoPagoOrders?: MercadoPagoOrders;
+  /** Arquivos das músicas do telão. Os testes injetam uma versão em memória. */
+  musicStorage?: MusicStorage;
   /** Relógio (os testes fixam a hora). */
   now?: () => Date;
   /** Ajustes do ao vivo (os testes encurtam coalescência e ping). */
@@ -58,7 +63,7 @@ export interface AppDeps {
  * Monta a aplicação SEM abrir porta: o server.ts chama listen(); os testes usam app.inject().
  * Rotas finas: validam entrada e chamam services (docs/arquitetura.md §6).
  */
-export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders, now, liveOptions }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders, musicStorage, now, liveOptions }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       config.nodeEnv === 'test'
@@ -88,6 +93,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
     oauth: config.mercadoPago ? (mercadoPagoOAuth ?? createMercadoPagoOAuth(config.mercadoPago)) : null,
     orders: config.mercadoPago ? (mercadoPagoOrders ?? createMercadoPagoOrders()) : null,
   });
+  app.decorate('musicStorage', musicStorage ?? (config.musicStorage ? createSupabaseMusicStorage(config.musicStorage) : null));
   app.decorate('now', now ?? (() => new Date()));
   app.decorate('live', createLiveHub({ db, now: () => app.now(), log: app.log, ...liveOptions }));
   // preClose (e não onClose): o Fastify só termina de fechar quando as conexões acabam, e um stream SSE
