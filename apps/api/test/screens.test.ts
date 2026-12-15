@@ -1,5 +1,7 @@
 import type { PrismaClient } from '@mxpro/db';
+import type { ScreenDto } from '@mxpro/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { MusicStorage } from '../src/music/music-storage.ts';
 import { actingAs, integrationApp, resetDb, testDb } from './db-helpers.ts';
 
 /** Telões por código de pareamento (ADR 0013). Banco real; o relógio da API é controlado pelo teste. */
@@ -155,5 +157,110 @@ describe('TVs conectadas', () => {
     expect((await stateOf(tv.token)).statusCode).toBe(404);
     expect(await db.auditLog.count({ where: { action: 'screen.unpair', entityId: screen.id } })).toBe(1);
     expect((await org('DELETE', `/api/screens/${screen.id}`)).statusCode).toBe(404);
+  });
+});
+
+describe('música de fundo (ADR 0015)', () => {
+  const files: MusicStorage = {
+    createUploadUrl: async (path) => path,
+    inspect: async () => null,
+    remove: async () => undefined,
+    publicUrl: (path) => `https://musicas.test/${path}`,
+  };
+  beforeEach(async () => {
+    await app.close();
+    app = await integrationApp(db, {}, { now: () => now, musicStorage: files });
+  });
+
+  async function pairedTv() {
+    const { ev } = await event();
+    const tv = await newScreen();
+    const sec = await actingAs(app, db, 'SECRETARY');
+    const screen = (await sec('POST', '/api/screens/pair', { code: tv.code, name: 'TV', eventId: ev.id, categoryId: null })).json() as ScreenDto;
+    const sound = (body: object) => sec('PATCH', `/api/screens/${screen.id}/sound`, body);
+    const listed = async () => (await sec('GET', '/api/screens')).json() as { screens: ScreenDto[]; musicTrackCount: number };
+    return { ev, tv, sec, screen, sound, listed };
+  }
+  async function addTracks() {
+    const track = (title: string, position: number, status: 'READY' | 'UPLOADING') =>
+      db.musicTrack.create({ data: { title, path: `${title}.mp3`, sizeBytes: 10, position, status } });
+    const b = await track('b', 1, 'READY');
+    const a = await track('a', 0, 'READY');
+    await track('c', 2, 'UPLOADING');
+    return [a, b].map((t) => ({ id: t.id, url: `https://musicas.test/${t.path}` }));
+  }
+
+  it('começa desligada e com 60%; a TV não recebe música', async () => {
+    const { tv, screen } = await pairedTv();
+    await addTracks();
+    expect(screen).toMatchObject({ musicEnabled: false, musicVolume: 60, soundStatus: null });
+    expect((await stateOf(tv.token)).json()).not.toHaveProperty('music');
+  });
+
+  it('a secretaria liga com volume 35: a TV recebe só as prontas, na ordem', async () => {
+    const { tv, sound, listed } = await pairedTv();
+    const tracks = await addTracks();
+    const res = await sound({ musicEnabled: true, musicVolume: 35 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ musicEnabled: true, musicVolume: 35 });
+    expect((await stateOf(tv.token)).json().music).toEqual({ volume: 35, tracks });
+    expect((await listed()).musicTrackCount).toBe(2);
+  });
+
+  it('ligada sem nenhuma música: lista vazia, e o painel sabe', async () => {
+    const { tv, sound, listed } = await pairedTv();
+    await sound({ musicEnabled: true, musicVolume: 60 });
+    expect((await stateOf(tv.token)).json().music).toEqual({ volume: 60, tracks: [] });
+    expect((await listed()).musicTrackCount).toBe(0);
+  });
+
+  it('sem evento ou sem armazenamento: a TV não recebe música', async () => {
+    const { ev, tv, sound } = await pairedTv();
+    await addTracks();
+    await sound({ musicEnabled: true, musicVolume: 60 });
+    await app.close();
+    app = await integrationApp(db, {}, { now: () => now });
+    expect((await stateOf(tv.token)).json()).not.toHaveProperty('music');
+    await app.close();
+    app = await integrationApp(db, {}, { now: () => now, musicStorage: files });
+    expect((await stateOf(tv.token)).json()).toHaveProperty('music');
+    await db.eventCategory.deleteMany({ where: { eventId: ev.id } });
+    await db.event.delete({ where: { id: ev.id } });
+    expect((await stateOf(tv.token)).json()).not.toHaveProperty('music');
+  });
+
+  it('volume fora de 0 a 100, TV inexistente ou aguardando código e outros perfis: recusado', async () => {
+    const { sec, sound, screen } = await pairedTv();
+    for (const musicVolume of [101, -1, 10.5]) expect((await sound({ musicEnabled: true, musicVolume })).statusCode).toBe(400);
+    for (const musicVolume of [0, 100]) expect((await sound({ musicEnabled: true, musicVolume })).statusCode).toBe(200);
+    const body = { musicEnabled: true, musicVolume: 50 };
+    await newScreen();
+    const waiting = await db.screen.findFirstOrThrow({ where: { pairedAt: null } });
+    for (const id of [waiting.id, '019a8f00-0000-7000-8000-000000000001']) {
+      expect((await sec('PATCH', `/api/screens/${id}/sound`, body)).statusCode).toBe(404);
+    }
+    for (const role of ['PILOT', 'TIMEKEEPER'] as const) {
+      const other = await actingAs(app, db, role);
+      expect((await other('PATCH', `/api/screens/${screen.id}/sound`, body)).statusCode).toBe(403);
+    }
+  });
+
+  it('a TV conta a situação do som; ausente ou desconhecida vira nula', async () => {
+    const { tv, listed } = await pairedTv();
+    const tell = (sound?: string) =>
+      app.inject({ method: 'GET', url: '/api/public/screens/me', headers: { 'x-screen-token': tv.token, ...(sound ? { 'x-screen-sound': sound } : {}) } });
+    for (const [sent, shown] of [['blocked', 'BLOCKED'], ['playing', 'PLAYING'], ['error', 'ERROR'], ['qualquer', null], ['blocked', 'BLOCKED'], [undefined, null]] as const) {
+      expect((await tell(sent)).statusCode).toBe(200);
+      expect((await listed()).screens[0]!.soundStatus).toBe(shown);
+    }
+  });
+
+  it('auditoria com antes e depois; repetir o mesmo valor não gera outra', async () => {
+    const { sound } = await pairedTv();
+    await sound({ musicEnabled: true, musicVolume: 35 });
+    await sound({ musicEnabled: true, musicVolume: 35 });
+    const logs = await db.auditLog.findMany({ where: { action: 'screen.sound' } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ before: { musicEnabled: false, musicVolume: 60 }, after: { musicEnabled: true, musicVolume: 35 } });
   });
 });
