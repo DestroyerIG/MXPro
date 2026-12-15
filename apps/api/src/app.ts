@@ -19,6 +19,7 @@ import { accessRoutes, maskAccessToken } from './routes/access.ts';
 import { authRoutes } from './routes/auth.ts';
 import { healthRoutes } from './routes/health.ts';
 import { liveRoutes } from './routes/live.ts';
+import { musicRoutes } from './routes/music.ts';
 import { paymentRoutes } from './routes/payments.ts';
 import { pilotRoutes } from './routes/pilot.ts';
 import { registrationRoutes } from './routes/registrations.ts';
@@ -137,6 +138,7 @@ export async function buildApp({ config, db, mercadoPagoOAuth, mercadoPagoOrders
       await api.register(liveRoutes, { publicRateLimitPerMin: config.publicRateLimitPerMin });
       await api.register(resultsRoutes);
       await api.register(enduroRoutes);
+      await api.register(musicRoutes);
       await api.register(screenRoutes, { publicRateLimitPerMin: config.publicRateLimitPerMin });
     },
     { prefix: '/api' },

@@ -60,6 +60,7 @@ model User {
   consentsRecorded     Consent[]            @relation("ConsentRecordedBy")
   eventLogosUpdated    EventLogo[]          @relation("EventLogoUpdatedBy")
   sponsorImagesCreated EventSponsorImage[]  @relation("EventSponsorImageCreatedBy")
+  musicTracksCreated   MusicTrack[]
   enduroStageTimes     EnduroStageTime[]
   enduroStartLists     EnduroStartList[]
   timingEvents         TimingEvent[]
@@ -822,6 +823,11 @@ model Screen {
   categoryId       String?   @map("category_id") @db.Uuid
   category         Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   pairedAt         DateTime? @map("paired_at") @db.Timestamptz(3)
+  /// Música de fundo nesta TV (ADR 0015). Volume de 0 a 100.
+  musicEnabled     Boolean   @default(false) @map("music_enabled")
+  musicVolume      Int       @default(60) @map("music_volume")
+  /// Última situação do som contada pela TV: PLAYING, BLOCKED ou ERROR. Nula = sem música.
+  soundStatus      String?   @map("sound_status") @db.VarChar(10)
   /// Última vez que a TV perguntou o que mostrar ("conectada" no painel).
   lastSeenAt       DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -829,4 +835,26 @@ model Screen {
 
   @@index([eventId])
   @@map("screens")
+}
+
+enum MusicTrackStatus {
+  UPLOADING
+  READY
+}
+
+/// Música de fundo dos telões (ADR 0015). O arquivo fica no armazenamento externo; aqui, só os dados.
+/// UPLOADING = endereço de envio criado, arquivo ainda não conferido.
+model MusicTrack {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  title       String           @db.VarChar(80)
+  /// Nome do arquivo no armazenamento (aleatório).
+  path        String           @unique
+  sizeBytes   Int              @map("size_bytes")
+  position    Int
+  status      MusicTrackStatus @default(UPLOADING)
+  createdById String?          @map("created_by") @db.Uuid
+  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("music_tracks")
 }
