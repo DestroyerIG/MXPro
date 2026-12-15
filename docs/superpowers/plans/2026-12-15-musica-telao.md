@@ -49,7 +49,7 @@ Situações que a spec não detalha e que mais podem incomodar; cada uma tem tes
 
 ---
 
-### Tarefa 1: Armazenamento e configuração
+### Task 1: Armazenamento e configuração
 
 **Arquivos:** criar `apps/api/src/music/music-storage.ts`, `apps/api/test/music-storage.test.ts`; alterar `apps/api/src/config.ts`, `apps/api/src/app.ts`, `apps/api/test/config.test.ts`, `.env.example`.
 
@@ -87,7 +87,7 @@ export function isMp3(head: Uint8Array): boolean;
 - [ ] Rodar de novo: PASSA. `pnpm typecheck`: sem erros.
 - [ ] Commit: `feat(telao): armazenamento de músicas no Supabase Storage`.
 
-### Tarefa 2: Biblioteca de músicas (banco e API)
+### Task 2: Biblioteca de músicas (banco e API)
 
 **Arquivos:** criar `packages/shared/src/music.ts` (exportar no `index.ts`), migration, `music.service.ts`, `routes/music.ts`, `apps/api/test/music.test.ts`; alterar `schema.prisma`, `app.ts` (registrar rotas), `test/db-helpers.ts` (`"music_tracks"` no TRUNCATE).
 
@@ -134,7 +134,7 @@ Modelo `MusicTrack` (`music_tracks`): `id` uuid(7), `title` varchar(80), `path` 
 - [ ] Rodar de novo: PASSA. Conferir `pnpm db:migrate` e `pnpm db:seed`.
 - [ ] Commit: `feat(telao): biblioteca de músicas na API`.
 
-### Tarefa 3: Som de cada TV (API)
+### Task 3: Som de cada TV (API)
 
 **Arquivos:** alterar `packages/shared/src/screens.ts`, `screens.service.ts`, `routes/screens.ts`, `apps/api/test/screens.test.ts`.
 
@@ -164,7 +164,7 @@ export const updateScreenSoundSchema; // { musicEnabled: boolean, musicVolume: i
 - [ ] Rodar toda a API, `pnpm --filter @mxpro/api test`: PASSA.
 - [ ] Commit: `feat(telao): liga a música e o volume de cada TV`.
 
-### Tarefa 4: Tocador na TV
+### Task 4: Tocador na TV
 
 **Arquivos:** alterar `apps/web/public/telao.js`, `apps/web/src/app/features/live/tv-page/tv-page.spec.ts`.
 
@@ -196,7 +196,7 @@ export const updateScreenSoundSchema; // { musicEnabled: boolean, musicVolume: i
 - [ ] Rodar `pnpm --filter web test` e `pnpm lint`: PASSA.
 - [ ] Commit: `feat(telao): toca música de fundo na TV`.
 
-### Tarefa 5: Painel
+### Task 5: Painel
 
 **Arquivos:** criar `music-library/music-library.{ts,html,spec.ts}` e `music-api.ts` em `features/organizer/screens/`; alterar `screens-page.{ts,html,spec.ts}` e `screens-api.ts`.
 
@@ -226,7 +226,7 @@ export const updateScreenSoundSchema; // { musicEnabled: boolean, musicVolume: i
 - [ ] Rodar `pnpm --filter web test`, `pnpm lint`, `pnpm typecheck` e `pnpm build`: PASSA, sem avisos novos.
 - [ ] Commit: `feat(telao): músicas e volume no painel`.
 
-### Tarefa 6: Documentação e conferência final
+### Task 6: Documentação e conferência final
 
 **Arquivos:** criar a ADR 0015; alterar `README.md` (linhas de `/painel/teloes` e `/telao`, variáveis de ambiente).
 
